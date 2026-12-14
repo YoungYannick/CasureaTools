@@ -1,0 +1,255 @@
+import { Palette } from "std-widgets.slint";
+import { I18n, Theme } from "theme.slint";
+import { DeviceRow, ChangeLine, NavPage, ThemeMode, Confirmation, ChangeKind } from "models.slint";
+import { Button, Label, Surface } from "controls.slint";
+import { Sidebar } from "sidebar.slint";
+import { SearchOverlay } from "search.slint";
+import { HomePage } from "../pages/home/page.slint";
+import { SettingsPage } from "../pages/settings/page.slint";
+import { AboutPage } from "../pages/about/page.slint";
+export { I18n, Theme, DeviceRow, ChangeLine, NavPage, ThemeMode, Confirmation, ChangeKind }
+
+export component AppWindow inherits Window {
+    in-out property <NavPage> page;
+    in property <[NavPage]> main-pages;
+    in property <[NavPage]> footer-pages;
+    in property <[DeviceRow]> placeholders;
+    in property <string> product-name;
+    in property <int> min-window-width;
+    in property <int> min-window-height;
+    in property <int> default-window-width;
+    in property <int> default-window-height;
+    in-out property <ThemeMode> theme <=> Theme.mode;
+    in-out property <bool> pure-black <=> Theme.pure-black;
+    in-out property <bool> system-dark <=> Theme.system-dark;
+    in-out property <bool> collapsed;
+    in-out property <bool> pinned: true;
+    in-out property <bool> remember: true;
+    in property <[string]> languages;
+    in property <int> language;
+    in property <[string]> log-levels;
+    in-out property <int> log-level;
+    in property <string> data-path;
+    in property <string> version;
+    in property <string> channel;
+    in property <string> build-id;
+    in property <[ChangeLine]> changelog;
+    in property <string> machine;
+    in property <string> os-name;
+    in property <string> uptime;
+    in property <bool> busy;
+    in property <[DeviceRow]> rows;
+    in property <[NavPage]> results;
+    in-out property <Confirmation> dialog;
+    in property <string> notice;
+    callback refresh();
+    callback copy(string);
+    callback copy-all(bool);
+    callback query(string);
+    callback preferences();
+    callback select-language(int);
+    callback rescan();
+    callback open-data();
+    callback confirm(Confirmation);
+    private property <bool> dark: Theme.dark;
+    private property <int> search-revision: 0;
+    private property <float> search-progress;
+    animate search-progress { enabled: search.is-open; duration: Theme.search-duration; easing: ease-out; }
+    private property <float> page-progress: 1;
+    private property <bool> entering-page;
+    private property <string> previous-page;
+    animate page-progress { enabled: root.entering-page; duration: Theme.page-duration; easing: ease-out; }
+    changed dark => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+    init => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+    title: product-name;
+    icon: @image-url("../../assets/icons/app-mark.png");
+    min-width: min-window-width * 1px;
+    min-height: min-window-height * 1px;
+    preferred-width: default-window-width * 1px;
+    preferred-height: default-window-height * 1px;
+    background: Theme.canvas;
+    default-font-size: 14px;
+    forward-focus: shortcuts;
+
+    // 首次加载直接展示首页，切页时只让新内容入场，焦点立即移出旧页
+    changed page => {
+        shortcuts.focus();
+        if root.previous-page != "" && root.previous-page != root.page.id {
+            root.entering-page = false;
+            root.page-progress = 0;
+            root.entering-page = true;
+            root.page-progress = 1;
+        }
+        root.previous-page = root.page.id;
+    }
+
+    function navigate(id: NavPage) {
+        root.page = id;
+        if (!root.pinned && !root.collapsed) {
+            root.collapsed = true;
+            root.preferences();
+        }
+    }
+    function show-search() {
+        if (root.dialog == Confirmation.none && !search.is-open) {
+            root.query("");
+            root.search-revision += 1;
+            root.search-progress = 0;
+            search.show();
+            root.search-progress = 1;
+        }
+    }
+    function confirm-action(action: Confirmation) {
+        root.dialog = Confirmation.none;
+        root.confirm(action);
+    }
+    shortcuts := FocusScope {
+        focus-on-tab-navigation: false;
+        KeyBinding {
+            keys: @keys(Control + K);
+            activated => { root.show-search(); }
+        }
+        sidebar := Sidebar {
+            x: 0;
+            page: root.page;
+            main-pages: root.main-pages;
+            footer-pages: root.footer-pages;
+            collapsed <=> root.collapsed;
+            pinned <=> root.pinned;
+            open-search => { root.show-search(); }
+            navigate(id) => { root.navigate(id); }
+            preferences => { root.preferences(); }
+        }
+        Rectangle {
+            x: sidebar.width + 16px;
+            y: 2px + 8px * (1 - root.page-progress);
+            opacity: 0.36 + 0.64 * root.page-progress;
+            width: root.width - sidebar.width - 32px;
+            height: root.height - 14px;
+            home := HomePage {
+                visible: root.page.id == "home";
+                placeholders: root.placeholders;
+                y: 10px;
+                height: parent.height - 10px;
+                machine: root.machine;
+                os-name: root.os-name;
+                uptime: root.uptime;
+                rows: root.rows;
+                busy: root.busy;
+                refresh => { root.refresh(); }
+                copy(value) => { root.copy(value); }
+                copy-all(details) => { root.copy-all(details); }
+            }
+            SettingsPage {
+                visible: root.page.id == "settings";
+                title: I18n.t(root.page.title-key);
+                theme <=> root.theme;
+                pure-black <=> root.pure-black;
+                remember <=> root.remember;
+                languages: root.languages;
+                language: root.language;
+                log-levels: root.log-levels;
+                log-level <=> root.log-level;
+                data-path: root.data-path;
+                preferences => { root.preferences(); }
+                select-language(index) => { root.select-language(index); }
+                rescan => { root.rescan(); }
+                open-data => { root.open-data(); }
+                open-search => { root.show-search(); }
+                reset => { root.dialog = Confirmation.reset; }
+            }
+            AboutPage {
+                visible: root.page.id == "about";
+                title: I18n.t(root.page.title-key);
+                product-name: root.product-name;
+                version: root.version;
+                channel: root.channel;
+                build-id: root.build-id;
+                changelog: root.changelog;
+            }
+        }
+    }
+    private property <string> status: home.visible && root.busy && root.rows.length > 0
+        ? I18n.t("notice.refreshing") : root.notice;
+    if root.status != "": Rectangle {
+        width: min(message.preferred-width + 36px, root.width - 50px);
+        height: message.preferred-height + 20px;
+        y: root.height - self.height - 22px;
+        background: Theme.ink;
+        border-radius: 6px;
+        message := Text {
+            width: parent.width - 36px;
+            text: root.status;
+            wrap: word-wrap;
+            color: Theme.canvas;
+        }
+    }
+    search := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+
+        SearchOverlay {
+            progress: root.search-progress;
+            results: root.results;
+            reset-revision: root.search-revision;
+            query(text) => { root.query(text); }
+            navigate(id) => { search.close(); root.navigate(id); }
+            dismiss => { search.close(); }
+        }
+    }
+    changed dialog => {
+        if (root.dialog != Confirmation.none) {
+            if (search.is-open) { search.close(); }
+            if (!confirmation.is-open) { confirmation.show(); }
+        } else if (confirmation.is-open) { confirmation.close(); }
+    }
+    confirmation := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        forward-focus: confirmation-keys;
+        confirmation-keys := FocusScope {
+            focus-on-tab-navigation: false;
+            key-pressed(event) => {
+                if (event.text == Key.Escape) { root.dialog = Confirmation.none; return accept; }
+                return reject;
+            }
+            Rectangle {
+                background: Theme.overlay;
+                Surface {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 430px;
+                    height: prompt.preferred-height + 90px;
+                    prompt := Text {
+                        y: 20px;
+                        width: parent.width - 40px;
+                        text: I18n.t(root.dialog == Confirmation.reset ? "dialog.reset" : "dialog.exit");
+                        color: Theme.ink;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        y: parent.height - 50px;
+                        width: parent.width - 40px;
+                        alignment: end;
+                        spacing: 10px;
+                        cancel := Button {
+                            text: I18n.t("common.cancel");
+                            clicked => { root.dialog = Confirmation.none; }
+                        }
+                        Button {
+                            primary: true;
+                            text: I18n.t("common.confirm");
+                            clicked => { root.confirm-action(root.dialog); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,59 @@
+name: 构建 Windows x64
+description: 运行检查、打包、逐包解压并启动自检
+outputs:
+  attempt:
+    description: 生成本组产物的运行尝试序号
+    value: ${{ steps.pack.outputs.attempt }}
+  built_at:
+    description: UTC 构建时间
+    value: ${{ steps.pack.outputs.built_at }}
+runs:
+  using: composite
+  steps:
+    - name: 锁定 Rust 工具链
+      shell: pwsh
+      run: |
+        rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        'RUSTUP_TOOLCHAIN=1.100.1' >> $env:GITHUB_ENV
+    - name: 检查格式、编译警告与测试
+      shell: pwsh
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo fmt --check
+        cargo clippy --locked --all-targets -- -D warnings
+        cargo test --locked
+        node --test .github/actions/publish/publish.test.cjs
+    - name: 生成三种便携包并验证
+      id: pack
+      shell: pwsh
+      env:
+        APP_COMMIT: ${{ github.sha }}
+        APP_REF: ${{ github.ref }}
+        APP_RUN_ID: ${{ github.run_id }}
+        APP_RUN_ATTEMPT: ${{ github.run_attempt }}
+        APP_RUN_NUMBER: ${{ github.run_number }}
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo run --locked --bin package -- release $env:GITHUB_REF_NAME
+        $packages = @(Get-ChildItem -LiteralPath dist -File -Filter '*.zip')
+        if ($packages.Count -ne 3) { throw '预期三个 ZIP 文件' }
+        foreach ($package in $packages) {
+          $dir = Join-Path $env:RUNNER_TEMP $package.BaseName
+          Expand-Archive -LiteralPath $package.FullName -DestinationPath $dir
+          $exe = Join-Path $dir CasureaTools.exe
+          $check = Start-Process -FilePath $exe -ArgumentList '--self-check' -WindowStyle Hidden -PassThru
+          if (-not $check.WaitForExit(60000)) {
+            $check.Kill()
+            throw "$($package.Name) 自检超时"
+          }
+          if ($check.ExitCode -ne 0) { throw "$($package.Name) 自检失败" }
+        }
+        "attempt=$env:APP_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+        "built_at=$([DateTime]::UtcNow.ToString('u'))" >> $env:GITHUB_OUTPUT
+    - uses: actions/upload-artifact@v7
+      with:
+        name: windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
+        path: dist/
+        if-no-files-found: error
+        compression-level: 0

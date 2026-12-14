@@ -1,0 +1,23 @@
+import { Theme } from "theme.slint";
+
+// Windows 自带的 Segoe MDL2 Assets，字形随系统缩放，不分发字体文件
+export global Icons {
+    out property <string> search: "\u{e721}";
+    out property <string> menu: "\u{e700}";
+    out property <string> pin: "\u{e718}";
+    out property <string> refresh: "\u{e72c}";
+    out property <string> copy: "\u{e8c8}";
+    out property <string> close: "\u{e711}";
+    out property <string> down: "\u{e70d}";
+}
+
+export component Icon inherits Text {
+    font-family: "Segoe MDL2 Assets";
+    font-size: self.text == Icons.down || self.text == Icons.close ? 10px : 15px;
+    width: 18px;
+    height: 18px;
+    color: Theme.ink;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    accessible-role: none;
+}

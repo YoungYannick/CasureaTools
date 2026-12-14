@@ -1,0 +1,24 @@
+name: 校验并发布 Windows x64
+description: 只发布同一候选的五个附件
+inputs:
+  attempt:
+    description: 生成产物的运行尝试序号
+    required: true
+  built_at:
+    description: UTC 构建时间
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: windows-x64-${{ github.run_id }}-${{ inputs.attempt }}
+        path: ${{ runner.temp }}/candidate
+    - uses: actions/github-script@v9
+      env:
+        BUILD_ATTEMPT: ${{ inputs.attempt }}
+        BUILT_AT: ${{ inputs.built_at }}
+      with:
+        script: |
+          const { publish } = require('./.github/actions/publish/publish.cjs')
+          await publish(github, context, process.env)

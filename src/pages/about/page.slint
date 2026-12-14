@@ -1,0 +1,87 @@
+import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { I18n, Theme } from "../../ui/theme.slint";
+import { Label, Surface, Panel } from "../../ui/controls.slint";
+import { ChangeLine, ChangeKind } from "../../ui/models.slint";
+
+export component AboutPage inherits Rectangle {
+    in property <string> title;
+    in property <string> product-name;
+    in property <string> version;
+    in property <string> channel;
+    in property <string> build-id;
+    in property <[ChangeLine]> changelog;
+    VerticalLayout {
+        Label { text: root.title; font-size: 16px; font-weight: 600; height: 42px; }
+        Rectangle { height: 4px; }
+        Surface {
+            height: 118px;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 18px;
+                Image {
+                    width: 104px;
+                    height: 104px;
+                    cross-axis-self-alignment: center;
+                    source: @image-url("../../../assets/icons/app-mark.png");
+                    image-fit: contain;
+                    colorize: Theme.ink;
+                    accessible-role: none;
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 18px;
+                        height: 30px;
+                        Label { text: root.product-name; font-size: 20px; font-weight: 600; }
+                        Label { text: root.version; color: Theme.secondary; horizontal-stretch: 1; Tooltip { text: @markdown("\{root.version}"); } }
+                        Label { text: root.channel; color: Theme.secondary; font-size: 13px; }
+                    }
+                    Label { text: I18n.t("about.description"); height: 24px; Tooltip { text: @markdown("\{I18n.t("about.description")}"); } }
+                    if root.build-id != "": Label {
+                        text: root.build-id;
+                        color: Theme.secondary;
+                        height: 20px;
+                        font-size: 13px;
+                        Tooltip { text: @markdown("\{root.build-id}"); }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 12px; }
+        Panel {
+            title: I18n.t("about.changelog");
+            vertical-stretch: 1;
+            scroll := ScrollView {
+                content-width: self.visible-width;
+                content-height: log.preferred-height;
+                horizontal-scrollbar-policy: always-off;
+                log := VerticalLayout {
+                    width: scroll.visible-width;
+                    height: self.preferred-height;
+                    padding: 18px;
+                    spacing: 10px;
+                    alignment: start;
+                    for line in root.changelog: Text {
+                        text: (line.kind == ChangeKind.bullet ? "•   " : "") + line.text;
+                        color: line.kind == ChangeKind.version || line.kind == ChangeKind.heading ? Theme.ink : Theme.secondary;
+                        font-size: line.kind == ChangeKind.version ? 16px : 14px;
+                        font-weight: line.kind == ChangeKind.version || line.kind == ChangeKind.heading ? 600 : 400;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: attribution.min-height;
+            clip: true;
+            attribution := AboutSlint {
+                width: 132px;
+                height: self.min-height;
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+}

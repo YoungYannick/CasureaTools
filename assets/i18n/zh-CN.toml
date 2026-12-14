@@ -1,0 +1,115 @@
+[meta]
+locale = "zh-CN"
+default = true
+name = "简体中文"
+schema_version = 1
+
+[nav]
+home = "首页"
+settings = "设置"
+about = "关于"
+search = "搜索工具"
+expand = "展开侧栏"
+collapse = "收起侧栏"
+pin = "固定侧栏"
+unpin = "取消固定侧栏"
+
+[search]
+empty = "没有找到匹配的工具"
+select = "选择"
+open = "打开"
+close = "关闭"
+
+[home]
+machine = "主机型号"
+os = "操作系统"
+uptime = "运行时间"
+cpu = "处理器"
+board = "主板"
+memory = "内存"
+gpu = "显卡"
+display = "显示器"
+disk = "硬盘"
+audio = "声卡"
+network = "网卡"
+cores = "核"
+threads = "线程"
+shared = "共享显存"
+inch = "英寸"
+days = "天"
+
+[common]
+refresh = "刷新"
+copy = "复制"
+copy_all = "复制全部"
+cancel = "取消"
+confirm = "确认"
+
+[settings]
+reset = "恢复默认设置"
+interface = "界面"
+theme = "主题"
+system = "跟随系统"
+light = "浅色"
+dark = "深色"
+pure_black = "深色模式使用纯黑背景"
+language = "语言"
+rescan = "重新扫描"
+remember = "记住窗口大小、位置和最大化状态"
+data = "日志与数据"
+log_level = "日志级别"
+data_path = "数据目录"
+open_data = "打开目录"
+
+[log]
+error = "错误"
+warn = "警告"
+info = "信息"
+debug = "调试"
+
+[about]
+description = "查看电脑配置，处理文本、数据和文件的便携工具箱"
+changelog = "版本日志"
+local = "本地构建"
+dev = "开发版"
+release = "正式版"
+
+[dialog]
+reset = "恢复默认设置吗？外置语言包、导入文件和导出结果将保留"
+exit = "还有任务正在运行，要取消任务并退出吗？"
+
+[notice]
+refreshing = "正在刷新设备信息…"
+refreshed = "设备信息已刷新"
+copied = "已复制到剪贴板"
+copy_failed = "复制失败，请检查剪贴板是否可用"
+open_failed = "无法打开数据目录"
+save_failed = "无法保存设置，请检查程序目录的写入权限"
+scan_ok = "已重新扫描语言包"
+collect_failed = "无法获取设备信息，请刷新重试"
+timeout = "获取设备信息超时，请等本次查询结束后再刷新"
+collect_still_running = "上次设备查询尚未结束，请稍后重试"
+loading = "正在获取设备信息…"
+
+[startup]
+failed = "启动失败，请检查程序目录和配置后重试（{error}）"
+no_directory = "无法确定程序目录"
+directory = "无法使用程序目录 {path}，请检查路径和写入权限（{error}）"
+invalid_path = "路径 {path} 已重定向或类型不符，请检查文件和目录"
+
+[config]
+recovered = "已恢复默认设置，原配置备份于 {path}"
+newer = "配置版本 {version} 过高，本次使用默认值且不保存"
+invalid = "部分配置值无效，已使用默认值"
+damaged = "磁盘配置已损坏，已保留原文件"
+unsupported = "配置版本过高，无法保存"
+
+[locale]
+read = "无法读取语言包"
+format = "请检查 TOML 格式、元数据和词条类型"
+meta = "语言名称或标识无效"
+schema = "不支持此语言包版本"
+entry = "未知词条或译文为空"
+placeholder = "译文占位符与原文不一致"
+conflict = "多个语言包使用同一语言标识，已停用冲突的语言包"
+missing = "找不到所选语言，已切换到默认语言"

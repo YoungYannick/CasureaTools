@@ -1,0 +1,126 @@
+import { NavPage } from "models.slint";
+import { I18n, Theme } from "theme.slint";
+import { Label, IconButton, Surface } from "controls.slint";
+import { Icons, Icon } from "icons.slint";
+import { NavItem } from "sidebar.slint";
+
+export component SearchOverlay inherits Rectangle {
+    in property <[NavPage]> results;
+    in property <int> reset-revision;
+    in property <float> progress;
+    callback query(string);
+    callback navigate(NavPage);
+    callback dismiss();
+    private property <int> current: 0;
+    background: Theme.overlay.transparentize(1 - progress);
+    init => { editor.focus(); }
+    changed reset-revision => {
+        root.current = 0;
+        editor.text = "";
+        editor.focus();
+    }
+    TouchArea { clicked => { root.dismiss(); } }
+    function activate() {
+        if (root.current >= 0 && root.current < root.results.length) {
+            root.navigate(root.results[root.current]);
+        }
+    }
+    Surface {
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.18 - 12px * (1 - root.progress);
+        opacity: root.progress;
+        width: 564px;
+        height: 106px + max(1, root.results.length) * 38px;
+        border-color: Theme.control;
+        TouchArea {}
+        Icon { x: 18px; y: 17px; text: Icons.search; }
+        FocusScope {
+            x: 48px;
+            y: 0;
+            width: parent.width - 100px;
+            height: 52px;
+            focus-on-tab-navigation: false;
+            focus-on-click: false;
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape) { root.dismiss(); return accept; }
+                if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                    root.current = mod(root.current + (event.text == Key.DownArrow ? 1 : -1) + root.results.length, max(1, root.results.length));
+                    return accept;
+                }
+                return reject;
+            }
+            Label {
+                x: 0;
+                text: I18n.t("nav.search");
+                color: Theme.secondary;
+                visible: editor.text == "";
+                font-size: 16px;
+            }
+            editor := TextInput {
+                width: parent.width;
+                height: parent.height;
+                color: Theme.ink;
+                selection-background-color: Theme.ink;
+                selection-foreground-color: Theme.canvas;
+                accessible-label: I18n.t("nav.search");
+                font-size: 16px;
+                single-line: true;
+                vertical-alignment: center;
+                edited => { root.current = 0; root.query(self.text); }
+                accepted => { root.activate(); }
+            }
+        }
+        IconButton {
+            x: parent.width - 42px;
+            y: 10px;
+            width: 32px;
+            height: 32px;
+            icon: Icons.close;
+            label: I18n.t("search.close");
+            keyboard: false;
+            clicked => { root.dismiss(); }
+        }
+        Rectangle { y: 51px; height: 1px; background: Theme.outline; }
+        if root.results.length == 0: Label {
+            y: 58px;
+            height: 36px;
+            text: I18n.t("search.empty");
+            color: Theme.secondary;
+        }
+        for item[index] in root.results : NavItem {
+            x: 7px;
+            y: 58px + index * 38px;
+            width: parent.width - 14px;
+            icon: item.icon;
+            label: I18n.t(item.title-key);
+            selected: root.current == index;
+            keyboard: false;
+            clicked => { root.navigate(item); }
+        }
+        Rectangle { y: parent.height - 44px; height: 1px; background: Theme.outline; }
+        HorizontalLayout {
+            x: 16px;
+            y: parent.height - 44px;
+            width: parent.width - 32px;
+            height: 44px;
+            spacing: 16px;
+            alignment: start;
+            for idx in 3: HorizontalLayout {
+                spacing: 6px;
+                cross-axis-alignment: center;
+                Surface {
+                    height: 20px;
+                    width: key-label.preferred-width + 14px;
+                    background: Theme.hover;
+                    border-radius: 3px;
+                    key-label := Label { font-size: 12px; text: ["↑ ↓", "Enter", "Esc"][idx]; }
+                }
+                Label {
+                    text: I18n.t(["search.select", "search.open", "search.close"][idx]);
+                    color: Theme.secondary;
+                    font-size: 12px;
+                }
+            }
+        }
+    }
+}

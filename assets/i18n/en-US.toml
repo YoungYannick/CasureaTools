@@ -1,0 +1,114 @@
+[meta]
+locale = "en-US"
+name = "English"
+schema_version = 1
+
+[nav]
+home = "Home"
+settings = "Settings"
+about = "About"
+search = "Search tools"
+expand = "Expand sidebar"
+collapse = "Collapse sidebar"
+pin = "Pin sidebar"
+unpin = "Unpin sidebar"
+
+[search]
+empty = "No matching tools"
+select = "Select"
+open = "Open"
+close = "Close"
+
+[home]
+machine = "Computer model"
+os = "Operating system"
+uptime = "Uptime"
+cpu = "CPU"
+board = "Mainboard"
+memory = "Memory"
+gpu = "Graphics"
+display = "Display"
+disk = "Drive"
+audio = "Audio"
+network = "Network"
+cores = "cores"
+threads = "threads"
+shared = "Shared memory"
+inch = "in"
+days = "d"
+
+[common]
+refresh = "Refresh"
+copy = "Copy"
+copy_all = "Copy all"
+cancel = "Cancel"
+confirm = "Confirm"
+
+[settings]
+reset = "Restore defaults"
+interface = "Appearance"
+theme = "Theme"
+system = "System"
+light = "Light"
+dark = "Dark"
+pure_black = "Use a black background in dark mode"
+language = "Language"
+rescan = "Rescan"
+remember = "Remember window size, position and maximized state"
+data = "Logs and data"
+log_level = "Log level"
+data_path = "Data folder"
+open_data = "Open folder"
+
+[log]
+error = "Error"
+warn = "Warning"
+info = "Info"
+debug = "Debug"
+
+[about]
+description = "A portable toolkit for checking hardware and working with text, data and files"
+changelog = "Changelog"
+local = "Local build"
+dev = "Development"
+release = "Release"
+
+[dialog]
+reset = "Restore default settings? Language packs, imports and exports will be kept"
+exit = "Cancel the running tasks and quit?"
+
+[notice]
+refreshing = "Refreshing device information…"
+refreshed = "Device information refreshed"
+copied = "Copied to the clipboard"
+copy_failed = "Could not copy. Check that the clipboard is available"
+open_failed = "Could not open the data folder"
+save_failed = "Could not save settings. Check write access to the application folder"
+scan_ok = "Language packs rescanned"
+collect_failed = "Could not read device information. Refresh to try again"
+timeout = "The device query timed out. Wait for it to stop before retrying"
+collect_still_running = "The previous device query is still running. Try again shortly"
+loading = "Reading device information…"
+
+[startup]
+failed = "Could not start. Check the application folder and settings, then try again ({error})"
+no_directory = "Could not locate the application folder"
+directory = "Could not use the application folder {path}. Check the path and write permissions ({error})"
+invalid_path = "The path {path} is redirected or has the wrong type. Check the file or folder"
+
+[config]
+recovered = "Defaults restored. Original settings backed up to {path}"
+newer = "Settings version {version} is newer than supported. Using defaults without saving"
+invalid = "Some settings were invalid. Defaults were used for those settings"
+damaged = "The settings file is damaged. The original has been preserved"
+unsupported = "Cannot save settings created by a newer version"
+
+[locale]
+read = "Could not read the language pack"
+format = "Check the TOML syntax, metadata and translation types"
+meta = "Invalid language name or identifier"
+schema = "Unsupported language pack version"
+entry = "Unknown key or empty translation"
+placeholder = "Placeholders do not match the original text"
+conflict = "Multiple packs specify the same language. Conflicting packs have been disabled"
+missing = "The selected language is unavailable. Switched to the default language"

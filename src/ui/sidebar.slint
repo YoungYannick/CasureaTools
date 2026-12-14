@@ -1,0 +1,127 @@
+import { NavPage } from "models.slint";
+import { Icons, Icon } from "icons.slint";
+import { Action, IconButton, Label } from "controls.slint";
+import { I18n, Theme } from "theme.slint";
+
+// 侧栏伸缩时只改变右侧空间，所有图标始终对齐收起后的中心线
+global SidebarMetrics {
+    out property <length> collapsed-width: 56px;
+    out property <length> inset: 8px;
+    out property <length> icon-column: collapsed-width - 2 * inset;
+}
+
+export component NavItem inherits Action {
+    in property <string> icon;
+    in property <bool> collapsed;
+    in property <string> suffix;
+    tip: root.collapsed || caption.preferred-width > caption.width ? self.label : "";
+    height: 34px;
+    if self.selected: Rectangle {
+        x: 0;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: Theme.ink;
+    }
+    Icon {
+        x: (SidebarMetrics.icon-column - self.width) / 2;
+        width: 17px;
+        height: 17px;
+        text: root.icon;
+        color: root.framed ? Theme.secondary : Theme.ink;
+        accessible-role: none;
+    }
+    caption := Label {
+        visible: parent.width >= 85px + trailing.width;
+        opacity: clamp((parent.width - 85px - trailing.width) / 52px, 0, 1);
+        x: SidebarMetrics.icon-column;
+        width: max(0px, parent.width - self.x - 10px - trailing.width);
+        text: root.label;
+        color: root.framed ? Theme.secondary : Theme.ink;
+        font-weight: root.selected ? 600 : 400;
+        accessible-role: none;
+    }
+    trailing := Label {
+        visible: parent.width >= 136px;
+        opacity: clamp((parent.width - 136px) / 40px, 0, 1);
+        x: parent.width - self.width - 10px;
+        text: root.suffix;
+        font-size: 12px;
+        color: Theme.secondary;
+        accessible-role: none;
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <NavPage> page;
+    in property <[NavPage]> main-pages;
+    in property <[NavPage]> footer-pages;
+    in-out property <bool> collapsed;
+    in-out property <bool> pinned;
+    callback open-search();
+    callback navigate(NavPage);
+    callback preferences();
+    width: collapsed ? SidebarMetrics.collapsed-width : 196px;
+    background: Theme.sidebar;
+    animate width { duration: Theme.sidebar-duration; easing: ease-in-out; }
+    animate background { duration: 140ms; easing: ease-in-out; }
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.outline;
+    }
+    VerticalLayout {
+        padding-left: SidebarMetrics.inset;
+        padding-right: SidebarMetrics.inset;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 4px;
+        NavItem {
+            icon: Icons.search;
+            label: I18n.t("nav.search");
+            framed: true;
+            suffix: "Ctrl K";
+            collapsed: root.collapsed;
+            clicked => { root.open-search(); }
+        }
+        Rectangle { height: 4px; }
+        for item in root.main-pages: NavItem {
+            icon: item.icon;
+            label: I18n.t(item.title-key);
+            collapsed: root.collapsed;
+            selected: root.page.id == item.id;
+            clicked => { root.navigate(item); }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Rectangle { height: 1px; background: Theme.outline; }
+        for item in root.footer-pages: NavItem {
+            icon: item.icon;
+            label: I18n.t(item.title-key);
+            collapsed: root.collapsed;
+            selected: root.page.id == item.id;
+            clicked => { root.navigate(item); }
+        }
+        Rectangle {
+            height: 36px;
+            IconButton {
+                x: 0;
+                y: 2px;
+                width: SidebarMetrics.icon-column;
+                height: 32px;
+                icon: Icons.menu;
+                label: I18n.t(root.collapsed ? "nav.expand" : "nav.collapse");
+                clicked => { root.collapsed = !root.collapsed; root.preferences(); }
+            }
+            if !root.collapsed && root.width >= 110px: IconButton {
+                x: parent.width - self.width;
+                y: parent.height - 34px;
+                width: 38px;
+                height: 32px;
+                icon: Icons.pin;
+                label: I18n.t(root.pinned ? "nav.unpin" : "nav.pin");
+                selected: root.pinned;
+                clicked => { root.pinned = !root.pinned; root.preferences(); }
+            }
+        }
+    }
+}

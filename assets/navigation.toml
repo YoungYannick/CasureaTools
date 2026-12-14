@@ -1,0 +1,16 @@
+# 按侧栏顺序登记已交付页面，首个主导航项为启动页
+# 标识对应 nav 下的名称
+# 图标使用系统 Segoe MDL2 Assets 字形，related 引用其他可检索的词条
+[[main]]
+id = "home"
+icon = "\uE80F"
+devices = true
+
+[[footer]]
+id = "settings"
+icon = "\uE713"
+
+[[footer]]
+id = "about"
+icon = "\uE946"
+related = ["about.changelog"]

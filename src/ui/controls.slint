@@ -1,0 +1,306 @@
+import { ScrollView } from "std-widgets.slint";
+import { Icons, Icon } from "icons.slint";
+import { Theme } from "theme.slint";
+
+export component Label inherits Text {
+    font-size: 14px;
+    color: Theme.ink;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Surface inherits Rectangle {
+    border-color: Theme.outline;
+    border-width: 1px;
+    border-radius: 6px;
+    background: Theme.card;
+}
+
+// 鼠标、键盘、屏幕阅读器共用一个触发入口
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    in property <bool> selected;
+    in property <bool> framed;
+    in property <bool> primary;
+    in property <bool> keyboard: true;
+    out property <bool> hovered: area.has-hover;
+    out property <bool> focused: keys.has-focus;
+    out property <color> foreground: !enabled ? Theme.disabled : primary ? Theme.canvas : Theme.ink;
+    callback clicked();
+    callback right-clicked();
+    border-radius: 5px;
+    border-width: focused || framed ? 1px : 0px;
+    border-color: focused ? Theme.ring : Theme.control;
+    background: primary ? Theme.ink : area.pressed || selected ? Theme.selected : hovered ? Theme.hover : framed ? Theme.card : transparent;
+    opacity: primary && area.pressed ? 0.72 : primary && hovered ? 0.88 : 1;
+    animate background { duration: 120ms; easing: ease-in-out; }
+    animate border-color { duration: 120ms; easing: ease-in-out; }
+    animate border-width { duration: 100ms; easing: ease-in-out; }
+    animate opacity { duration: 120ms; easing: ease-in-out; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: keys;
+
+    @children
+
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.right-clicked();
+            }
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled && root.keyboard;
+        width: 0;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Tooltip {
+        Rectangle {
+            width: root.tip == "" ? 0px : min(520px, hint.preferred-width + 20px);
+            height: root.tip == "" ? 0px : hint.preferred-height + 12px;
+            border-width: 1px;
+            border-radius: 4px;
+            border-color: Theme.control;
+            background: Theme.card;
+            hint := Text {
+                text: root.tip;
+                color: Theme.ink;
+                font-size: 13px;
+                wrap: word-wrap;
+                width: max(0px, parent.width - 20px);
+            }
+        }
+    }
+}
+
+export component Button inherits Action {
+    in property <string> text;
+    label: self.text;
+    framed: true;
+    preferred-width: caption.preferred-width + 28px;
+    height: 30px;
+    horizontal-stretch: 0;
+    caption := Label {
+        width: parent.width - 12px;
+        color: root.foreground;
+        text: root.text;
+        font-size: 13px;
+        font-weight: root.primary ? 600 : 400;
+        horizontal-alignment: center;
+        accessible-role: none;
+    }
+}
+
+export component IconButton inherits Action {
+    in property <string> icon;
+    tip: self.label;
+    Icon {
+        width: 17px;
+        height: 17px;
+        color: root.foreground;
+        text: root.icon;
+        accessible-role: none;
+    }
+}
+
+export component Switch inherits Action {
+    in property <bool> checked;
+    width: 52px;
+    height: 32px;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: self.checked;
+    Rectangle {
+        width: 38px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: root.checked ? Theme.ink : Theme.control;
+        background: root.checked ? Theme.ink : Theme.card;
+        animate background, border-color { duration: 130ms; easing: ease-out; }
+        Rectangle {
+            x: root.checked ? 21px : 3px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.checked ? Theme.canvas : Theme.ink;
+            animate x, background { duration: 130ms; easing: ease-out; }
+        }
+    }
+}
+
+export component Select inherits Rectangle {
+    in property <[string]> model;
+    in property <int> current-index;
+    in property <string> label;
+    callback selected(int);
+    callback open-search();
+    private property <int> active-index;
+    private property <length> item-height: 34px;
+    height: 32px;
+    accessible-role: combobox;
+    accessible-label: label;
+    accessible-value: root.model.length > 0 ? root.model[root.current-index] : "";
+    accessible-expandable: true;
+    accessible-expanded: popup.is-open;
+    accessible-action-expand => { root.toggle(); }
+    forward-focus: selector;
+
+    function toggle() {
+        if (popup.is-open) {
+            popup.close();
+        } else if (root.model.length > 0) {
+            root.active-index = root.current-index;
+            popup.show();
+        }
+    }
+    function choose(index: int) {
+        if (popup.is-open) { popup.close(); }
+        selector.focus();
+        if (index >= 0 && index < root.model.length && index != root.current-index) {
+            root.selected(index);
+        }
+    }
+
+    Surface {
+        width: parent.width;
+        height: parent.height;
+        border-color: selector.has-focus || popup.is-open ? Theme.ring : Theme.control;
+        background: area.has-hover ? Theme.hover : Theme.card;
+        animate border-color, background { duration: 110ms; easing: ease-out; }
+        Label {
+            x: 11px;
+            width: parent.width - 39px;
+            text: root.model.length > 0 ? root.model[root.current-index] : "";
+        }
+        Icon {
+            x: parent.width - 27px;
+            y: 7px;
+            width: 16px;
+            height: 16px;
+            text: Icons.down;
+            color: Theme.secondary;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { selector.focus(); root.toggle(); }
+        scroll-event(event) => {
+            if (selector.has-focus && abs(event.delta-y) > 2px) {
+                root.choose(root.current-index + (event.delta-y < 0px ? 1 : -1));
+                return accept;
+            }
+            return reject;
+        }
+    }
+    selector := FocusScope {
+        width: 0;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.toggle();
+                return accept;
+            }
+            if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                root.choose(root.current-index + (event.text == Key.DownArrow ? 1 : -1));
+                return accept;
+            }
+            return reject;
+        }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height;
+        width: root.width;
+        height: min(root.model.length, 6) * root.item-height + 8px;
+        close-policy: close-on-click-outside;
+        forward-focus: popup-keys;
+        popup-keys := FocusScope {
+            KeyBinding {
+                keys: @keys(Control + K);
+                activated => { popup.close(); root.open-search(); }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    popup.close();
+                    return accept;
+                }
+                if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                    root.active-index = clamp(root.active-index + (event.text == Key.DownArrow ? 1 : -1), 0, max(0, root.model.length - 1));
+                    scroll.content-y = clamp(scroll.content-y, -root.active-index * root.item-height, scroll.visible-height - (root.active-index + 1) * root.item-height);
+                    return accept;
+                }
+                if (event.text == Key.Return || event.text == Key.Space) {
+                    root.choose(root.active-index);
+                    return accept;
+                }
+                return reject;
+            }
+            Surface {
+                width: parent.width;
+                height: parent.height;
+                background: Theme.card;
+                scroll := ScrollView {
+                    width: parent.width - 8px;
+                    height: parent.height - 8px;
+                    content-y: -max(0, root.current-index - 5) * root.item-height;
+                    content-width: self.visible-width;
+                    horizontal-scrollbar-policy: always-off;
+                    content-height: root.model.length * root.item-height;
+                    for value[index] in root.model : Action {
+                        y: index * root.item-height + 1px;
+                        width: scroll.visible-width;
+                        height: 32px;
+                        label: value;
+                        accessible-role: list-item;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: root.current-index == index;
+                        accessible-item-index: index;
+                        keyboard: false;
+                        selected: root.active-index == index;
+                        Label {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            text: root.model[index];
+                        }
+                        clicked => { root.choose(index); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Panel inherits Surface {
+    in property <string> title;
+    background: Theme.sidebar;
+    Rectangle {
+        y: 1px;
+        width: parent.width - 2px;
+        height: 36px;
+        background: Theme.card;
+        border-top-left-radius: 5px;
+        border-top-right-radius: 5px;
+        Label { x: 13px; text: root.title; font-weight: 600; width: parent.width - 26px; }
+    }
+    Rectangle { y: 37px; height: 1px; background: Theme.outline; }
+    Rectangle {
+        y: 38px;
+        width: parent.width - 2px;
+        height: parent.height - self.y - 1px;
+        @children
+    }
+}

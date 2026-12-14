@@ -1,0 +1,26 @@
+export enum ThemeMode { system, light, dark }
+export enum Confirmation { none, reset, exit }
+export enum ChangeKind { body, version, heading, bullet }
+
+export struct NavPage {
+    id: string,
+    icon: string,
+    title-key: string,
+}
+
+export struct DeviceRow {
+    label-key: string,
+    icon: string,
+    optional-detail: bool,
+    first: string,
+    second: string,
+    third: string,
+    skeleton-first: float,
+    skeleton-second: float,
+    skeleton-third: float,
+}
+
+export struct ChangeLine {
+    kind: ChangeKind,
+    text: string,
+}

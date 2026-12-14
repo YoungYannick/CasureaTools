@@ -1,0 +1,150 @@
+import { ThemeMode } from "../../ui/models.slint";
+import { I18n, Theme } from "../../ui/theme.slint";
+import { Action, Button, Label, Surface, Switch, Panel, Select } from "../../ui/controls.slint";
+
+component Setting inherits Rectangle {
+    in property <string> label;
+    in property <bool> last;
+    height: 52px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Label {
+            text: root.label;
+            horizontal-stretch: 1;
+            Tooltip { text: @markdown("\{root.label}"); }
+        }
+        @children
+    }
+    if !last: Rectangle {
+        y: parent.height - 1px;
+        width: parent.width - 32px;
+        height: 1px;
+        background: Theme.divider;
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <string> title;
+    in-out property <ThemeMode> theme;
+    in-out property <bool> pure-black;
+    in-out property <bool> remember;
+    in property <[string]> languages;
+    in property <int> language;
+    in property <[string]> log-levels;
+    in-out property <int> log-level;
+    in property <string> data-path;
+    callback preferences();
+    callback select-language(int);
+    callback rescan();
+    callback open-data();
+    callback open-search();
+    callback reset();
+    VerticalLayout {
+        alignment: start;
+        HorizontalLayout {
+            height: 42px;
+            cross-axis-alignment: center;
+            Label { text: root.title; font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+            Button { text: I18n.t("settings.reset"); clicked => { root.reset(); } }
+        }
+        Rectangle { height: 4px; }
+        Panel {
+            title: I18n.t("settings.interface");
+            height: 246px;
+            VerticalLayout {
+                Setting {
+                    label: I18n.t("settings.theme");
+                    Surface {
+                        width: 270px;
+                        height: 32px;
+                        border-color: Theme.control;
+                        HorizontalLayout {
+                            padding: 2px;
+                            spacing: 1px;
+                            for option in [
+                                {mode: ThemeMode.system, key: "settings.system"},
+                                {mode: ThemeMode.light, key: "settings.light"},
+                                {mode: ThemeMode.dark, key: "settings.dark"},
+                            ]: Action {
+                                label: I18n.t(option.key);
+                                tip: self.label;
+                                primary: root.theme == option.mode;
+                                clicked => { root.theme = option.mode; root.preferences(); }
+                                Label {
+                                    width: parent.width - 6px;
+                                    text: parent.label;
+                                    color: parent.foreground;
+                                    font-weight: parent.primary ? 600 : 400;
+                                    font-size: 13px;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+                Setting {
+                    label: I18n.t("settings.pure_black");
+                    Switch {
+                        label: I18n.t("settings.pure_black");
+                        checked: root.pure-black;
+                        clicked => { root.pure-black = !root.pure-black; root.preferences(); }
+                    }
+                }
+                Setting {
+                    label: I18n.t("settings.language");
+                    Select {
+                        label: I18n.t("settings.language");
+                        width: 180px;
+                        model: root.languages;
+                        current-index: root.language;
+                        selected(index) => { root.select-language(index); }
+                        open-search => { root.open-search(); }
+                    }
+                    Button { text: I18n.t("settings.rescan"); clicked => { root.rescan(); } }
+                }
+                Setting {
+                    label: I18n.t("settings.remember");
+                    last: true;
+                    Switch {
+                        label: I18n.t("settings.remember");
+                        checked: root.remember;
+                        clicked => { root.remember = !root.remember; root.preferences(); }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 12px; }
+        Panel {
+            title: I18n.t("settings.data");
+            height: 142px;
+            VerticalLayout {
+                Setting {
+                    label: I18n.t("settings.log_level");
+                    Select {
+                        label: I18n.t("settings.log_level");
+                        width: 160px;
+                        model: root.log-levels;
+                        current-index: root.log-level;
+                        selected(index) => { root.log-level = index; root.preferences(); }
+                        open-search => { root.open-search(); }
+                    }
+                }
+                Setting {
+                    label: I18n.t("settings.data_path");
+                    last: true;
+                    Label {
+                        text: root.data-path;
+                        width: min(root.width * 0.55, self.preferred-width);
+                        horizontal-alignment: right;
+                        color: Theme.secondary;
+                        Tooltip { text: @markdown("\{root.data-path}"); }
+                    }
+                    Button { text: I18n.t("settings.open_data"); clicked => { root.open-data(); } }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,238 @@
+import { Icons, Icon } from "../../ui/icons.slint";
+import { ScrollView } from "std-widgets.slint";
+import { I18n, Theme } from "../../ui/theme.slint";
+import { Action, Label, IconButton, Surface } from "../../ui/controls.slint";
+import { DeviceRow } from "../../ui/models.slint";
+
+component Skeleton inherits Rectangle {
+    height: 10px;
+    border-radius: 4px;
+    background: Theme.skeleton;
+    accessible-role: none;
+}
+
+component Summary inherits Action {
+    in property <string> title;
+    in property <string> value;
+    in property <bool> loading;
+    in property <float> pulse;
+    label: title + "  " + value;
+    tip: self.label;
+    enabled: value != "" && value != "—" && value != "…";
+    border-width: 1px;
+    border-color: self.focused ? Theme.ring : Theme.outline;
+    background: self.hovered ? Theme.hover : Theme.card;
+    border-radius: 6px;
+    Label {
+        x: 15px;
+        y: 14px;
+        width: parent.width - 30px;
+        height: 22px;
+        text: root.title;
+        font-size: 13px;
+        color: Theme.secondary;
+    }
+    if root.loading: Skeleton {
+        opacity: root.pulse;
+        x: 15px;
+        y: 45px;
+        height: 16px;
+        width: (parent.width - 30px) * 0.68;
+    }
+    if !root.loading: Label {
+        x: 15px;
+        y: 37px;
+        width: parent.width - 30px;
+        height: 32px;
+        text: root.value == "" ? "…" : root.value;
+        font-weight: 600;
+        font-size: parent.width < 260px ? 17px : 20px;
+    }
+}
+
+component Cell inherits Action {
+    in property <string> value;
+    label: value;
+    tip: value;
+    enabled: value != "—" && value != "" && value != "…";
+    Label {
+        x: 6px;
+        width: parent.width - 12px;
+        text: root.value;
+        accessible-role: none;
+    }
+}
+
+component Record inherits Rectangle {
+    in property <DeviceRow> device;
+    in property <bool> group-start;
+    in property <bool> details;
+    in property <bool> loading;
+    in property <float> pulse;
+    callback copy(string);
+    callback focused();
+    private property <string> category: I18n.t(device.label-key);
+    private property <length> offset: self.width < 850px ? 116px : 128px;
+    private property <length> unit: (self.width - offset - 12px) / 4;
+    private property <bool> show-third: !device.optional-detail || details;
+    private property <string> last: show-third ? device.third : "";
+    function copy-device() {
+        if (!root.loading) {
+            copy(category + "\u{9}" + device.first + (device.second == "" ? "" : "\u{9}" + device.second) + (last == "" ? "" : "\u{9}" + last));
+        }
+    }
+    TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) { root.copy-device(); }
+        }
+    }
+    if group-start: Icon {
+        x: 14px;
+        width: 17px;
+        height: 17px;
+        text: root.device.icon;
+        color: Theme.secondary;
+        accessible-role: none;
+    }
+    if group-start: Label {
+        x: 41px;
+        width: root.offset - self.x;
+        text: root.category;
+        color: Theme.secondary;
+        Tooltip { Text { text: root.category; color: Theme.ink; } }
+    }
+    if root.loading: Rectangle {
+        opacity: root.pulse;
+        Skeleton {
+            x: root.offset + 6px;
+            width: root.unit * root.device.skeleton-first;
+        }
+        if root.device.skeleton-second > 0: Skeleton {
+            x: root.offset + 2 * root.unit + 6px;
+            width: root.unit * root.device.skeleton-second;
+        }
+        if root.device.skeleton-third > 0 && root.show-third: Skeleton {
+            x: root.offset + 3 * root.unit + 6px;
+            width: root.unit * root.device.skeleton-third;
+        }
+    }
+    for column in 3 : Cell {
+        x: root.offset + (column == 0 ? 0 : column + 1) * root.unit;
+        width: column == 0 ? (root.device.second == "" ? 4 : 2) * root.unit
+             : column == 1 && root.last == "" ? 2 * root.unit : root.unit;
+        height: 32px;
+        value: column == 0 ? root.device.first : column == 1 ? root.device.second : root.last;
+        visible: !root.loading && self.value != "";
+        clicked => { root.copy(self.value); }
+        right-clicked => { root.copy-device(); }
+        changed focused => { if self.focused { root.focused(); } }
+    }
+}
+
+export component HomePage inherits Rectangle {
+    in property <string> machine;
+    in property <string> os-name;
+    in property <string> uptime;
+    in property <bool> busy;
+    in property <[DeviceRow]> rows;
+    in property <[DeviceRow]> placeholders;
+    callback refresh();
+    callback copy(string);
+    callback copy-all(bool);
+    private property <bool> details: self.width >= 850px;
+    private property <bool> initial-load: root.busy && root.rows.length == 0;
+    private property <[DeviceRow]> visible-rows: root.rows.length == 0 ? root.placeholders : root.rows;
+    private property <length> device-height: 36px;
+
+    // 全部占位和刷新提示共用一个动画，系统要求减弱动态效果时由 Slint 直接显示终态
+    private property <float> phase;
+    private property <float> pulse: 0.58 + 0.42 * phase;
+    animate phase {
+        enabled: root.busy;
+        duration: 850ms;
+        iteration-count: -1;
+        direction: alternate;
+        easing: ease-in-out;
+    }
+    init => { if root.busy { root.phase = 1; } }
+    changed busy => { root.phase = root.busy ? 1 : 0; }
+
+    for index in 3 : Summary {
+        x: (self.width + 10px) * index;
+        y: 0;
+        width: (root.width - 68px) / 3;
+        height: 84px;
+        title: I18n.t(["home.machine", "home.os", "home.uptime"][index]);
+        value: [root.machine, root.os-name, root.uptime][index];
+        loading: root.initial-load && (self.value == "" || self.value == "…");
+        pulse: root.pulse;
+        clicked => { root.copy(self.value); }
+        right-clicked => { root.copy(self.title + "\u{9}" + self.value); }
+    }
+    IconButton {
+        x: parent.width - self.width;
+        y: 0;
+        width: 38px;
+        height: 36px;
+        framed: true;
+        label: I18n.t(root.busy ? "notice.refreshing" : "common.refresh");
+        icon: Icons.refresh;
+        enabled: !root.busy;
+        clicked => { root.refresh(); }
+    }
+    // 刷新时保留可复制的旧数据，在摘要与列表之间显示进度
+    if root.busy && !root.initial-load: Rectangle {
+        y: 89px;
+        height: 2px;
+        background: Theme.divider;
+        Rectangle {
+            width: parent.width / 4;
+            x: (parent.width - self.width) * root.phase;
+            border-radius: 1px;
+            background: Theme.secondary;
+        }
+    }
+    IconButton {
+        x: parent.width - self.width;
+        y: 48px;
+        width: 38px;
+        height: 36px;
+        framed: true;
+        label: I18n.t("common.copy_all");
+        icon: Icons.copy;
+        enabled: root.rows.length > 0;
+        clicked => { root.copy-all(root.details); }
+    }
+    Surface {
+        y: 96px;
+        height: min(root.height - self.y, root.visible-rows.length * root.device-height + 2px);
+        background: Theme.canvas;
+        scroll := ScrollView {
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            content-width: self.visible-width;
+            content-height: root.visible-rows.length * root.device-height;
+            horizontal-scrollbar-policy: always-off;
+            for row[index] in root.visible-rows : Record {
+                x: 0;
+                y: index * root.device-height;
+                width: scroll.visible-width;
+                height: root.device-height;
+                device: row;
+                loading: root.initial-load;
+                pulse: root.pulse;
+                group-start: index == 0 || row.label-key != root.visible-rows[index - 1].label-key;
+                details: root.details;
+                copy(text) => { root.copy(text); }
+                focused => {
+                    scroll.content-y = clamp(scroll.content-y, -self.y, scroll.visible-height - self.y - self.height);
+                }
+                if self.group-start && index > 0: Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.divider;
+                }
+            }
+        }
+    }
+}
