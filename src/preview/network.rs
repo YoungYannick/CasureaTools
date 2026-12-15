@@ -1,5 +1,5 @@
 use super::*;
-use crate::{AsnCidr, ProxyCheck, Tools};
+use crate::{AsnCidr, ProxyCheck, Results, Tools};
 use std::{cell::RefCell, rc::Rc};
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
@@ -22,7 +22,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(routes.get_ipv4(), "192.0.2.0/24");
     assert_eq!(routes.get_count_v6(), 1);
     assert_eq!(routes.get_first_invalid(), 4);
-    assert!(routes.get_ipv6().is_empty());
+    assert_eq!(routes.get_ipv6(), "2001:db8::1/128");
     snapshot(app, "asn-manual");
     routes.set_asn("AS64500".into());
     routes.set_input(
@@ -32,8 +32,14 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     go(app, "proxy_check");
     settle(jobs);
     assert_eq!(proxy.get_text(), text);
-    assert_eq!(proxy.get_rows().row_count(), 5);
+    assert_eq!(proxy.get_rows().row_count(), 4);
     assert_eq!(proxy.get_invalid(), 1);
+    assert!(
+        proxy
+            .get_rows()
+            .iter()
+            .all(|row| row.cells.row_data(6).unwrap() != "@proxy.invalid")
+    );
     snapshot(app, "proxy-configs");
     let copied = Rc::new(RefCell::new(String::new()));
     app.global::<Tools>().on_copy({
@@ -42,19 +48,15 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     });
     click(app, 1150., 298.);
     let contents = copied.take();
-    assert_eq!(contents.lines().count(), 5);
-    assert!(contents.contains("proxy.test:8080"));
-    assert!(!contents.contains("sample") && !contents.contains("demo"));
+    assert_eq!(contents.lines().count(), 4);
+    assert!(contents.contains("proxy.test\t8080"));
+    assert!(contents.contains("sample\tdemo"));
     click(app, 446., 375.);
     click(app, 1150., 298.);
     let contents = copied.take();
     assert_eq!(contents.lines().count(), 1);
-    assert!(contents.contains("proxy.test:8080"));
-    click(app, 995., 302.);
-    click(app, 1150., 298.);
-    assert!(copied.take().ends_with("\tsample\tdemo"));
-    click(app, 1150., 298.);
-    assert_eq!(copied.take(), contents, "复制后自动恢复为不带凭据");
+    assert!(contents.contains("proxy.test\t8080"));
+    assert!(contents.contains("sample\tdemo"));
     let weak = app.as_weak();
     app.global::<Tools>()
         .on_copy(move |text| weak.unwrap().invoke_copy(text));
@@ -226,8 +228,7 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let exports = Rc::new(RefCell::new(Vec::new()));
     app.global::<Results>().on_output({
         let exports = exports.clone();
-        move |_, _, ids, _, _, _, format, include_credentials| {
-            assert!(!include_credentials, "端口导出不应携带代理凭据");
+        move |_, _, ids, _, _, _, format| {
             exports
                 .borrow_mut()
                 .push((format, ids.iter().collect::<Vec<_>>()))
@@ -266,6 +267,11 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
     ui.invoke_parse();
     settle(jobs);
     assert_eq!(ui.get_invalid(), 1);
+    let first = ui.get_rows().row_data(0).unwrap();
+    assert_eq!(first.cells.row_data(2).unwrap(), "127.0.0.1");
+    assert_eq!(first.cells.row_data(3).unwrap(), addr.port().to_string());
+    assert_eq!(first.cells.row_data(4).unwrap(), "demo");
+    assert_eq!(first.cells.row_data(5).unwrap(), "sample");
     snapshot(app, "proxy-batch");
     for invalid in ["0", "257", "abc"] {
         ui.set_concurrency(invalid.into());
@@ -325,7 +331,7 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let rejected = || {
         ui.get_rows()
             .iter()
-            .filter(|r| r.cells.row_data(5).unwrap() == "@proxy.auth")
+            .filter(|r| r.cells.row_data(8).unwrap() == "@proxy.auth")
             .map(|r| r.id)
             .collect::<Vec<_>>()
     };
@@ -356,19 +362,58 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "proxy-stopped");
     ui.set_concurrency(original);
 
-    // 拦截导出请求，验证凭据选择只对当前导出有效
+    // 账号密码已经是普通可见列，复制和导出不得再经过特殊开关
     let exported = Rc::new(RefCell::new(Vec::new()));
-    app.global::<crate::Results>().on_output({
+    app.global::<Results>().on_output({
         let exported = exported.clone();
-        move |_, _, _, _, _, _, format, credentials| {
-            exported.borrow_mut().push((format, credentials));
+        move |headers, rows, _, _, header, col, format| {
+            assert!(header);
+            assert_eq!(col, -1);
+            assert_eq!(headers.row_data(4).unwrap(), "用户名");
+            assert_eq!(headers.row_data(5).unwrap(), "密码");
+            let first = rows.row_data(0).unwrap();
+            exported.borrow_mut().push((
+                format,
+                first.cells.row_data(4).unwrap().to_string(),
+                first.cells.row_data(5).unwrap().to_string(),
+            ));
         }
     });
-    click(app, 1225., 302.);
-    snapshot(app, "proxy-export");
-    click(app, 545., 535.);
-    click(app, 950., 575.);
-    click(app, 1225., 302.);
-    click(app, 950., 575.);
-    assert_eq!(exported.take(), [(1, true), (1, false)]);
+    let results = app.global::<Results>();
+    let headers = ModelRc::<SharedString>::new(VecModel::from(vec![
+        "行号".into(),
+        "协议".into(),
+        "IP".into(),
+        "端口".into(),
+        "用户名".into(),
+        "密码".into(),
+        "状态".into(),
+        "耗时 (ms)".into(),
+        "失败原因".into(),
+    ]));
+    results.invoke_output(
+        headers.clone(),
+        ui.get_rows(),
+        Default::default(),
+        Default::default(),
+        true,
+        -1,
+        0,
+    );
+    results.invoke_output(
+        headers,
+        ui.get_rows(),
+        Default::default(),
+        Default::default(),
+        true,
+        -1,
+        2,
+    );
+    assert_eq!(
+        exported.take(),
+        [
+            (0, "demo".into(), "sample".into()),
+            (2, "demo".into(), "sample".into())
+        ]
+    );
 }

@@ -17,7 +17,7 @@ export global Results {
     pure callback toggle([int], int) -> [int];
     pure callback range([NetworkRow], int, int) -> [int];
     callback history(string, string) -> string;
-    callback output([string], [NetworkRow], [int], [int], bool, int, int, bool);
+    callback output([string], [NetworkRow], [int], [int], bool, int, int);
 }
 
 export component RunLog inherits Rectangle {
@@ -69,8 +69,6 @@ export component ResultTable inherits Surface {
     private property <string> query;
     private property <[NetworkRow]> view: Results.arrange(root.rows, root.sort, root.reverse, root.query, I18n.revision);
     out property <[int]> selection;
-    private property <bool> copy-credentials;
-    private property <bool> export-credentials;
     private property <int> anchor: -1;
     private property <int> cell-index;
     private property <string> cell-value;
@@ -84,18 +82,14 @@ export component ResultTable inherits Surface {
     changed rows => {
         if !root.proxy || root.rows.length == 0 {
             root.selection = []; root.anchor = -1; list.content-y = 0px;
-            root.copy-credentials = false; root.export-credentials = false;
         }
     }
     changed query => { root.selection = []; root.anchor = -1; list.content-y = 0px; }
     function copy(header: bool, column: int) {
-        Results.output(root.headers, root.view, root.selection, [], header, column, 0,
-            root.proxy && column == -1 && root.copy-credentials);
-        root.copy-credentials = false;
+        Results.output(root.headers, root.view, root.selection, [], header, column, 0);
     }
     function show-export(selected: bool) {
         root.only-selected = selected;
-        root.export-credentials = false;
         export-popup.show();
     }
     // 关闭菜单会销毁条件菜单项，先登记操作，等鼠标释放事件处理完再弹窗
@@ -119,11 +113,6 @@ export component ResultTable inherits Surface {
             placeholder: I18n.t("net.find");
             edited(_) => { delay.schedule(); }
             accepted(text) => { delay.cancel(); root.query = text; }
-        }
-        if root.proxy: Check {
-            text: I18n.t("proxy.copy_credentials");
-            checked <=> root.copy-credentials;
-            enabled: root.view.length > 0;
         }
         Button {
             text: I18n.t(root.selection.length == 0 ? "common.copy_all" : "net.copy_selected");
@@ -256,7 +245,7 @@ export component ResultTable inherits Surface {
     }
     export-popup := PopupWindow {
         x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
-        width: 490px; height: 154px + ceil(root.headers.length / 3) * 32px + (root.proxy ? 40px : 0px);
+        width: 490px; height: 154px + ceil(root.headers.length / 3) * 32px;
         close-policy: close-on-click-outside;
         forward-focus: export-keys;
         export-keys := FocusScope {
@@ -286,19 +275,15 @@ export component ResultTable inherits Surface {
                             toggled(_) => { root.excluded = Results.toggle(root.excluded, i); }
                         }
                     }
-                    if root.proxy: Check {
-                        text: I18n.t("proxy.export_credentials");
-                        checked <=> root.export-credentials;
-                    }
                     HorizontalLayout {
                         alignment: end; spacing: 8px; height: 30px;
                         Button { text: I18n.t("common.cancel"); clicked => { export-popup.close(); } }
                         Button {
                             text: I18n.t("net.export"); primary: true;
-                            enabled: (root.headers.length > root.excluded.length || root.export-credentials) && root.view.length > 0 && (!root.only-selected || root.selection.length > 0);
+                            enabled: root.headers.length > root.excluded.length && root.view.length > 0 && (!root.only-selected || root.selection.length > 0);
                             clicked => {
                                 export-popup.close();
-                                Results.output(root.headers, root.view, root.only-selected ? root.selection : [], root.excluded, true, -1, root.format, root.proxy && root.export-credentials);
+                                Results.output(root.headers, root.view, root.only-selected ? root.selection : [], root.excluded, true, -1, root.format);
                             }
                         }
                     }

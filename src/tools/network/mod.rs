@@ -13,8 +13,8 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         reason = "ring 仍提供常规 TLS 证书验证，暂不支持后量子算法"
     )]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let credentials = proxy_check::install(app, jobs);
-    results::install(app, jobs, credentials);
+    proxy_check::install(app, jobs);
+    results::install(app, jobs);
     asn_cidr::install(app, jobs);
     open_port::install(app, jobs);
 }

@@ -26,7 +26,7 @@ export global ProxyCheck {
 
 export component ProxyPage inherits Rectangle {
     private property <string> status: ProxyCheck.message != "" ? I18n.t(ProxyCheck.message) : "";
-    private property <bool> valid: ProxyCheck.rows.length > ProxyCheck.invalid;
+    private property <bool> valid: ProxyCheck.rows.length > 0;
     VerticalLayout {
         x: 0px; y: 0px;
         ToolHeader {
@@ -102,9 +102,10 @@ export component ProxyPage inherits Rectangle {
             vertical-stretch: 1;
             proxy: true;
             rows: ProxyCheck.rows;
-            headers: [I18n.t("proxy.line"), I18n.t("proxy.type"), I18n.t("proxy.address"),
+            headers: [I18n.t("proxy.line"), I18n.t("proxy.type"), I18n.t("proxy.host"),
+                I18n.t("proxy.port"), I18n.t("proxy.username"), I18n.t("proxy.password"),
                 I18n.t("proxy.status"), I18n.t("proxy.time"), I18n.t("proxy.reason")];
-            widths: [68, 96, 204, 118, 114, 262];
+            widths: [62, 92, 168, 70, 116, 116, 112, 108, 240];
             empty: I18n.t("proxy.empty");
         }
         RunLog { status: root.status; }

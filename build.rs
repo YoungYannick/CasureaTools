@@ -58,6 +58,10 @@ fn main() {
 #[cfg(feature = "desktop")]
 fn main() {
     embed_locales();
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // Slint debug 构建会生成较大的初始化栈帧，Windows 默认 1 MiB 无法容纳
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608,1048576");
+    }
     let tag = input("APP_VERSION");
     let channel = input("APP_CHANNEL");
     let sha = input("APP_COMMIT");

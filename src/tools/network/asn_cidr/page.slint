@@ -55,7 +55,7 @@ component Output inherits Panel {
         }
     }
     if root.value == "": Label {
-        text: I18n.t(root.v6 && AsnCidr.source == "" && AsnCidr.count-v6 > 0 ? "asn.filtered" : "asn.empty");
+        text: I18n.t("asn.empty");
         color: Theme.secondary;
         horizontal-alignment: center;
     }
@@ -152,7 +152,7 @@ export component AsnPage inherits Rectangle {
                 Count { text: AsnCidr.source == "" ? I18n.t("asn.manual") : AsnCidr.source; color: Theme.ink; }
                 Count { text: I18n.t("asn.count_v4") + "  " + AsnCidr.count-v4; }
                 Count { text: I18n.t("asn.count_out") + "  " + AsnCidr.count-out; }
-                Count { text: I18n.t(AsnCidr.source == "" ? "asn.count_skip" : "asn.count_v6") + "  " + AsnCidr.count-v6; }
+                Count { text: I18n.t("asn.count_v6") + "  " + AsnCidr.count-v6; }
                 Action {
                     height: 28px;
                     min-width: 0px;

@@ -110,9 +110,7 @@ impl Routes {
             }
             IpAddr::V6(addr) => {
                 self.report.count_v6 += 1;
-                if !self.report.asn.is_empty() {
-                    self.v6.push((addr, len));
-                }
+                self.v6.push((addr, len));
             }
         }
         if self.report.description.is_empty() {

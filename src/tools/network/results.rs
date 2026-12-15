@@ -8,7 +8,6 @@ use std::collections::HashSet;
 
 type Rows = ModelRc<NetworkRow>;
 type Labels = ModelRc<SharedString>;
-type Credentials<'a> = &'a dyn Fn(i32) -> [String; 2];
 
 fn arrange(app: &AppWindow, rows: Rows, sort: i32, reverse: bool, query: &str) -> Rows {
     let needle = query.trim().to_lowercase();
@@ -93,7 +92,6 @@ fn lines(
     hidden: ModelRc<i32>,
     header: bool,
     column: i32,
-    credentials: Option<Credentials<'_>>,
 ) -> Vec<Vec<String>> {
     let selected: HashSet<_> = selected.iter().collect();
     let cols: Vec<_> = (0..headers.row_count())
@@ -105,15 +103,10 @@ fn lines(
             }
         })
         .collect();
-    let pick = |values: Labels, id| {
-        let mut cells: Vec<_> = cols
-            .iter()
+    let pick = |values: Labels, _id| {
+        cols.iter()
             .map(|&i| values.row_data(i).unwrap_or_default().to_string())
-            .collect();
-        if let Some(credentials) = credentials {
-            cells.extend(credentials(id));
-        }
-        cells
+            .collect()
     };
     let mut lines = Vec::new();
     if header {
@@ -128,11 +121,7 @@ fn lines(
     lines
 }
 
-pub(super) fn install(
-    app: &AppWindow,
-    jobs: &Jobs,
-    credentials: impl Fn(i32) -> [String; 2] + 'static,
-) {
+pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let api = app.global::<Results>();
     let weak = app.as_weak();
     api.on_arrange(move |rows, sort, reverse, query, _| {
@@ -178,62 +167,41 @@ pub(super) fn install(
     });
     let weak = app.as_weak();
     let jobs = jobs.clone();
-    api.on_output(
-        move |headers, rows, ids, hidden, header, col, format, include_credentials| {
-            let Some(app) = weak.upgrade() else { return };
-            let include = include_credentials && col == -1 && app.get_page().id == "proxy_check";
-            let extra = |id| {
-                if id == -1 {
-                    [
-                        tr(&app, "proxy.username").to_string(),
-                        tr(&app, "proxy.password").to_string(),
-                    ]
-                } else {
-                    credentials(id)
-                }
-            };
-            let data = lines(
-                headers,
-                rows,
-                ids,
-                hidden,
-                header,
-                col,
-                include.then_some(&extra as Credentials<'_>),
-            );
-            if format == 0 {
-                app.global::<Tools>()
-                    .invoke_copy(render(&data, false).into());
-                return;
-            }
-            let csv = format == 2;
-            let ext = if csv { "csv" } else { "txt" };
-            let Some(path) = rfd::FileDialog::new()
-                .set_title(tr(&app, "net.export").as_str())
-                .set_file_name(format!(
-                    "{}.{ext}",
-                    chrono::Local::now().format("%Y%m%d-%H%M%S")
-                ))
-                .add_filter(ext.to_uppercase(), &[ext])
-                .save_file()
-            else {
-                return;
-            };
-            let key = format!("export-{}", app.get_page().id);
-            jobs.run(
-                &key,
-                move |token| {
-                    let text = render(&data, csv);
-                    token.check()?;
-                    save(&path, text.as_bytes())
-                },
-                |app, result| match result {
-                    Ok(()) => app.global::<Tools>().invoke_notice(tr(app, "net.saved")),
-                    Err(issue) => issue.show(app),
-                },
-            );
-        },
-    );
+    api.on_output(move |headers, rows, ids, hidden, header, col, format| {
+        let Some(app) = weak.upgrade() else { return };
+        let data = lines(headers, rows, ids, hidden, header, col);
+        if format == 0 {
+            app.global::<Tools>()
+                .invoke_copy(render(&data, false).into());
+            return;
+        }
+        let csv = format == 2;
+        let ext = if csv { "csv" } else { "txt" };
+        let Some(path) = rfd::FileDialog::new()
+            .set_title(tr(&app, "net.export").as_str())
+            .set_file_name(format!(
+                "{}.{ext}",
+                chrono::Local::now().format("%Y%m%d-%H%M%S")
+            ))
+            .add_filter(ext.to_uppercase(), &[ext])
+            .save_file()
+        else {
+            return;
+        };
+        let key = format!("export-{}", app.get_page().id);
+        jobs.run(
+            &key,
+            move |token| {
+                let text = render(&data, csv);
+                token.check()?;
+                save(&path, text.as_bytes())
+            },
+            |app, result| match result {
+                Ok(()) => app.global::<Tools>().invoke_notice(tr(app, "net.saved")),
+                Err(issue) => issue.show(app),
+            },
+        );
+    });
 }
 
 #[cfg(test)]
@@ -254,7 +222,6 @@ mod tests {
             model(vec![0]),
             true,
             -1,
-            None,
         );
         assert_eq!(render(&data, false), "名称\r\na,\"b\r\n");
         assert_eq!(
@@ -264,37 +231,27 @@ mod tests {
     }
 
     #[test]
-    fn credentials_follow_original_rows_after_sorting_and_selection() {
+    fn selected_rows_keep_all_visible_columns() {
         let row = |id, name: &str| NetworkRow {
             id,
-            cells: model(vec![name.into()]),
+            cells: model(vec![name.into(), "user".into(), "key".into()]),
             ..Default::default()
         };
-        let export = |extra: Option<Credentials<'_>>| {
-            lines(
-                model(vec!["地址".into()]),
-                model(vec![row(2, "c"), row(1, "b"), row(0, "a")]),
-                model(vec![0, 2]),
-                model(vec![]),
-                true,
-                -1,
-                extra,
-            )
-        };
-        assert_eq!(render(&export(None), false), "地址\r\nc\r\na");
-        let fields = export(Some(&|id| match id {
-            -1 => ["用户".into(), "密码".into()],
-            0 => ["user".into(), "a,\"b".into()],
-            2 => Default::default(),
-            _ => panic!("不应读取未选择的凭据"),
-        }));
-        assert_eq!(
-            render(&fields, false),
-            "地址\t用户\t密码\r\nc\t\t\r\na\tuser\ta,\"b"
+        let data = lines(
+            model(vec!["地址".into(), "用户".into(), "密码".into()]),
+            model(vec![row(2, "c"), row(1, "b"), row(0, "a")]),
+            model(vec![0, 2]),
+            model(vec![]),
+            true,
+            -1,
         );
         assert_eq!(
-            render(&fields, true),
-            "\u{feff}\"地址\",\"用户\",\"密码\"\r\n\"c\",\"\",\"\"\r\n\"a\",\"user\",\"a,\"\"b\""
+            render(&data, false),
+            "地址\t用户\t密码\r\nc\tuser\tkey\r\na\tuser\tkey"
+        );
+        assert_eq!(
+            render(&data, true),
+            "\u{feff}\"地址\",\"用户\",\"密码\"\r\n\"c\",\"user\",\"key\"\r\n\"a\",\"user\",\"key\""
         );
     }
 }

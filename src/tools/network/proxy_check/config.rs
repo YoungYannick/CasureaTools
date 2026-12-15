@@ -11,7 +11,7 @@ const INVALID: &str = "@proxy.format";
 const INVALID_AUTH: &str = "@proxy.credentials_format";
 const LIMIT: usize = 4096;
 
-// 地址始终不含凭据，防止展示结果或记录错误时泄露密码
+// 连接地址只保留协议、主机和端口，用户名与密码作为独立结果列
 #[derive(Clone)]
 pub(super) struct Endpoint {
     pub protocol: &'static str,

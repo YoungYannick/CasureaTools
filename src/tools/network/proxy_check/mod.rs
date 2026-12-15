@@ -27,34 +27,45 @@ struct Record {
 
 impl Record {
     fn row(&self, id: usize) -> NetworkRow {
-        let (protocol, address, status, elapsed, reason) =
+        let (protocol, host, port, username, password, status, elapsed, reason) =
             match (&self.entry.endpoint, &self.result) {
-                (Err(reason), _) => ("", "", "@proxy.invalid", String::new(), *reason),
-                (Ok(ep), None) => (
-                    ep.protocol,
-                    ep.address.as_str(),
-                    "@proxy.pending",
-                    String::new(),
-                    "",
-                ),
-                (Ok(ep), Some(result)) => (
-                    ep.protocol,
-                    ep.address.as_str(),
-                    if result.reason.is_empty() {
-                        "@proxy.ok"
-                    } else {
-                        "@proxy.failed"
-                    },
-                    result.elapsed_ms.to_string(),
-                    result.reason.as_str(),
-                ),
+                (Err(reason), _) => ("", "", "", "", "", "@proxy.invalid", String::new(), *reason),
+                (Ok(ep), result) => {
+                    let (host, port) = ep.address.rsplit_once(':').unwrap_or((&ep.address, ""));
+                    let status = match result {
+                        None => "@proxy.pending",
+                        Some(result) if result.reason.is_empty() => "@proxy.ok",
+                        Some(_) => "@proxy.failed",
+                    };
+                    let elapsed = result
+                        .as_ref()
+                        .map(|result| result.elapsed_ms.to_string())
+                        .unwrap_or_default();
+                    let reason = result
+                        .as_ref()
+                        .map(|result| result.reason.as_str())
+                        .unwrap_or("");
+                    (
+                        ep.protocol,
+                        host,
+                        port,
+                        ep.username.as_str(),
+                        ep.password.as_str(),
+                        status,
+                        elapsed,
+                        reason,
+                    )
+                }
             };
         NetworkRow {
             id: id as i32,
             cells: model(vec![
                 self.entry.line.to_string().into(),
                 protocol.into(),
-                address.into(),
+                host.into(),
+                port.into(),
+                username.into(),
+                password.into(),
                 status.into(),
                 elapsed.into(),
                 reason.into(),
@@ -71,10 +82,7 @@ struct State {
     failed: i32,
 }
 
-fn present(app: &AppWindow, state: &State) {
-    let ui = app.global::<ProxyCheck>();
-    ui.set_completed(state.completed);
-    let records = &state.records;
+fn rows_and_counts(records: &[Record]) -> (Vec<NetworkRow>, i32, i32, i32) {
     let mut ok = 0;
     let mut failed = 0;
     let mut invalid = 0;
@@ -82,7 +90,9 @@ fn present(app: &AppWindow, state: &State) {
     for (id, record) in records.iter().enumerate() {
         if record.entry.endpoint.is_err() {
             invalid += 1;
-        } else if let Some(outcome) = &record.result {
+            continue;
+        }
+        if let Some(outcome) = &record.result {
             if outcome.reason.is_empty() {
                 ok += 1;
             } else {
@@ -91,6 +101,13 @@ fn present(app: &AppWindow, state: &State) {
         }
         rows.push(record.row(id));
     }
+    (rows, ok, failed, invalid)
+}
+
+fn present(app: &AppWindow, state: &State) {
+    let ui = app.global::<ProxyCheck>();
+    ui.set_completed(state.completed);
+    let (rows, ok, failed, invalid) = rows_and_counts(&state.records);
     ui.set_ok(ok);
     ui.set_failed(failed);
     ui.set_invalid(invalid);
@@ -139,7 +156,7 @@ async fn batch(
     }
 }
 
-pub(super) fn install(app: &AppWindow, jobs: &Jobs) -> impl Fn(i32) -> [String; 2] + 'static {
+pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let ui = app.global::<ProxyCheck>();
     ui.set_site(check::SITE.into());
     ui.set_protocols(model(
@@ -284,14 +301,43 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) -> impl Fn(i32) -> [String; 
             },
         );
     });
-    // 凭据仅在主动勾选的复制或导出中按原始行号读取，不进入可搜索的表格模型
-    move |id| {
-        let state = state.lock().unwrap();
-        state
-            .records
-            .get(id as usize)
-            .and_then(|record| record.entry.endpoint.as_ref().ok())
-            .map(|endpoint| [endpoint.username.clone(), endpoint.password.clone()])
-            .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn result_row_exposes_proxy_credentials_and_split_address() {
+        let valid = Record {
+            entry: Entry {
+                line: 3,
+                endpoint: Ok(Endpoint {
+                    protocol: "HTTP",
+                    address: "proxy.test:8080".into(),
+                    username: "name".into(),
+                    password: "key".into(),
+                }),
+            },
+            result: None,
+        };
+        let invalid = Record {
+            entry: Entry {
+                line: 4,
+                endpoint: Err("@proxy.format"),
+            },
+            result: None,
+        };
+        let (rows, ok, failed, invalid_count) = rows_and_counts(&[valid, invalid]);
+        assert_eq!((rows.len(), ok, failed, invalid_count), (1, 0, 0, 1));
+        let row = rows.into_iter().next().unwrap();
+        let cell = |index| row.cells.row_data(index).unwrap();
+
+        assert_eq!(row.cells.row_count(), 9);
+        assert_eq!(cell(2), "proxy.test");
+        assert_eq!(cell(3), "8080");
+        assert_eq!(cell(4), "name");
+        assert_eq!(cell(5), "key");
+        assert_eq!(cell(6), "@proxy.pending");
     }
 }

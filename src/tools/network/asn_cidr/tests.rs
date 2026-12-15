@@ -1,14 +1,14 @@
 use super::*;
 
 #[test]
-fn manual_counts_before_merging_and_only_emits_ipv4() {
+fn manual_counts_before_merging_and_emits_both_families() {
     let list = "\n192.0.2.3/25\n192.0.2.128/255.255.255.128\n192.0.2.7\n192.0.2.3/25\n2001:db8::1\ninvalid\n192.0.2.0/33";
     let report = analyze(list, "", false, || Ok(())).unwrap();
     assert_eq!(report.ipv4, "192.0.2.0/24");
     assert_eq!((report.count_v4, report.count_out), (4, 1));
     assert_eq!((report.invalid, report.first_invalid), (2, 7));
     assert_eq!(report.count_v6, 1);
-    assert!(report.ipv6.is_empty());
+    assert_eq!(report.ipv6, "2001:db8::1/128");
 }
 
 #[test]
