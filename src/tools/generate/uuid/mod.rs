@@ -37,15 +37,15 @@ fn generate(
     name: &str,
     mut check: impl FnMut() -> Result<(), Issue>,
 ) -> Result<Vec<String>, Issue> {
-    let count = super::quantity(count)?;
     if version == 1 {
         if name.len() > 1024 * 1024 {
             return Err(Issue::new("tool.limit"));
         }
         let namespace = Uuid::parse_str(ns.trim()).map_err(|_| Issue::new("uuid.bad_namespace"))?;
         let value = Uuid::new_v5(&namespace, name.as_bytes());
-        return Ok(vec![value.to_string(); count]);
+        return Ok(vec![value.to_string()]);
     }
+    let count = super::quantity(count)?;
     let mut rows = Vec::with_capacity(count);
     for _ in 0..count {
         check()?;
@@ -140,7 +140,11 @@ mod tests {
         let rows = generate(1, "2", &ns, "www.widgets.com", || Ok(()))
             .ok()
             .unwrap();
-        assert_eq!(rows, ["21f7f8de-8051-5b89-8680-0195ef798b6a"; 2]);
+        assert_eq!(rows, ["21f7f8de-8051-5b89-8680-0195ef798b6a"]);
+        assert_eq!(
+            generate(1, "not-a-number", &ns, "www.widgets.com", || Ok(())).unwrap(),
+            rows
+        );
         let compact = Format {
             upper: true,
             hyphens: false,

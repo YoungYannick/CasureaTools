@@ -54,7 +54,7 @@ export component UuidPage inherits Rectangle {
             Label { height: 22px; text: I18n.t("uuid.name"); }
             Field { text <=> UuidTool.name; edited(_) => { UuidTool.reset(); } }
         }
-        Amount {
+        if UuidTool.version != 1: Amount {
             label: I18n.t("tool.count");
             maximum: UuidTool.max-count;
             value <=> UuidTool.count;
