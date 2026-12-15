@@ -24,7 +24,7 @@ runs:
         cargo clippy --locked --all-targets -- -D warnings
         cargo test --locked
         node --test .github/actions/publish/publish.test.cjs
-    - name: 生成三种便携包并验证
+    - name: 生成静态和动态便携包并验证
       id: pack
       shell: pwsh
       env:
@@ -36,9 +36,9 @@ runs:
       run: |
         $PSNativeCommandUseErrorActionPreference = $true
         cargo run --locked --bin package -- release $env:GITHUB_REF_NAME
-        $packages = @(Get-ChildItem -LiteralPath dist -File -Filter '*.zip')
-        if ($packages.Count -ne 3) { throw '预期三个 ZIP 文件' }
-        foreach ($package in $packages) {
+        $version = $env:GITHUB_REF_NAME -replace '^[vV]', ''
+        foreach ($kind in 'static-portable', 'dynamic-portable') {
+          $package = Get-Item -LiteralPath "dist/CasureaTools-$version-windows-x64-$kind.zip" -ErrorAction Stop
           $dir = Join-Path $env:RUNNER_TEMP $package.BaseName
           Expand-Archive -LiteralPath $package.FullName -DestinationPath $dir
           $exe = Join-Path $dir CasureaTools.exe
@@ -49,11 +49,16 @@ runs:
           }
           if ($check.ExitCode -ne 0) { throw "$($package.Name) 自检失败" }
         }
+        "version=$version" >> $env:GITHUB_OUTPUT
         "attempt=$env:APP_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
         "built_at=$([DateTime]::UtcNow.ToString('u'))" >> $env:GITHUB_OUTPUT
     - uses: actions/upload-artifact@v7
       with:
         name: windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
-        path: dist/
+        path: |
+          dist/CasureaTools-${{ steps.pack.outputs.version }}-windows-x64-static-portable.zip
+          dist/CasureaTools-${{ steps.pack.outputs.version }}-windows-x64-dynamic-portable.zip
+          dist/manifest.json
+          dist/SHA256SUMS
         if-no-files-found: error
         compression-level: 0

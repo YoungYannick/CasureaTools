@@ -1,0 +1,154 @@
+import { I18n, Theme } from "theme.slint";
+import { BusyDelay, Debounce, ToolHeader, Tools } from "toolkit.slint";
+import { Button, Label, Select, Check } from "controls.slint";
+import { Editor } from "editor.slint";
+
+export enum TransformAction { reset, pending, convert, validate, format }
+export struct TransformOptions {
+    action: TransformAction, reverse: bool, mode: int, encoding: int,
+    indent: int, compact: bool, padding: bool, columns: int,
+}
+export struct TransformResult {
+    id: string, output: string, error: string, valid: bool, busy: bool, formatted: bool,
+}
+export global Transform {
+    in property <[TransformResult]> items;
+    callback run(int, string, TransformOptions);
+}
+
+export component TransformPage inherits Rectangle {
+    in property <int> index;
+    in property <TransformResult> result;
+    private property <string> id: result.id;
+    private property <bool> document: id == "json_yaml";
+    private property <bool> base64: id == "base64_text";
+    private property <bool> url: id == "url";
+    private property <bool> reverse;
+    private property <int> mode;
+    private property <int> encoding;
+    private property <int> indent;
+    private property <int> lines;
+    private property <bool> pad-output: true;
+    private property <bool> compact;
+    private property <string> left-title: document ? "JSON" : I18n.t("codec.plain");
+    private property <string> right-title: document ? "YAML" : base64 ? "Base64" : url ? "URL" : I18n.t("codec.entities");
+    private property <string> source: reverse ? right.text : left.text;
+    private property <string> status: result.valid ? I18n.t("codec.valid") : result.error;
+    wait := BusyDelay { busy: root.result.busy && !delay.scheduled; }
+    function run(action: TransformAction) {
+        delay.cancel();
+        Transform.run(root.index, root.source, {
+            action: action, reverse: root.reverse, encoding: root.encoding, mode: root.mode,
+            padding: root.pad-output, columns: [0,64,76][root.lines], indent: [2,4,8][root.indent], compact: root.compact,
+        });
+    }
+    function refresh() {
+        // 立即取消上次任务，等待输入停顿后再提交新内容
+        if root.source == "" {
+            root.run(TransformAction.reset);
+        } else {
+            root.run(TransformAction.pending);
+            delay.schedule();
+        }
+    }
+    delay := Debounce {
+        triggered => { root.run(TransformAction.convert); }
+    }
+    changed result => {
+        // 只有用户编辑或导入文件会触发 edited，写回结果不会反向覆盖原文
+        if root.result.busy { return; }
+        if root.result.formatted {
+            if root.reverse { right.text = root.result.output; }
+            else { left.text = root.result.output; }
+            root.run(TransformAction.convert);
+        } else {
+            if root.reverse { left.text = root.result.output; }
+            else { right.text = root.result.output; }
+        }
+    }
+    VerticalLayout {
+        spacing: 4px;
+        ToolHeader {
+            title: I18n.t("nav." + root.id);
+            if root.document: Select {
+                width: 88px;
+                label: I18n.t("codec.indent");
+                model: ["2 " + I18n.t("codec.spaces"), "4 " + I18n.t("codec.spaces"), "8 " + I18n.t("codec.spaces")];
+                current-index: root.indent;
+                selected(i) => { root.indent = i; root.refresh(); }
+            }
+            if root.document: Check {
+                checked <=> root.compact;
+                text: I18n.t("codec.compact");
+                toggled(_) => { root.refresh(); }
+            }
+            if root.base64 || root.url: Select {
+                label: I18n.t("codec.mode");
+                width: root.url ? 128px : 102px;
+                model: root.base64 ? [I18n.t("codec.standard"), "URL Safe"] : [I18n.t("codec.full"),I18n.t("codec.component"),I18n.t("codec.form")];
+                current-index: root.mode;
+                selected(i) => { root.mode = i; root.refresh(); }
+            }
+            if root.base64 || root.url: Select {
+                width: 107px;
+                label: I18n.t("tool.encoding");
+                model: Tools.encodings;
+                current-index: root.encoding;
+                selected(i) => { root.encoding = i; root.refresh(); }
+            }
+            if root.base64: Check {
+                checked <=> root.pad-output;
+                text: I18n.t("codec.pad");
+                toggled(_) => { root.refresh(); }
+            }
+            if root.base64: Select {
+                width: 102px;
+                label: I18n.t("codec.lines");
+                model: [I18n.t("codec.no_wrap"), "64", "76"];
+                current-index: root.lines;
+                selected(i) => { root.lines = i; root.refresh(); }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { left.text = ""; right.text = ""; root.run(TransformAction.reset); }
+            }
+            if root.document: Button {
+                text: I18n.t("codec.validate");
+                enabled: root.source != "";
+                clicked => { root.run(TransformAction.validate); }
+            }
+            if root.document: Button {
+                text: I18n.t("codec.format") + " " + (root.reverse ? root.right-title : root.left-title);
+                enabled: root.source != "";
+                primary: true;
+                clicked => { root.run(TransformAction.format); }
+            }
+            if wait.show: Button {
+                text: I18n.t("tool.stop");
+                clicked => { root.run(TransformAction.reset); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            left := Editor {
+                horizontal-stretch: 1;
+                title: root.left-title;
+                slot-id: root.id;
+                pending: root.reverse && root.result.busy;
+                syntax: root.document;
+                encoding: root.reverse ? 0 : root.encoding;
+                edited(_) => { root.reverse = false; root.refresh(); }
+            }
+            right := Editor {
+                horizontal-stretch: 1;
+                title: root.right-title;
+                slot-id: root.id + "-result";
+                pending: !root.reverse && root.result.busy;
+                syntax: root.document;
+                encoding: root.reverse ? root.encoding : 0;
+                edited(_) => { root.reverse = true; root.refresh(); }
+            }
+        }
+        if root.status != "": Label { height: 30px; text: root.status; color: Theme.secondary; }
+    }
+}

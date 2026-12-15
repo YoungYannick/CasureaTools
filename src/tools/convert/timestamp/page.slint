@@ -1,0 +1,115 @@
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Icon } from "../../../ui/icons.slint";
+import { Button, Field, Label, Panel, Select } from "../../../ui/controls.slint";
+import { ToolHeader } from "../../../ui/toolkit.slint";
+import { ResultLine } from "../results.slint";
+
+export enum TimestampAction { stamp, date, options, now, clear }
+
+export global Timestamp {
+    in-out property <string> stamp;
+    in-out property <string> date;
+    in-out property <string> offset;
+    in-out property <int> zone;
+    in-out property <bool> millis: true;
+    in property <string> local-offset;
+    in property <string> seconds;
+    in property <string> milliseconds;
+    in property <string> local-date;
+    in property <string> utc-date;
+    in property <string> custom-date;
+    in property <string> issue;
+    callback update(TimestampAction);
+}
+
+export component TimestampPage inherits Rectangle {
+    private property <string> zone-name: Timestamp.zone == 0 ? I18n.t("timestamp.local") : Timestamp.zone == 1 ? "UTC" : "UTC" + Timestamp.offset;
+    VerticalLayout {
+        alignment: start;
+        ToolHeader {
+            title: I18n.t("nav.timestamp");
+            Label { text: I18n.t("timestamp.zone"); color: Theme.secondary; }
+            Select {
+                width: 120px;
+                label: I18n.t("timestamp.zone");
+                model: [I18n.t("timestamp.local"), "UTC", I18n.t("convert.custom")];
+                current-index: Timestamp.zone;
+                selected(index) => { Timestamp.zone = index; Timestamp.update(TimestampAction.options); }
+            }
+            if Timestamp.zone == 2: Field {
+                width: 90px;
+                placeholder: "+00:00";
+                text <=> Timestamp.offset;
+                edited(_) => { Timestamp.update(TimestampAction.options); }
+            }
+            Button { text: I18n.t("tool.clear"); clicked => { Timestamp.update(TimestampAction.clear); } }
+            Button { text: I18n.t("timestamp.now"); primary: true; clicked => { Timestamp.update(TimestampAction.now); } }
+        }
+        Panel {
+            title: I18n.t("timestamp.pair");
+            height: Timestamp.issue == "" ? 132px : 154px;
+            HorizontalLayout {
+                x: 16px;
+                y: 12px;
+                width: parent.width - 32px;
+                height: 63px;
+                spacing: 14px;
+                VerticalLayout {
+                    width: (parent.width - 58px) / 2;
+                    spacing: 8px;
+                    Label { text: I18n.t("nav.timestamp"); color: Theme.secondary; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field {
+                            horizontal-stretch: 1;
+                            placeholder: I18n.t("nav.timestamp");
+                            text <=> Timestamp.stamp;
+                            edited(_) => { Timestamp.update(TimestampAction.stamp); }
+                        }
+                        Select {
+                            width: 132px;
+                            label: I18n.t("timestamp.unit");
+                            model: [I18n.t("timestamp.seconds"), I18n.t("timestamp.millis")];
+                            current-index: Timestamp.millis ? 1 : 0;
+                            selected(index) => { Timestamp.millis = index == 1; Timestamp.update(TimestampAction.options); }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 30px;
+                    Icon { y: parent.height - 25px; text: "\u{e8ab}"; color: Theme.secondary; }
+                }
+                VerticalLayout {
+                    width: (parent.width - 58px) / 2;
+                    spacing: 8px;
+                    Label { text: I18n.t("timestamp.date") + " · " + root.zone-name; color: Theme.secondary; }
+                    Field {
+                        placeholder: "YYYY-MM-DD HH:mm:ss.SSS";
+                        text <=> Timestamp.date;
+                        edited(_) => { Timestamp.update(TimestampAction.date); }
+                    }
+                }
+            }
+            if Timestamp.issue != "": Label {
+                x: 16px; y: 78px; height: 32px;
+                width: parent.width - 32px;
+                text: I18n.t(Timestamp.issue);
+            }
+        }
+        Rectangle { height: 12px; }
+        Panel {
+            title: I18n.t("convert.results");
+            height: 278px;
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 10px;
+                alignment: center;
+                ResultLine { label: I18n.t("timestamp.seconds"); value: Timestamp.seconds; }
+                ResultLine { label: I18n.t("timestamp.millis"); value: Timestamp.milliseconds; }
+                ResultLine { label: I18n.t("timestamp.local") + " · UTC" + Timestamp.local-offset; value: Timestamp.local-date; }
+                ResultLine { label: "UTC"; value: Timestamp.utc-date; }
+                ResultLine { label: I18n.t("convert.custom") + " · UTC" + Timestamp.offset; value: Timestamp.custom-date; last: true; }
+            }
+        }
+    }
+}

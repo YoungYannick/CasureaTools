@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { NavPage } from "models.slint";
 import { I18n, Theme } from "theme.slint";
 import { Label, IconButton, Surface } from "controls.slint";
@@ -12,10 +13,13 @@ export component SearchOverlay inherits Rectangle {
     callback navigate(NavPage);
     callback dismiss();
     private property <int> current: 0;
+    private property <length> row-height: 38px;
+    private property <int> capacity: clamp(floor((root.height * 0.82 - 126px) / root.row-height), 1, 10);
     background: Theme.overlay.transparentize(1 - progress);
     init => { editor.focus(); }
     changed reset-revision => {
         root.current = 0;
+        matches.content-y = 0px;
         editor.text = "";
         editor.focus();
     }
@@ -25,12 +29,19 @@ export component SearchOverlay inherits Rectangle {
             root.navigate(root.results[root.current]);
         }
     }
+    function move-selection(step: int) {
+        if root.results.length > 0 {
+            root.current = mod(root.current + step + root.results.length, root.results.length);
+            let top = root.current * root.row-height;
+            matches.content-y = clamp(matches.content-y, -top, matches.visible-height - top - root.row-height);
+        }
+    }
     Surface {
         x: (parent.width - self.width) / 2;
         y: parent.height * 0.18 - 12px * (1 - root.progress);
         opacity: root.progress;
         width: 564px;
-        height: 106px + max(1, root.results.length) * 38px;
+        height: 106px + clamp(root.results.length, 1, root.capacity) * root.row-height;
         border-color: Theme.control;
         TouchArea {}
         Icon { x: 18px; y: 17px; text: Icons.search; }
@@ -42,9 +53,10 @@ export component SearchOverlay inherits Rectangle {
             focus-on-tab-navigation: false;
             focus-on-click: false;
             capture-key-pressed(event) => {
+                if (editor.preedit-text != "") { return reject; }
                 if (event.text == Key.Escape) { root.dismiss(); return accept; }
                 if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
-                    root.current = mod(root.current + (event.text == Key.DownArrow ? 1 : -1) + root.results.length, max(1, root.results.length));
+                    root.move-selection(event.text == Key.DownArrow ? 1 : -1);
                     return accept;
                 }
                 return reject;
@@ -66,7 +78,7 @@ export component SearchOverlay inherits Rectangle {
                 font-size: 16px;
                 single-line: true;
                 vertical-alignment: center;
-                edited => { root.current = 0; root.query(self.text); }
+                edited => { root.current = 0; matches.content-y = 0px; root.query(self.text); }
                 accepted => { root.activate(); }
             }
         }
@@ -87,15 +99,25 @@ export component SearchOverlay inherits Rectangle {
             text: I18n.t("search.empty");
             color: Theme.secondary;
         }
-        for item[index] in root.results : NavItem {
+        matches := ScrollView {
             x: 7px;
-            y: 58px + index * 38px;
+            y: 58px;
             width: parent.width - 14px;
-            icon: item.icon;
-            label: I18n.t(item.title-key);
-            selected: root.current == index;
-            keyboard: false;
-            clicked => { root.navigate(item); }
+            height: parent.height - 106px;
+            content-height: root.results.length * root.row-height;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            for item[index] in root.results : NavItem {
+                x: 0;
+                y: index * root.row-height + 2px;
+                width: matches.visible-width;
+                icon: item.icon;
+                label: I18n.t(item.title-key);
+                suffix: item.group-key == "" ? "" : I18n.t(item.group-key);
+                selected: root.current == index;
+                keyboard: false;
+                clicked => { root.navigate(item); }
+            }
         }
         Rectangle { y: parent.height - 44px; height: 1px; background: Theme.outline; }
         HorizontalLayout {

@@ -1,0 +1,161 @@
+import { BusyDelay, Debounce, ToolHeader, Tools } from "../../../ui/toolkit.slint";
+import { Button, Panel, Label, Action, Select } from "../../../ui/controls.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Editor } from "../../../ui/editor.slint";
+
+export global ImageCodec {
+    out property <string> editor-slot: "base64_image-text";
+    in-out property <bool> uri: true;
+    in-out property <string> text;
+    in property <image> preview;
+    in property <image> board;
+    in property <string> name;
+    in property <string> details;
+    in property <string> message;
+    in property <bool> busy;
+    in property <bool> restoring;
+    in property <bool> saving;
+    callback open();
+    callback save();
+    callback encode();
+    callback edit();
+    callback restore();
+    callback reset();
+    callback stop();
+}
+
+component PicturePanel inherits Panel {
+    in property <bool> show-busy;
+    title: I18n.t("picture.preview");
+    HorizontalLayout {
+        y: -34px;
+        height: 30px;
+        alignment: end;
+        padding-right: 6px;
+        spacing: 4px;
+        Button {
+            text: I18n.t("picture.open");
+            framed: false;
+            clicked => { ImageCodec.open(); }
+        }
+        Button {
+            text: I18n.t("picture.save");
+            enabled: ImageCodec.name != "" && !ImageCodec.saving && !root.show-busy;
+            framed: false;
+            clicked => { ImageCodec.save(); }
+        }
+    }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        Rectangle {
+            vertical-stretch: 1;
+            if ImageCodec.name == "": Action {
+                label: I18n.t("picture.open");
+                clicked => { ImageCodec.open(); }
+                Text {
+                    width: parent.width - 20px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    color: Theme.secondary;
+                    text: root.show-busy ? I18n.t("tool.busy") : I18n.t("picture.drop");
+                }
+            }
+            if ImageCodec.name != "": Rectangle {
+                private property <float> aspect: ImageCodec.preview.width / max(1, ImageCodec.preview.height);
+                width: min(parent.width, parent.height * self.aspect);
+                height: min(parent.height, parent.width / max(0.0001, self.aspect));
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: ImageCodec.board;
+                    horizontal-tiling: repeat;
+                    vertical-tiling: repeat;
+                    image-rendering: pixelated;
+                }
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: ImageCodec.preview;
+                    image-fit: contain;
+                }
+            }
+        }
+        if ImageCodec.name != "": HorizontalLayout {
+            spacing: 8px;
+            height: 28px;
+            Action {
+                horizontal-stretch: 1;
+                label: ImageCodec.name;
+                tip: ImageCodec.name;
+                clicked => { if !ImageCodec.busy && !ImageCodec.restoring { Tools.copy(ImageCodec.name); } }
+                Label { width: parent.width; text: ImageCodec.name; }
+            }
+            Label {
+                text: ImageCodec.details;
+                font-size: 13px;
+                horizontal-stretch: 0;
+                color: Theme.secondary;
+            }
+        }
+        if ImageCodec.name != "" || ImageCodec.message != "" || ImageCodec.saving: Text {
+            color: ImageCodec.message == "" ? Theme.secondary : Theme.ink;
+            font-size: 13px;
+            wrap: word-wrap;
+            text: ImageCodec.saving || root.show-busy ? I18n.t("tool.busy") : ImageCodec.message != "" ? ImageCodec.message : I18n.t("picture.replace");
+        }
+    }
+}
+
+export component ImageCodecPage inherits Rectangle {
+    wait := BusyDelay { busy: ImageCodec.busy; }
+    delay := Debounce {
+        triggered => {
+            if ImageCodec.restoring && !ImageCodec.busy { ImageCodec.restore(); }
+        }
+    }
+    VerticalLayout {
+        ToolHeader {
+            title: I18n.t("nav.base64_image");
+            Select {
+                width: 142px;
+                label: I18n.t("picture.style");
+                model: [I18n.t("picture.plain"), "Data URI"];
+                current-index: ImageCodec.uri ? 1 : 0;
+                selected(index) => {
+                    ImageCodec.uri = index == 1;
+                    if ImageCodec.name != "" { ImageCodec.encode(); }
+                }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { delay.cancel(); ImageCodec.reset(); ImageCodec.text = ""; }
+            }
+            if wait.show || (ImageCodec.message != "" && ImageCodec.name == "" && ImageCodec.text != ""): Button {
+                primary: true;
+                text: I18n.t(ImageCodec.busy ? "tool.stop" : "picture.restore");
+                clicked => {
+                    delay.cancel();
+                    if ImageCodec.busy { ImageCodec.stop(); }
+                    else { ImageCodec.restore(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            PicturePanel { horizontal-stretch: 1; show-busy: wait.show; }
+            Editor {
+                horizontal-stretch: 1;
+                title: "Base64";
+                slot-id: ImageCodec.editor-slot;
+                pending: ImageCodec.busy && !ImageCodec.restoring;
+                text <=> ImageCodec.text;
+                edited(value) => {
+                    if value == "" { delay.cancel(); ImageCodec.reset(); }
+                    else { ImageCodec.edit(); delay.schedule(); }
+                }
+            }
+        }
+    }
+}

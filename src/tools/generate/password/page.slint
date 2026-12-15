@@ -1,0 +1,94 @@
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Check, Field, Label } from "../../../ui/controls.slint";
+import { Amount, Generator } from "../results.slint";
+
+export global Password {
+    in-out property <string> size: "16";
+    in-out property <string> count: "12";
+    in property <int> max-size;
+    in property <int> max-count;
+    in-out property <bool> upper: true;
+    in-out property <bool> lower: true;
+    in-out property <bool> digits: true;
+    in-out property <bool> symbols: true;
+    in-out property <string> special: "!@#$%^&*()-_=+";
+    in-out property <string> exclude;
+    in-out property <bool> avoid-similar: true;
+    in property <string> similar;
+    in-out property <bool> require-all: true;
+    in-out property <bool> shown;
+    in property <[string]> rows;
+    in property <string> error;
+    in property <int> done;
+    in property <bool> busy;
+    callback generate();
+    callback reset();
+    callback copy-all();
+}
+
+export component PasswordPage inherits Rectangle {
+    Generator {
+        title: I18n.t("nav.password");
+        rows: Password.rows;
+        secret: true;
+        shown <=> Password.shown;
+        error: Password.error;
+        busy: Password.busy;
+        progress: "  " + Password.done + " / " + Password.count;
+        generate => { Password.generate(); }
+        reset => { Password.reset(); }
+        copy-all => { Password.copy-all(); }
+        render(value) => { return value; }
+        Amount {
+            label: I18n.t("password.length");
+            maximum: Password.max-size;
+            value <=> Password.size;
+            edited => { Password.reset(); }
+        }
+        Amount {
+            label: I18n.t("tool.count");
+            maximum: Password.max-count;
+            value <=> Password.count;
+            edited => { Password.reset(); }
+        }
+        Rectangle { height: 1px; background: Theme.outline; }
+        VerticalLayout {
+            spacing: 3px;
+            Label { height: 22px; text: I18n.t("password.groups"); color: Theme.secondary; }
+            GridLayout {
+                spacing: 3px;
+                Row {
+                    Check { text: I18n.t("password.upper"); checked <=> Password.upper; toggled(_) => { Password.reset(); } }
+                    Check { text: I18n.t("password.lower"); checked <=> Password.lower; toggled(_) => { Password.reset(); } }
+                }
+                Row {
+                    Check { text: I18n.t("password.digits"); checked <=> Password.digits; toggled(_) => { Password.reset(); } }
+                    Check { text: I18n.t("password.symbols"); checked <=> Password.symbols; toggled(_) => { Password.reset(); } }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            Label { height: 22px; text: I18n.t("password.special"); }
+            Field { text <=> Password.special; edited(_) => { Password.reset(); } }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            Label { height: 22px; text: I18n.t("password.exclude"); }
+            Field { text <=> Password.exclude; edited(_) => { Password.reset(); } }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            Check {
+                text: I18n.t("password.similar") + "  " + Password.similar;
+                checked <=> Password.avoid-similar;
+                toggled(_) => { Password.reset(); }
+            }
+            Check {
+                text: I18n.t("password.require");
+                checked <=> Password.require-all;
+                toggled(_) => { Password.reset(); }
+            }
+        }
+    }
+}

@@ -304,3 +304,70 @@ export component Panel inherits Surface {
         @children
     }
 }
+
+export component Field inherits Surface {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> secret;
+    in property <bool> read-only;
+    callback edited(string);
+    callback accepted(string);
+    height: 32px;
+    border-color: input.has-focus ? Theme.ring : Theme.control;
+    animate border-color { duration: 110ms; }
+    forward-focus: input;
+    Label {
+        x: 9px;
+        width: parent.width - 18px;
+        visible: root.text == "" && input.preedit-text == "";
+        text: root.placeholder;
+        color: Theme.secondary;
+    }
+    input := TextInput {
+        x: 9px;
+        width: parent.width - 18px;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.secret ? InputType.password : InputType.text;
+        read-only: root.read-only;
+        color: Theme.ink;
+        selection-background-color: Theme.ink;
+        selection-foreground-color: Theme.canvas;
+        accessible-label: root.placeholder;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+export component Check inherits Action {
+    in property <string> text;
+    in-out property <bool> checked;
+    callback toggled(bool);
+    label: text;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    height: 30px;
+    preferred-width: caption.preferred-width + 32px;
+    horizontal-stretch: 0;
+    clicked => { self.checked = !self.checked; self.toggled(self.checked); }
+    Rectangle {
+        x: 4px;
+        width: 15px;
+        height: 15px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: root.checked ? Theme.ink : Theme.control;
+        background: root.checked ? Theme.ink : Theme.canvas;
+        animate background { duration: 100ms; }
+        Icon { visible: root.checked; text: "\u{e73e}"; font-size: 10px; color: Theme.canvas; }
+    }
+    caption := Label {
+        x: 26px;
+        width: max(0px, parent.width - 28px);
+        text: root.text;
+        font-size: 13px;
+        color: root.foreground;
+    }
+}

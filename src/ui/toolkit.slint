@@ -1,0 +1,59 @@
+import { Label } from "controls.slint";
+
+export global Tools {
+    in property <[string]> encodings;
+    callback copy(string);
+    callback paste() -> string;
+    callback notice(string);
+}
+
+// 输入暂停后只处理最后一次编辑，连续输入时重新计时
+export component Debounce inherits Rectangle {
+    in property <duration> interval: 150ms;
+    out property <bool> scheduled: timer.running;
+    callback triggered;
+    width: 0px;
+    height: 0px;
+    public function schedule() {
+        if timer.running { timer.restart(); } else { timer.start(); }
+    }
+    public function cancel() { timer.stop(); }
+    timer := Timer {
+        running: false;
+        interval: root.interval;
+        triggered => {
+            self.stop();
+            root.triggered();
+        }
+    }
+}
+
+// 短任务不切换按钮和提示，耗时任务仍可显示进度并停止
+export component BusyDelay inherits Rectangle {
+    in property <bool> busy;
+    out property <bool> show: root.busy && root.elapsed;
+    private property <bool> elapsed;
+    width: 0px;
+    height: 0px;
+    changed busy => { if !root.busy { root.elapsed = false; } }
+    Timer {
+        running: root.busy && !root.elapsed;
+        interval: 200ms;
+        triggered => { root.elapsed = true; }
+    }
+}
+
+export component ToolHeader inherits HorizontalLayout {
+    in property <string> title;
+    height: 44px;
+    spacing: 8px;
+    cross-axis-alignment: center;
+    Label {
+        text: root.title;
+        font-weight: 600;
+        font-size: 16px;
+        horizontal-stretch: 1;
+        min-width: 70px;
+    }
+    @children
+}

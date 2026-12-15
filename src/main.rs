@@ -6,6 +6,7 @@ mod home;
 mod platform;
 mod product;
 mod services;
+mod tools;
 
 slint::include_modules!();
 

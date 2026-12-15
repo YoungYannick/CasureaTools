@@ -1,0 +1,90 @@
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Button, Check, Field, Label, Panel, Select } from "../../../ui/controls.slint";
+import { BusyDelay, ToolHeader, Tools } from "../../../ui/toolkit.slint";
+import { ResultLine } from "../results.slint";
+
+export global Radix {
+    in property <[string]> bases;
+    in property <[string]> values;
+    in-out property <int> from-base: 10;
+    in-out property <int> to-base: 36;
+    in-out property <bool> upper: true;
+    in-out property <string> input;
+    in property <string> issue;
+    in property <bool> busy;
+    callback convert();
+}
+
+export component RadixPage inherits Rectangle {
+    wait := BusyDelay { busy: Radix.busy; }
+    VerticalLayout {
+        alignment: start;
+        ToolHeader {
+            title: I18n.t("nav.radix");
+            Check { text: I18n.t("tool.upper"); checked <=> Radix.upper; toggled(_) => { Radix.convert(); } }
+            Button { text: I18n.t("tool.clear"); clicked => { Radix.input = ""; Radix.convert(); } }
+        }
+        Panel {
+            title: I18n.t("radix.integer");
+            height: Radix.issue != "" ? 126px : 102px;
+            HorizontalLayout {
+                x: 16px; y: 15px;
+                width: parent.width - 32px; height: 32px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Label { text: I18n.t("radix.from"); color: Theme.secondary; }
+                Select {
+                    label: I18n.t("radix.from");
+                    width: 82px;
+                    model: Radix.bases;
+                    current-index: Radix.from-base - 2;
+                    selected(index) => { Radix.from-base = index + 2; Radix.convert(); }
+                }
+                Field {
+                    horizontal-stretch: 1;
+                    text <=> Radix.input;
+                    placeholder: I18n.t("radix.integer");
+                    edited(_) => { Radix.convert(); }
+                }
+                Button {
+                    text: I18n.t("tool.paste");
+                    clicked => {
+                        let value = Tools.paste();
+                        if value != "" { Radix.input = value; Radix.convert(); }
+                    }
+                }
+            }
+            if Radix.issue != "": Label { x: 16px; y: 50px; width: parent.width - 32px; height: 30px; text: Radix.issue; }
+        }
+        Rectangle { height: 12px; }
+        Panel {
+            title: wait.show ? I18n.t("tool.busy") : I18n.t("convert.results");
+            height: 326px;
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 10px;
+                alignment: center;
+                for key[index] in ["radix.binary", "radix.octal", "radix.decimal", "radix.hex"]: ResultLine {
+                    height: 56px;
+                    label: I18n.t(key);
+                    pending: Radix.busy;
+                    value: Radix.values.length == 5 ? Radix.values[index] : "";
+                }
+                ResultLine {
+                    height: 56px;
+                    label: I18n.t("convert.custom");
+                    pending: Radix.busy;
+                    value: Radix.values.length == 5 ? Radix.values[4] : "";
+                    last: true;
+                    Select {
+                        width: 82px;
+                        label: I18n.t("convert.custom");
+                        model: Radix.bases;
+                        current-index: Radix.to-base - 2;
+                        selected(index) => { Radix.to-base = index + 2; Radix.convert(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const kinds = ['static-single', 'static-portable', 'dynamic-portable']
+const kinds = ['static-portable', 'dynamic-portable']
 const sha256 = data => createHash('sha256').update(data).digest('hex')
 const versionOf = tag => tag.replace(/^[vV]/, '')
 
@@ -42,14 +42,14 @@ function verifyCandidate(context, env) {
 function releaseNotes(ctx, env, version, previous, git) {
   const run = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${ctx.runId}`
   const range = previous ? `${previous}..${ctx.sha}` : ctx.sha
-  const log = git('log', '--format=- `%h` %s', range, '--')
+  const log = git('log', '--format=* %s (%h)', range, '--')
   const changes = log.length > 30000 ? `${log.slice(0, 30000)}\n…` : log
   return [
     `**来源** \`${ctx.ref}\``, `**版本** \`${version}\``, `**提交** \`${ctx.sha}\``,
     `[构建 ${ctx.runNumber}](${run}) · ${env.BUILT_AT}`,
-    '首页硬件摘要、工具搜索、设置、关于和中英文界面',
-    'Windows x64 · 动态便携版已随包提供 VC 运行库 DLL，依赖系统 UCRT',
-    'CI 已通过格式、Clippy、自动测试和三包解压启动自检，桌面实测另行记录',
+    '提供硬件摘要、工具搜索、格式转换、编解码、生成和文本对比，支持中英文界面',
+    'Windows x64 提供静态和动态便携版。动态便携版随包提供 VC 运行库 DLL，依赖系统 UCRT',
+    'CI 已通过格式检查、Clippy、自动测试和两个便携包的解压启动自检，桌面实测另行记录',
     '### 提交记录', changes || '没有新增提交',
   ].join('\n\n')
 }
@@ -87,12 +87,15 @@ async function publish(github, ctx, env, git = (...args) => execFileSync('git', 
   try {
     const old = await listAssets()
     for (const asset of old) {
-      if (files.some(f => f.name === asset.name)) await api.deleteReleaseAsset({ ...repo, asset_id: asset.id })
+      if (files.some(f => f.name === asset.name) || asset.name === `CasureaTools-${version}-windows-x64-static-single.zip`) {
+        await api.deleteReleaseAsset({ ...repo, asset_id: asset.id })
+      }
     }
     for (const { name, data } of files) {
       await api.uploadReleaseAsset({ ...release, name, data })
     }
     const uploaded = await listAssets()
+    assert.deepEqual(uploaded.map(asset => asset.name).sort(), files.map(file => file.name).sort())
     for (const file of files) {
       const asset = uploaded.find(item => item.name === file.name)
       assert.equal(asset?.state, 'uploaded')

@@ -1,5 +1,5 @@
 name: 校验并发布 Windows x64
-description: 只发布同一候选的五个附件
+description: 只发布同一候选的两个便携包、清单和校验文件
 inputs:
   attempt:
     description: 生成产物的运行尝试序号

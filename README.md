@@ -8,17 +8,16 @@ Casurea Tools 是一款使用 Rust 和 Slint 开发的便携桌面工具箱。�
 
 ### 选择压缩包
 
-当前提供 **Windows x64** 构建。三种压缩包的功能相同，区别在于目录结构和运行库的打包方式
+当前提供 **Windows x64** 构建。两种便携包的功能相同，区别仅在运行库的打包方式
 
 | 文件名后缀                  | 内容                           | 适用场景                 |
 |------------------------|------------------------------|----------------------|
-| `static-single.zip`    | 单个可执行文件，静态链接运行库              | 只想带一个 EXE 时选这个       |
 | `static-portable.zip`  | 静态链接的主程序和 `data/locales/` 目录 | 解压后直接添加语言包           |
 | `dynamic-portable.zip` | 主程序、语言包目录和 VC 运行库 DLL        | 需要动态链接版本时使用，保留随包 DLL |
 
 ### 启动与迁移
 
-将压缩包完整解压到有写入权限的文件夹，运行 `CasureaTools.exe`。首次启动时会在同目录创建 `config.toml` 和 `data/`。同一目录重复启动会唤起已有窗口
+将压缩包完整解压到有写入权限的文件夹，运行 `CasureaTools.exe`，不要只把 EXE 单独移出包目录。首次启动时会在同目录创建 `config.toml` 和 `data/`。同一目录重复启动会唤起已有窗口
 
 升级时先退出程序，保留 `config.toml` 与 `data/`，再解压新版程序文件
 
@@ -29,6 +28,23 @@ Casurea Tools 是一款使用 Rust 和 Slint 开发的便携桌面工具箱。�
 按 `Ctrl + K` 打开搜索框，输入名称、中文拼音或首字母。例如输入 `设置`、`shezhi` 或 `sz` 都能找到设置页
 
 用 `↑` 和 `↓` 选择结果，按 `Enter` 打开，按 `Esc` 关闭搜索框
+
+### 工具一览
+
+| 分类  | 工具          | 用法                                                                                  |
+|-----|-------------|-------------------------------------------------------------------------------------|
+| 转换  | JSON / YAML | 在任一栏输入单个文档，另一栏自动转换。可校验、格式化、选择 2、4 或 8 个空格缩进，或输出紧凑 JSON；格式化 YAML 时保留注释               |
+| 转换  | Unix 时间戳    | 选择秒或毫秒后双向转换时间戳与日期时间。可切换本地时间、UTC 和自定义时差，支持负时间戳                                       |
+| 转换  | 进制转换        | 选择 2–36 进制并输入带符号或无符号的整数，最多 16,384 位。可分别复制二、八、十、十六及自定义进制的完整结果                        |
+| 转换  | Cron 表达式    | 选择 Unix 五字段、含秒六字段或 Quartz 六、七字段。手写表达式或逐项设置规则，预览未来 5 次触发时间                           |
+| 编解码 | HTML        | 在原文与 HTML 实体之间转换，识别常见命名实体及十进制、十六进制数字实体，解码后的标签按普通文本显示                                |
+| 编解码 | URL         | 按完整 URL、组件或表单编解码。只有表单模式将 `+` 解码为空格                                                  |
+| 编解码 | Base64 文本   | 选择标准或 URL Safe 字母表，设置 `=` 填充和输出换行，并按所选字符编码处理文本                                      |
+| 编解码 | Base64 图片   | 打开或拖入 PNG、JPEG、WebP、BMP、GIF、ICO 静态图片，生成纯 Base64 或 Data URI。也可粘贴编码，预览并保存还原的图片        |
+| 生成  | 哈希散列        | 输入文本或拖入多个文件，同时计算 MD5、SHA-1、SHA-256 和 SHA-512。可启用 HMAC，输出小写或大写 Hex、Base64，并粘贴期望值进行校验 |
+| 生成  | 密码生成        | 使用系统安全随机源，设置长度、数量、字符类别及排除字符，可要求每类至少包含一个字符，结果默认遮挡                                    |
+| 生成  | UUID 生成     | 批量生成 v4、v5 或 v7，调整大小写、连字符和花括号。v5 使用相同的命名空间和名称时结果相同                                  |
+| 文本  | 文本对比        | 分别输入原文与新文本，或同时拖入两个文件。按行查看增删和行内修改，可忽略大小写、首尾空白或统一换行符，支持只看差异、逐处跳转及同步滚动                 |
 
 ### 添加语言包
 
@@ -75,26 +91,30 @@ cargo test --locked
 node --test .github/actions/publish/publish.test.cjs
 ```
 
+`cargo test --locked` 包含离屏界面和交互测试，生成的页面截图位于 `target/preview/`
+
 ### 打包与发布
 
 ```powershell
 cargo run --locked --bin package -- local
 ```
 
-打包工具检查可执行文件的架构、GUI 子系统、版本资源和运行库依赖，逐包解压并运行 `--self-check`。全部通过后将 ZIP、`manifest.json` 和 `SHA256SUMS` 写入 `dist/`
+打包工具分别构建静态版和动态版，逐包检查可执行文件的架构、GUI 子系统、版本资源和运行库依赖，解压并运行 `--self-check`。全部通过后将两个 ZIP、`manifest.json` 和 `SHA256SUMS` 写入 `dist/`
 
 GitHub Actions 仅在推送正式版本标签时启动发布流程。标签采用 `年.月.日.序号` 格式，可带 `v` 或 `V` 前缀，例如 `v2026.12.14.1`
 
 ## 项目结构
 
-| 目录                                                      | 职责                |
-|---------------------------------------------------------|-------------------|
-| [src/app](src/app)                                      | 窗口位置与页面导航         |
-| [src/pages](src/pages) 和 [src/ui](src/ui)               | 各页面、公共控件、布局和主题    |
-| [src/services](src/services)                            | 配置、语言、搜索、日志与单实例管理 |
-| [src/platform](src/platform)                            | 系统接口与设备信息采集       |
-| [assets](assets)                                        | 图标、语言包、导航清单和版本日志  |
-| [src/bin/package](src/bin/package) 和 [.github](.github) | 本地打包、产物校验与正式发布    |
+| 目录                                                            | 职责                        |
+|---------------------------------------------------------------|---------------------------|
+| [src/app](src/app)                                            | 窗口位置与页面导航                 |
+| [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、布局和主题            |
+| [src/tools](src/tools)                                        | 工具页面、处理逻辑和公共编辑器           |
+| [src/services](src/services)                                  | 配置、语言、搜索、编码、后台任务、日志与单实例管理 |
+| [src/platform](src/platform)                                  | 系统接口与设备信息采集               |
+| [src/preview](src/preview) 和 [src/preview.rs](src/preview.rs) | 离屏界面渲染、交互检查与页面截图测试        |
+| [assets](assets)                                              | 图标、语言包、导航清单和版本日志          |
+| [src/bin/package](src/bin/package) 和 [.github](.github)       | 本地打包、产物校验与正式发布            |
 
 <details>
 <summary>展开完整源码目录</summary>
@@ -108,9 +128,11 @@ CasureaTools/
 │   │       ├── action.yml          发布入口
 │   │       ├── publish.cjs         校验产物并发布正式版本
 │   │       └── publish.test.cjs    发布流程模拟测试
-│   └── workflows/release.yml       正式标签工作流
+│   └── workflows/
+│   │   └── release.yml             正式标签工作流
 ├── assets/
-│   ├── about/changelog.md          关于页版本日志
+│   ├── about/
+│   │   └── changelog.md            关于页版本日志
 │   ├── i18n/
 │   │   ├── zh-CN.toml              默认简体中文词典
 │   │   └── en-US.toml              英文词典
@@ -125,50 +147,111 @@ CasureaTools/
 │   │   ├── geometry.rs             窗口位置、缩放和多屏恢复
 │   │   └── navigation.rs           页面注册和搜索索引构建
 │   ├── bin/package/
-│   │   ├── main.rs                 编译、打包与解压启动自检
 │   │   ├── archive.rs              ZIP 写入
+│   │   ├── main.rs                 编译、打包与解压启动自检
 │   │   └── pe.rs                   可执行文件、版本资源和依赖检查
 │   ├── pages/
+│   │   ├── about/
+│   │   │   └── page.slint          关于页
 │   │   ├── home/
 │   │   │   ├── model.rs            硬件行模型、复制规则和占位布局
 │   │   │   └── page.slint          首页布局和交互
-│   │   ├── settings/page.slint     设置页
-│   │   └── about/page.slint        关于页
+│   │   └── settings/
+│   │       └── page.slint          设置页
 │   ├── platform/
 │   │   ├── mod.rs                  平台模块入口
 │   │   ├── pinyin.rs               系统拼音转换
 │   │   ├── system_info.rs          设备信息汇总与格式化
 │   │   └── windows/
 │   │       ├── mod.rs              Windows 采集入口
+│   │       ├── devices/
+│   │       │   └── storage.rs      存储设备信息
 │   │       ├── devices.rs          设备枚举与筛选
-│   │       ├── devices/storage.rs  存储设备信息
 │   │       ├── firmware.rs         固件与内存信息
 │   │       ├── graphics.rs         显卡和显示器信息
 │   │       └── window.rs           最大化启动与普通窗口位置保留
 │   ├── services/
-│   │   ├── mod.rs                  服务模块入口
 │   │   ├── config.rs               偏好设置、配置校验和恢复
+│   │   ├── encoding.rs             字符编解码和错误定位
 │   │   ├── instance.rs             单实例与窗口唤起
+│   │   ├── jobs.rs                 后台任务调度与取消
 │   │   ├── locale.rs               词典加载、校验与逐项回退
 │   │   ├── log.rs                  诊断日志
+│   │   ├── mod.rs                  服务模块入口
 │   │   ├── path_service.rs         便携目录和路径检查
 │   │   └── search.rs               搜索匹配与排序
+│   ├── tools/
+│   │   ├── codec/
+│   │   │   ├── base64_image/
+│   │   │   │   ├── mod.rs          Base64 图片编码、还原、预览和保存
+│   │   │   │   └── page.slint      Base64 图片页面
+│   │   │   ├── base64_text/
+│   │   │   │   └── mod.rs          Base64 文本编解码
+│   │   │   ├── html/
+│   │   │   │   └── mod.rs          HTML 实体编解码
+│   │   │   ├── url/
+│   │   │   │   └── mod.rs          URL、组件和表单编解码
+│   │   │   └── mod.rs              编解码工具注册
+│   │   ├── convert/
+│   │   │   ├── cron/
+│   │   │   │   ├── mod.rs          Cron 页面交互、校验与触发预览
+│   │   │   │   ├── page.slint      Cron 表达式页面
+│   │   │   │   └── schedule.rs     Cron 方言、字段规则和调度计算
+│   │   │   ├── json_yaml/
+│   │   │   │   ├── mod.rs          JSON / YAML 无损转换与格式化
+│   │   │   │   └── tests.rs        JSON / YAML 边界测试
+│   │   │   ├── radix/
+│   │   │   │   ├── mod.rs          2–36 进制大整数转换
+│   │   │   │   └── page.slint      进制转换页面
+│   │   │   ├── timestamp/
+│   │   │   │   ├── mod.rs          时间戳、日期和时区双向转换
+│   │   │   │   └── page.slint      Unix 时间戳页面
+│   │   │   ├── mod.rs              转换工具注册
+│   │   │   └── results.slint       转换结果共用布局
+│   │   ├── generate/
+│   │   │   ├── hash/
+│   │   │   │   ├── digest.rs       哈希、HMAC 计算与结果校验
+│   │   │   │   ├── mod.rs          文本和多文件哈希页面逻辑
+│   │   │   │   └── page.slint      哈希散列页面
+│   │   │   ├── password/
+│   │   │   │   ├── mod.rs          安全随机密码生成和规则冲突检查
+│   │   │   │   └── page.slint      密码生成页面
+│   │   │   ├── uuid/
+│   │   │   │   ├── mod.rs          v4、v5 和 v7 UUID 生成
+│   │   │   │   └── page.slint      UUID 生成页面
+│   │   │   ├── mod.rs              生成工具注册和数量校验
+│   │   │   └── results.slint       生成结果共用布局
+│   │   ├── text/
+│   │   │   ├── diff/
+│   │   │   │   ├── compare.rs      行级与行内文本差异计算
+│   │   │   │   ├── mod.rs          文本对比页面交互与任务调度
+│   │   │   │   └── page.slint      文本对比页面
+│   │   │   └── mod.rs              文本工具注册
+│   │   ├── editor.rs               文本编辑、查找和文件导入导出
+│   │   ├── mod.rs                  工具注册、文件读写和拖放分发
+│   │   └── transform.rs            双栏转换与编解码
 │   ├── ui/
 │   │   ├── app.slint               主窗口和页面切换
 │   │   ├── controls.slint          共用控件
+│   │   ├── editor.slint            文本编辑器、行号和查找栏
 │   │   ├── icons.slint             系统图标字形
 │   │   ├── models.slint            界面数据类型
 │   │   ├── search.slint            搜索浮层
 │   │   ├── sidebar.slint           侧边栏
-│   │   └── theme.slint             主题色、动效时长和翻译绑定
+│   │   ├── theme.slint             主题色、动效时长和翻译绑定
+│   │   ├── toolkit.slint           工具页标题栏和输入延时处理
+│   │   └── transform.slint         双栏转换页面
 │   ├── preview.rs                  离屏界面与交互测试
+│   ├── preview/                    离屏测试的辅助场景
+│   │   ├── radix.rs                进制转换交互与复制检查
+│   │   └── scroll.rs               双栏滚动和行号对齐检查
 │   ├── product.rs                  产品名称
 │   └── version.rs                  正式版本号校验
 ├── build.rs                        编译界面、嵌入词典和 Windows 资源
-├── Cargo.toml                      工程定义和依赖
 ├── Cargo.lock                      依赖版本锁定
+├── Cargo.toml                      工程定义和依赖
+├── README.md                       使用和开发说明
 ├── rust-toolchain.toml             Rust 工具链与组件
-└── README.md                       使用和开发说明
 ```
 
 </details>

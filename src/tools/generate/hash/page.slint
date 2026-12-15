@@ -1,0 +1,256 @@
+import { ListView } from "std-widgets.slint";
+import { BusyDelay, Debounce, ToolHeader, Tools } from "../../../ui/toolkit.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Icons } from "../../../ui/icons.slint";
+import { Action, Button, Check, Field, IconButton, Label, Panel, Select } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+
+export struct DigestRow {
+    source: int,
+    algorithm: string,
+    hex: string,
+    upper: string,
+    base64: string,
+}
+
+export global HashTool {
+    out property <string> editor-slot: "hash-text";
+    in-out property <bool> file-mode;
+    in-out property <bool> hmac;
+    in-out property <string> key;
+    in-out property <int> encoding;
+    in-out property <int> output;
+    in-out property <string> text;
+    in-out property <int> file-index;
+    in-out property <string> expected;
+    in property <[string]> files;
+    in property <[string]> algorithms;
+    in property <[DigestRow]> rows;
+    in property <string> error;
+    // 包括输入等待期，旧结果只展示，不参与复制或校验
+    in property <bool> pending;
+    in property <bool> busy;
+    in property <int> done;
+    in property <int> failures;
+    callback run();
+    callback prepare();
+    callback reset();
+    callback clear();
+    callback pick();
+    callback copy-all();
+    pure callback verify(string, int, bool, string) -> string;
+    public pure function value(row: DigestRow) -> string {
+        return self.output == 2 ? row.base64 : self.output == 1 ? row.upper : row.hex;
+    }
+}
+
+component Files inherits Panel {
+    title: I18n.t("hash.files") + "   " + HashTool.files.length;
+    Button {
+        x: parent.width - self.width - 6px;
+        y: -34px;
+        framed: false;
+        text: I18n.t("tool.open");
+        clicked => { HashTool.pick(); }
+    }
+    if HashTool.files.length == 0: Action {
+        label: I18n.t("hash.no_files");
+        clicked => { HashTool.pick(); }
+        Label { text: parent.label; color: Theme.secondary; }
+    }
+    if HashTool.files.length > 0: list := ListView {
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+        for path[index] in HashTool.files: Action {
+            width: list.visible-width;
+            height: 34px;
+            selected: index == HashTool.file-index;
+            label: path;
+            tip: path;
+            clicked => { HashTool.file-index = index; }
+            Label { width: parent.width - 24px; text: (index + 1) + "    " + path; }
+        }
+    }
+}
+
+component Digests inherits Panel {
+    in property <bool> working;
+    title: root.working ? I18n.t("tool.busy") + (HashTool.file-mode ? "   " + HashTool.done + " / " + HashTool.files.length : "") : I18n.t("hash.results");
+    HorizontalLayout {
+        y: -34px;
+        height: 30px;
+        alignment: end;
+        padding-right: 6px;
+        spacing: 10px;
+        if !root.working && HashTool.failures > 0: Label {
+            text: I18n.t("hash.failed") + "  " + HashTool.failures + " / " + HashTool.files.length;
+            color: Theme.secondary;
+        }
+        Button {
+            text: I18n.t("common.copy_all");
+            framed: false;
+            enabled: HashTool.rows.length > 0;
+            clicked => { HashTool.copy-all(); }
+        }
+    }
+    if !root.working && HashTool.rows.length == 0: Text {
+        width: parent.width - 32px;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        color: HashTool.error != "" ? Theme.ink : Theme.secondary;
+        text: HashTool.error != "" ? HashTool.error : I18n.t("hash.empty");
+    }
+    list := ListView {
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+        for row in HashTool.rows: Rectangle {
+            width: list.visible-width;
+            height: max(44px, digest.preferred-height + 16px);
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                spacing: 12px;
+                cross-axis-alignment: center;
+                if HashTool.file-mode: Action {
+                    width: clamp(root.width * 0.22, 112px, 240px);
+                    height: 30px;
+                    selected: row.source == HashTool.file-index;
+                    label: HashTool.files[row.source];
+                    tip: self.label;
+                    clicked => { HashTool.file-index = row.source; }
+                    Label { width: parent.width - 12px; text: (row.source + 1) + "  " + parent.label; }
+                }
+                Label { width: 76px; text: row.algorithm; }
+                digest := Text {
+                    horizontal-stretch: 1;
+                    font-family: "Consolas";
+                    text: row.hex == "" ? I18n.t("hash.read_error") : HashTool.value(row);
+                    color: Theme.ink;
+                    wrap: char-wrap;
+                }
+                IconButton {
+                    width: 32px;
+                    height: 32px;
+                    label: I18n.t("common.copy");
+                    icon: Icons.copy;
+                    enabled: row.hex != "";
+                    clicked => { if !HashTool.pending { Tools.copy(HashTool.value(row)); } }
+                }
+            }
+            Rectangle { width: parent.width - 24px; y: parent.height - 1px; height: 1px; background: Theme.divider; }
+        }
+    }
+}
+
+component Verify inherits Panel {
+    private property <int> algorithm: 2;
+    private property <int> index: (HashTool.file-mode ? HashTool.file-index * HashTool.algorithms.length : 0) + self.algorithm;
+    private property <string> actual: self.index < HashTool.rows.length ? HashTool.value(HashTool.rows[self.index]) : "";
+    private property <string> status: HashTool.pending ? "" : HashTool.verify(HashTool.expected, self.algorithm, HashTool.output == 2, self.actual);
+    title: I18n.t("hash.verify") + (HashTool.file-mode && HashTool.files.length > 0 ? "   " + (HashTool.file-index + 1) + "  ·  " + HashTool.files[HashTool.file-index] : "");
+    height: 90px;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Select {
+            width: 118px;
+            label: I18n.t("hash.algorithm");
+            model: HashTool.algorithms;
+            current-index: root.algorithm;
+            selected(index) => { root.algorithm = index; }
+        }
+        Field { horizontal-stretch: 1; text <=> HashTool.expected; placeholder: I18n.t("hash.expected"); }
+        Label {
+            width: 178px;
+            wrap: word-wrap;
+            font-size: 13px;
+            text: root.status != "" ? I18n.t(root.status) : "";
+            horizontal-alignment: center;
+            font-weight: 600;
+        }
+    }
+}
+
+export component HashPage inherits Rectangle {
+    wait := BusyDelay { busy: HashTool.busy; }
+    function refresh() {
+        delay.cancel();
+        if HashTool.file-mode ? HashTool.files.length == 0 : HashTool.text == "" {
+            HashTool.reset();
+        } else {
+            HashTool.prepare();
+            delay.schedule();
+        }
+    }
+    delay := Debounce {
+        triggered => {
+            // 文件选择和拖入会直接开始计算，跳过之前排队的文本编辑
+            if HashTool.pending && !HashTool.busy { HashTool.run(); }
+        }
+    }
+    VerticalLayout {
+        ToolHeader {
+            title: I18n.t("nav.hash");
+            Select {
+                width: 94px;
+                label: I18n.t("hash.source");
+                model: [I18n.t("hash.text"), I18n.t("hash.files")];
+                current-index: HashTool.file-mode ? 1 : 0;
+                selected(index) => { HashTool.reset(); HashTool.file-mode = index == 1; root.refresh(); }
+            }
+            if !HashTool.file-mode: Select {
+                width: 108px;
+                label: I18n.t("tool.encoding");
+                model: Tools.encodings;
+                current-index: HashTool.encoding;
+                selected(index) => { HashTool.encoding = index; root.refresh(); }
+            }
+            Check {
+                width: 78px;
+                text: "HMAC";
+                checked <=> HashTool.hmac;
+                toggled(enabled) => { if !enabled { HashTool.key = ""; } root.refresh(); }
+            }
+            Select {
+                width: 132px;
+                label: I18n.t("hash.output");
+                model: [I18n.t("hash.lower"), I18n.t("hash.upper"), "Base64"];
+                current-index: HashTool.output;
+                selected(index) => { HashTool.output = index; }
+            }
+            Button { text: I18n.t("tool.clear"); clicked => { delay.cancel(); HashTool.clear(); } }
+            Button {
+                text: I18n.t(wait.show ? "tool.stop" : "hash.compute");
+                primary: true;
+                enabled: !HashTool.file-mode || HashTool.files.length > 0;
+                clicked => { delay.cancel(); if wait.show { HashTool.reset(); } else if !HashTool.busy { HashTool.run(); } }
+            }
+        }
+        Rectangle { height: 4px; }
+        VerticalLayout {
+            spacing: 10px;
+            if HashTool.hmac: Field {
+                text <=> HashTool.key;
+                secret: true;
+                placeholder: I18n.t("hash.key");
+                edited(_) => { root.refresh(); }
+            }
+            Rectangle {
+                height: clamp(root.height * 0.28, 136px, 228px);
+                Editor {
+                    visible: !HashTool.file-mode;
+                    title: I18n.t("hash.input");
+                    slot-id: HashTool.editor-slot;
+                    encoding: HashTool.encoding;
+                    text <=> HashTool.text;
+                    edited(_) => { root.refresh(); }
+                }
+                Files { visible: HashTool.file-mode; }
+            }
+            Digests { working: wait.show; vertical-stretch: 1; }
+            Verify { }
+        }
+    }
+}

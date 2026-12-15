@@ -1,0 +1,337 @@
+import { ScrollView } from "std-widgets.slint";
+import { Surface, Field, IconButton, Check, Label } from "controls.slint";
+import { Theme, I18n } from "theme.slint";
+import { Tools } from "toolkit.slint";
+import { Icons } from "icons.slint";
+
+export struct EditorLine { text: string, styled: styled-text }
+export struct EditorMatch { start: int, end: int }
+
+export global EditorBus {
+    in property <int> revision;
+    pure callback lines(string, bool, color) -> [EditorLine];
+    pure callback find(string, string, int, bool) -> EditorMatch;
+    pure callback allowed(string) -> bool;
+    callback open(string, int);
+    callback save(string, string, int);
+    callback deliver(string, string);
+    callback take(string) -> [string];
+    callback invalidate(string, int);
+    callback encoding(string) -> int;
+}
+
+component EditorButton inherits IconButton {
+    width: 30px;
+    height: 30px;
+}
+
+component SyntaxLine inherits StyledText {
+    default-font-family: "Consolas";
+    default-font-size: 14px;
+    default-color: Theme.secondary;
+    accessible-role: none;
+}
+
+export component Editor inherits Surface {
+    in property <string> title;
+    in property <string> slot-id;
+    in property <bool> read-only;
+    in property <bool> pending;
+    in property <bool> syntax;
+    in property <int> encoding;
+    in-out property <string> text <=> input.text;
+    in-out property <length> scroll-y <=> scroll.content-y;
+    callback edited(string);
+    private property <bool> wrapping: true;
+    private property <bool> searching;
+    private property <bool> missing;
+    private property <int> revision: EditorBus.revision;
+    // 编辑和选择时由原生输入框绘制，其余时间每行只绘制一次完整的高亮文本
+    private property <bool> highlight: root.syntax && !input.has-focus && !input.has-selection;
+    private property <[EditorLine]> lines: EditorBus.lines(root.text, root.highlight, Theme.ink);
+    private property <length> gutter: max(40px, 16px + count.preferred-width);
+    private property <length> line-height: max(1px, count.preferred-height);
+    private property <bool> can-wrap: root.lines.length <= 4096;
+    private property <bool> wrapped: root.wrapping && root.can-wrap;
+    private property <int> first: max(0, floor(-scroll.content-y / root.line-height));
+    horizontal-stretch: 1;
+    min-width: 0px;
+    vertical-stretch: 1;
+    background: Theme.canvas;
+    border-color: input.has-focus ? Theme.ring : Theme.outline;
+    animate border-color { duration: 120ms; }
+    forward-focus: input;
+    changed can-wrap => {
+        if !root.can-wrap && root.wrapping { Tools.notice(I18n.t("editor.long")); }
+        scroll.content-x = 0px;
+    }
+    changed encoding => { EditorBus.invalidate(root.slot-id, root.encoding); }
+    changed revision => { if !root.read-only { root.receive(EditorBus.take(root.slot-id)); } }
+    function can-use-content() -> bool {
+        if root.pending { Tools.notice(I18n.t("tool.busy")); }
+        return !root.pending;
+    }
+    function receive(values: [string]) {
+        if values.length > 0 {
+            root.text = values[0];
+            input.set-selection-offsets(0, 0);
+            scroll.content-y = 0px;
+            scroll.content-x = 0px;
+            root.edited(root.text);
+        }
+    }
+    function show-find() {
+        root.searching = true;
+        root.missing = false;
+        query.focus();
+    }
+    function apply-match(hit: EditorMatch) {
+        root.missing = hit.start < 0;
+        if hit.start >= 0 {
+            input.focus();
+            input.set-selection-offsets(hit.start, hit.end);
+        }
+    }
+    function find(previous: bool) {
+        if query.text != "" {
+            root.apply-match(EditorBus.find(root.text, query.text,
+                previous ? min(input.anchor-position-byte-offset, input.cursor-position-byte-offset)
+                    : max(input.anchor-position-byte-offset, input.cursor-position-byte-offset), previous));
+        }
+    }
+    count := Text {
+        visible: false;
+        text: root.lines.length;
+        font-family: "Consolas";
+        font-size: 14px;
+    }
+    FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        KeyBinding { keys: @keys(Control + F); activated => { root.show-find(); } }
+        KeyBinding { keys: @keys(F3); activated => { if root.searching { root.find(false); } else { root.show-find(); } } }
+        capture-key-pressed(event) => {
+            if root.pending && input.has-focus && event.modifiers.control &&
+                (event.text == "c" || event.text == "C" || event.text == "x" || event.text == "X" || event.text == Key.Insert) {
+                Tools.notice(I18n.t("tool.busy"));
+                return accept;
+            }
+            if event.text == Key.Escape && root.searching {
+                root.searching = false;
+                input.focus();
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            y: 1px;
+            width: parent.width - 2px;
+            height: 36px;
+            background: Theme.card;
+            border-top-left-radius: 5px;
+            border-top-right-radius: 5px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 4px;
+                spacing: 2px;
+                cross-axis-alignment: center;
+                Label { text: root.title; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+                if !root.read-only: EditorButton {
+                    icon: "\u{e8e5}";
+                    label: I18n.t("tool.open");
+                    clicked => { EditorBus.open(root.slot-id, root.encoding); }
+                }
+                if !root.read-only: EditorButton {
+                    icon: "\u{e77f}";
+                    label: I18n.t("tool.paste");
+                    clicked => { if root.can-use-content() { input.focus(); input.paste(); } }
+                }
+                EditorButton {
+                    icon: Icons.search;
+                    label: I18n.t("editor.find") + "  Ctrl+F";
+                    selected: root.searching;
+                    clicked => { if root.searching { root.searching = false; input.focus(); } else { root.show-find(); } }
+                }
+                EditorButton {
+                    icon: Icons.copy;
+                    label: I18n.t("common.copy_all");
+                    enabled: root.text != "";
+                    clicked => { if root.can-use-content() { Tools.copy(root.text); } }
+                }
+                EditorButton {
+                    icon: "\u{e792}";
+                    label: I18n.t("tool.save");
+                    clicked => { if root.can-use-content() { EditorBus.save(root.slot-id, root.text, root.encoding); } }
+                }
+            }
+        }
+        Rectangle { y: 37px; width: parent.width - 2px; height: 1px; background: Theme.outline; }
+        search := HorizontalLayout {
+            visible: root.searching;
+            y: 41px;
+            height: 32px;
+            width: parent.width - 12px;
+            spacing: 4px;
+            cross-axis-alignment: center;
+            query := Field {
+                horizontal-stretch: 1;
+                placeholder: I18n.t("editor.find");
+                accepted(_) => { root.find(false); }
+                edited(_) => { root.missing = false; }
+            }
+            if root.missing: Label { text: I18n.t("editor.missing"); font-size: 13px; }
+            EditorButton { icon: "\u{e74a}"; label: I18n.t("editor.previous"); clicked => { root.find(true); } }
+            EditorButton { icon: "\u{e74b}"; label: I18n.t("editor.next"); clicked => { root.find(false); } }
+            EditorButton { icon: Icons.close; label: I18n.t("search.close"); clicked => { root.searching = false; input.focus(); } }
+        }
+        scroll := ScrollView {
+            // 高亮层只绘制文字，鼠标事件应先到达滚动条和透明输入框
+            z: 1;
+            x: root.gutter + 9px;
+            y: root.searching ? 80px : 46px;
+            width: max(1px, parent.width - self.x - 4px);
+            height: max(1px, parent.height - self.y - 37px);
+            content-width: root.wrapped ? self.visible-width : max(self.visible-width, input.preferred-width + 4px);
+            content-height: max(self.visible-height, input.preferred-height + root.line-height);
+            input := TextInput {
+                width: scroll.content-width;
+                height: scroll.content-height;
+                single-line: false;
+                // 新结果到达前仍可滚动和选择，禁止用旧内容反向覆盖新输入
+                read-only: root.read-only || root.pending;
+                accessible-label: root.title;
+                color: root.highlight ? transparent : Theme.ink;
+                font-family: "Consolas";
+                font-size: 14px;
+                wrap: root.wrapped ? word-wrap : no-wrap;
+                page-height: scroll.visible-height;
+                selection-background-color: Theme.ink;
+                selection-foreground-color: Theme.canvas;
+                edited => {
+                    if !EditorBus.allowed(self.text) { self.undo(); Tools.notice(I18n.t("tool.limit")); }
+                    EditorBus.invalidate(root.slot-id, root.encoding);
+                    root.edited(self.text);
+                }
+                cursor-position-changed(pos) => {
+                    if pos.x + scroll.content-x < 0px || pos.x + scroll.content-x > scroll.visible-width - 3px {
+                        scroll.content-x = clamp(0.5 * scroll.visible-width - pos.x, min(0px, scroll.visible-width - self.width), 0px);
+                    }
+                    if pos.y + scroll.content-y < 0px || pos.y + scroll.content-y > scroll.visible-height - root.line-height {
+                        scroll.content-y = clamp(0.5 * scroll.visible-height - pos.y, min(0px, scroll.visible-height - self.height), 0px);
+                    }
+                }
+            }
+        }
+        Rectangle {
+            x: root.gutter;
+            y: 38px + (root.searching ? 36px : 0px);
+            height: parent.height - self.y - 36px;
+            width: 1px;
+            background: Theme.divider;
+        }
+        Rectangle {
+            x: 1px;
+            y: scroll.y;
+            width: scroll.visible-width + scroll.x - 1px;
+            height: scroll.visible-height;
+            clip: true;
+            // 使用与输入框同宽、同字体的单行内容测量折行高度，每个源行仅有一个编号
+            if root.wrapped: VerticalLayout {
+                y: scroll.content-y;
+                width: parent.width;
+                height: self.preferred-height;
+                alignment: start;
+                for line[i] in root.lines: Rectangle {
+                    height: max(root.line-height, measure.preferred-height);
+                    measure := Text {
+                        visible: false;
+                        width: scroll.visible-width;
+                        text: root.lines.length == 1 && !root.highlight ? "" : line.text;
+                        font-family: "Consolas";
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        x: 0; y: 0;
+                        width: root.gutter - 9px;
+                        text: i + 1;
+                        font-family: "Consolas";
+                        font-size: 13px;
+                        color: Theme.secondary;
+                        horizontal-alignment: right;
+                    }
+                    if root.highlight: SyntaxLine {
+                        x: scroll.x - 1px; y: 0;
+                        width: scroll.visible-width;
+                        height: parent.height;
+                        text: line.styled;
+                    }
+                }
+            }
+            if !root.wrapped: Rectangle {
+                for i in min(max(0, root.lines.length - root.first), ceil(scroll.visible-height / root.line-height) + 1): Rectangle {
+                    y: scroll.content-y + (root.first + i) * root.line-height;
+                    height: root.line-height;
+                    Text {
+                        x: 0; y: 0;
+                        width: root.gutter - 9px;
+                        text: root.first + i + 1;
+                        font-family: "Consolas";
+                        font-size: 13px;
+                        color: Theme.secondary;
+                        horizontal-alignment: right;
+                    }
+                    if root.highlight: Rectangle {
+                        x: scroll.x - 1px;
+                        width: scroll.visible-width;
+                        clip: true;
+                        SyntaxLine {
+                            x: scroll.content-x; y: 0;
+                            width: scroll.content-width;
+                            height: root.line-height;
+                            text: root.lines[root.first + i].styled;
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { y: parent.height - 35px; width: parent.width - 2px; height: 1px; background: Theme.divider; }
+        HorizontalLayout {
+            y: parent.height - 34px;
+            height: 33px;
+            padding-left: 12px;
+            padding-right: 6px;
+            spacing: 4px;
+            cross-axis-alignment: center;
+            Label {
+                text: root.text.character-count + " " + I18n.t("editor.characters");
+                color: Theme.secondary;
+                font-size: 13px;
+                horizontal-stretch: 1;
+                min-width: 0px;
+            }
+            if !root.read-only: EditorButton {
+                icon: "\u{e7a7}"; label: I18n.t("editor.undo") + "  Ctrl+Z";
+                clicked => { if root.can-use-content() { input.focus(); input.undo(); } }
+            }
+            if !root.read-only: EditorButton {
+                icon: "\u{e7a6}"; label: I18n.t("editor.redo") + "  Ctrl+Y";
+                clicked => { if root.can-use-content() { input.focus(); input.redo(); } }
+            }
+            if root.can-wrap: Check {
+                text: I18n.t("editor.wrap");
+                checked <=> root.wrapping;
+                toggled(_) => {
+                    scroll.content-x = 0px;
+                    scroll.content-y = 0px;
+                }
+            }
+            if !root.can-wrap: Check {
+                text: I18n.t("editor.wrap");
+                tip: I18n.t("editor.long");
+                enabled: false;
+                checked: false;
+            }
+        }
+    }
+}

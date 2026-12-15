@@ -1,0 +1,199 @@
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Action, Button, Field, Label, Panel, Select, Surface } from "../../../ui/controls.slint";
+import { BusyDelay, Tools, ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct CronOccurrence {
+    date: string,
+    weekday: int,
+    time: string,
+}
+
+export global Cron {
+    in-out property <string> expression;
+    in-out property <int> dialect;
+    in property <[string]> fields;
+    in property <[string]> parts;
+    in property <int> selected;
+    in property <string> limits;
+    in property <int> mode;
+    in-out property <string> first;
+    in-out property <string> second;
+    in property <[CronOccurrence]> times;
+    in property <bool> busy;
+    in property <string> invalid-field;
+    in property <string> issue;
+    in property <string> error;
+    callback style(int, bool);
+    callback update(bool);
+    callback select-field(int);
+    callback select-mode(int);
+}
+
+component RuleEditor inherits Rectangle {
+    private property <bool> quartz-day: Cron.dialect >= 2 && (Cron.selected == 3 || Cron.selected == 5);
+    private property <string> field: Cron.fields.length > Cron.selected ? Cron.fields[Cron.selected] : "";
+    private property <bool> has-pair: Cron.mode == 2 || Cron.mode == 4;
+    VerticalLayout {
+        alignment: start;
+        spacing: 6px;
+        padding: 14px;
+        Label {
+            height: 28px;
+            color: Theme.secondary;
+            text: (root.field == "" ? "" : I18n.t(root.field)) + " · " + Cron.limits;
+        }
+        for key[index] in ["cron.every", "cron.fixed", "cron.range", "cron.list", "cron.step"]: Action {
+            height: 34px;
+            label: I18n.t(key);
+            accessible-role: radio-button;
+            accessible-checkable: true;
+            accessible-checked: index == Cron.mode;
+            Rectangle {
+                x: 7px; width: 15px; height: 15px; border-radius: 8px;
+                border-width: 1px; border-color: index == Cron.mode ? Theme.ink : Theme.control;
+                if index == Cron.mode: Rectangle {
+                    width: 9px; height: 9px; border-radius: 5px; background: Theme.ink;
+                }
+            }
+            Label { x: 32px; width: parent.width - 34px; text: I18n.t(key); }
+            clicked => { if index != Cron.mode { Cron.select-mode(index); } }
+        }
+        if Cron.mode > 0: HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Field {
+                horizontal-stretch: 1;
+                text <=> Cron.first;
+                placeholder: I18n.t(Cron.mode == 3 ? "cron.list" : Cron.mode == 4 ? "cron.range" : "cron.fixed");
+                edited(_) => { Cron.update(false); }
+            }
+            if root.has-pair: Label { text: Cron.mode == 2 ? "–" : "/"; color: Theme.secondary; }
+            if root.has-pair: Field {
+                horizontal-stretch: 1;
+                text <=> Cron.second;
+                placeholder: I18n.t(Cron.mode == 2 ? "cron.end" : "cron.step");
+                edited(_) => { Cron.update(false); }
+            }
+        }
+        if root.quartz-day: Button {
+            text: I18n.t("cron.unspecified") + "  ?";
+            clicked => { Cron.select-mode(5); }
+        }
+        if root.field == "cron.weekday": Label {
+            height: 26px;
+            font-size: 13px;
+            color: Theme.secondary;
+            text: I18n.t("cron.sun") + " = " + (Cron.dialect >= 2 ? "1" : "0, 7");
+        }
+    }
+}
+
+component Preview inherits Panel {
+    wait := BusyDelay { busy: Cron.busy; }
+    title: wait.show ? I18n.t("tool.busy") : I18n.t("cron.next") + " · " + I18n.t("timestamp.local");
+    if Cron.times.length == 0: Label {
+        x: 12px; y: 12px; height: 36px; width: parent.width - 24px;
+        text: Cron.busy ? "" : Cron.error != "" || Cron.issue != "" ? "—" : I18n.t("cron.none");
+        color: Theme.secondary;
+    }
+    for occurrence[index] in Cron.times: Rectangle {
+        x: 12px; y: index * 48px;
+        width: parent.width - 24px; height: 48px;
+        HorizontalLayout {
+            spacing: 8px;
+            Label { width: 86px; text: occurrence.date; font-family: "Consolas"; }
+            Label {
+                horizontal-stretch: 1;
+                color: Theme.secondary;
+                horizontal-alignment: center;
+                text: I18n.t(["cron.mon", "cron.tue", "cron.wed", "cron.thu", "cron.fri", "cron.sat", "cron.sun"][occurrence.weekday]);
+            }
+            Label { width: 68px; text: occurrence.time; font-family: "Consolas"; horizontal-alignment: right; }
+        }
+        if index < Cron.times.length - 1: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
+    }
+}
+
+export component CronPage inherits Rectangle {
+    // 首次打开才计算示例，切回时保留输入和选中的字段
+    function enter() {
+        if Cron.fields.length == 0 { Cron.style(0, true); }
+        else if !Cron.busy && Cron.issue == "" { Cron.update(true); }
+    }
+    init => { if root.visible { root.enter(); } }
+    changed visible => { if root.visible { root.enter(); } }
+    VerticalLayout {
+        ToolHeader {
+            title: I18n.t("nav.cron");
+            Label { text: I18n.t("cron.dialect"); color: Theme.secondary; }
+            Select {
+                width: 190px;
+                label: I18n.t("cron.dialect");
+                model: [I18n.t("cron.unix"), I18n.t("cron.seconds"), I18n.t("cron.quartz"), I18n.t("cron.yearly")];
+                current-index: Cron.dialect;
+                selected(index) => { Cron.style(index, false); }
+            }
+            Button { text: I18n.t("cron.reset"); clicked => { Cron.style(Cron.dialect, true); } }
+        }
+        Surface {
+            height: 54px;
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Field {
+                    horizontal-stretch: 1;
+                    text <=> Cron.expression;
+                    placeholder: I18n.t("nav.cron");
+                    edited(_) => { Cron.update(true); }
+                    accepted(_) => { Cron.update(true); }
+                }
+                Button {
+                    text: I18n.t("common.copy"); primary: true;
+                    enabled: Cron.expression != "";
+                    clicked => { Tools.copy(Cron.expression); }
+                }
+            }
+        }
+        if Cron.issue != "" || Cron.error != "": Label {
+            height: 28px;
+            text: Cron.error != "" ? Cron.error : (Cron.invalid-field == "" ? "" : I18n.t(Cron.invalid-field) + " · ") + I18n.t(Cron.issue);
+        }
+        Rectangle { height: 10px; }
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 1;
+            Panel {
+                horizontal-stretch: 1;
+                title: I18n.t("cron.rules");
+                HorizontalLayout {
+                    VerticalLayout {
+                        width: root.width < 840px ? 138px : 164px;
+                        alignment: start; spacing: 5px; padding: 8px;
+                        for field[index] in Cron.fields: Action {
+                            height: 36px;
+                            label: I18n.t(field);
+                            tip: Cron.parts.length > index ? Cron.parts[index] : "";
+                            enabled: Cron.parts.length > index;
+                            selected: Cron.selected == index;
+                            Label { x: 8px; width: 65px; text: I18n.t(field); font-weight: Cron.selected == index ? 600 : 400; }
+                            Label {
+                                x: 76px; width: parent.width - 82px;
+                                text: Cron.parts.length > index ? Cron.parts[index] : "—";
+                                font-family: "Consolas"; color: Theme.secondary;
+                            }
+                            clicked => { Cron.select-field(index); }
+                        }
+                    }
+                    Rectangle { width: 1px; background: Theme.outline; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        if Cron.parts.length > 0: RuleEditor {}
+                    }
+                }
+            }
+            Preview { width: max(268px, root.width * 0.32); }
+        }
+    }
+}

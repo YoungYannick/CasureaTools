@@ -1,0 +1,70 @@
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Check, Field, Label, Select } from "../../../ui/controls.slint";
+import { Amount, Generator } from "../results.slint";
+
+export global UuidTool {
+    in-out property <int> version;
+    in-out property <string> count: "8";
+    in property <int> max-count;
+    in-out property <bool> upper;
+    in-out property <bool> hyphens: true;
+    in-out property <bool> braces;
+    in-out property <string> namespace;
+    in-out property <string> name;
+    in property <[string]> rows;
+    in property <string> error;
+    in property <bool> busy;
+    callback generate();
+    callback reset();
+    callback copy-all();
+    pure callback render(string, bool, bool, bool) -> string;
+    pure callback valid-namespace(string) -> bool;
+}
+
+export component UuidPage inherits Rectangle {
+    Generator {
+        title: I18n.t("nav.uuid");
+        rows: UuidTool.rows;
+        error: UuidTool.error;
+        busy: UuidTool.busy;
+        render(value) => { return UuidTool.render(value, UuidTool.upper, UuidTool.hyphens, UuidTool.braces); }
+        generate => { UuidTool.generate(); }
+        reset => { UuidTool.reset(); }
+        copy-all => { UuidTool.copy-all(); }
+        VerticalLayout {
+            spacing: 4px;
+            Label { height: 22px; text: I18n.t("uuid.version"); }
+            Select {
+                label: I18n.t("uuid.version");
+                model: ["v4", "v5", "v7"];
+                current-index: UuidTool.version;
+                selected(index) => { UuidTool.version = index; UuidTool.reset(); }
+            }
+        }
+        if UuidTool.version == 1: VerticalLayout {
+            spacing: 4px;
+            Label { height: 22px; text: I18n.t("uuid.namespace"); }
+            Field { text <=> UuidTool.namespace; edited(_) => { UuidTool.reset(); } }
+            if !UuidTool.valid-namespace(UuidTool.namespace): Text {
+                text: I18n.t("uuid.bad_namespace");
+                wrap: word-wrap;
+                color: Theme.ink;
+                font-size: 13px;
+            }
+            Label { height: 22px; text: I18n.t("uuid.name"); }
+            Field { text <=> UuidTool.name; edited(_) => { UuidTool.reset(); } }
+        }
+        Amount {
+            label: I18n.t("tool.count");
+            maximum: UuidTool.max-count;
+            value <=> UuidTool.count;
+            edited => { UuidTool.reset(); }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            Check { text: I18n.t("uuid.hyphens"); checked <=> UuidTool.hyphens; }
+            Check { text: I18n.t("tool.upper"); checked <=> UuidTool.upper; }
+            Check { text: I18n.t("uuid.braces"); checked <=> UuidTool.braces; }
+        }
+    }
+}

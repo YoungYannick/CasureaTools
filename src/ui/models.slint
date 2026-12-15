@@ -6,7 +6,10 @@ export struct NavPage {
     id: string,
     icon: string,
     title-key: string,
+    group-key: string,
 }
+
+export struct NavGroup { title-key: string, icon: string, pages: [NavPage] }
 
 export struct DeviceRow {
     label-key: string,

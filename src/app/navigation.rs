@@ -1,6 +1,6 @@
 use super::{AppWindow, DeviceRow, Locale, model};
-use crate::NavPage;
 use crate::services::search::Index;
+use crate::{NavGroup, NavPage};
 use serde::Deserialize;
 use slint::ComponentHandle;
 use std::{collections::BTreeSet, sync::LazyLock};
@@ -10,7 +10,17 @@ use std::{collections::BTreeSet, sync::LazyLock};
 struct Navigation {
     main: Vec<Page>,
     #[serde(default)]
+    group: Vec<Group>,
+    #[serde(default)]
     footer: Vec<Page>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Group {
+    id: String,
+    icon: String,
+    pages: Vec<Page>,
 }
 
 #[derive(Deserialize)]
@@ -22,10 +32,19 @@ struct Page {
     related: Vec<String>,
     #[serde(default)]
     devices: bool,
+    #[serde(skip)]
+    group_key: String,
 }
 
 static NAVIGATION: LazyLock<Navigation> = LazyLock::new(|| {
-    toml::from_str(include_str!("../../assets/navigation.toml")).expect("页面清单格式错误")
+    let mut nav: Navigation =
+        toml::from_str(include_str!("../../assets/navigation.toml")).expect("页面清单格式错误");
+    for group in &mut nav.group {
+        for page in &mut group.pages {
+            page.group_key = format!("nav.{}", group.id);
+        }
+    }
+    nav
 });
 
 impl Page {
@@ -34,18 +53,31 @@ impl Page {
             id: self.id.as_str().into(),
             icon: self.icon.as_str().into(),
             title_key: format!("nav.{}", self.id).into(),
+            group_key: self.group_key.as_str().into(),
         }
     }
 }
 
 impl Navigation {
     fn pages(&self) -> impl Iterator<Item = &Page> {
-        self.main.iter().chain(&self.footer)
+        self.main
+            .iter()
+            .chain(self.group.iter().flat_map(|g| &g.pages))
+            .chain(&self.footer)
     }
 
     fn valid(&self, locale: &Locale) -> bool {
         let mut ids = BTreeSet::new();
         !self.main.is_empty()
+            && self.group.iter().all(|g| {
+                !g.pages.is_empty()
+                    && !g.icon.is_empty()
+                    && ids.insert(&g.id)
+                    && locale
+                        .translations(&format!("nav.{}", g.id))
+                        .next()
+                        .is_some()
+            })
             && self.pages().all(|page| {
                 !page.id.is_empty()
                     && ids.insert(&page.id)
@@ -86,6 +118,17 @@ pub(super) fn valid() -> bool {
 }
 
 pub(super) fn install(app: &AppWindow) {
+    app.set_groups(model(
+        NAVIGATION
+            .group
+            .iter()
+            .map(|g| NavGroup {
+                title_key: format!("nav.{}", g.id).into(),
+                icon: g.icon.as_str().into(),
+                pages: model(g.pages.iter().map(Page::item).collect()),
+            })
+            .collect(),
+    ));
     app.set_main_pages(model(NAVIGATION.main.iter().map(Page::item).collect()));
     app.set_footer_pages(model(NAVIGATION.footer.iter().map(Page::item).collect()));
     app.set_page(NAVIGATION.main[0].item());

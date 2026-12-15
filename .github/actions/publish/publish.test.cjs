@@ -20,7 +20,7 @@ function fixture(t) {
     repo: { owner: 'local', repo: 'test' },
   }
   const env = { RUNNER_TEMP: root, BUILD_ATTEMPT: '1' }
-  const packages = ['static-single', 'static-portable', 'dynamic-portable'].map(kind => {
+  const packages = ['static-portable', 'dynamic-portable'].map(kind => {
     const name = `CasureaTools-${version}-windows-x64-${kind}.zip`
     const data = Buffer.from(kind)
     fs.writeFileSync(path.join(dir, name), data)
@@ -55,7 +55,14 @@ function fixture(t) {
       },
     },
   }
-  return { ctx, env, state, dir, run: () => publish(github, ctx, env, () => '本地样例') }
+  return {
+    ctx, env, state, dir, version,
+    run: () => publish(github, ctx, env, (...args) => {
+      assert.equal(args[0], 'log')
+      assert.equal(args[1], '--format=* %s (%h)')
+      return '* feat(render): 支持多显卡选择和逐卡后端探测，将顶点变换移至 GPU (d99e36e)'
+    }),
+  }
 }
 
 test('附件被修改或所属运行不匹配时拒绝发布', t => {
@@ -63,6 +70,12 @@ test('附件被修改或所属运行不匹配时拒绝发布', t => {
   const { files } = verifyCandidate(ctx, env)
   assert.throws(() => verifyCandidate({ ...ctx, runId: 7 }, env))
   fs.writeFileSync(path.join(dir, files[0].name), '损坏')
+  assert.throws(() => verifyCandidate(ctx, env))
+})
+
+test('候选目录混入旧版单文件包时拒绝发布', t => {
+  const { ctx, env, dir, version } = fixture(t)
+  fs.writeFileSync(path.join(dir, `CasureaTools-${version}-windows-x64-static-single.zip`), '旧版')
   assert.throws(() => verifyCandidate(ctx, env))
 })
 
@@ -94,10 +107,11 @@ test('上传期间正式标签被移动时保留草稿', async t => {
 })
 
 test('正式版只修复同提交的未完成草稿，不移动标签或覆盖成功附件', async t => {
-  const { state, run } = fixture(t)
+  const { state, run, version } = fixture(t)
   state.fail = 'manifest.json'
   await assert.rejects(run(), /上传中断/)
   assert.equal(state.releases[0].draft, true)
+  state.assets.push({ id: 'obsolete', name: `CasureaTools-${version}-windows-x64-static-single.zip` })
   state.fail = null
   await run()
   assert.equal(state.releases[0].draft, false)
@@ -105,7 +119,17 @@ test('正式版只修复同提交的未完成草稿，不移动标签或覆盖�
   const first = state.assets[0]
   await run()
   assert.equal(state.assets[0], first)
-  assert.equal(state.assets.length, 5)
+  assert.deepEqual(state.assets.map(asset => asset.name).sort(), [
+    `CasureaTools-${version}-windows-x64-dynamic-portable.zip`,
+    `CasureaTools-${version}-windows-x64-static-portable.zip`,
+    'SHA256SUMS', 'manifest.json',
+  ])
   state.head = 'b'.repeat(40)
   await assert.rejects(run(), /正式标签已移动/)
+})
+
+test('发布说明使用 GitHub 可识别的提交标题和短哈希格式', async t => {
+  const { state, run } = fixture(t)
+  await run()
+  assert.match(state.releases[0].body, /\* feat\(render\): 支持多显卡选择和逐卡后端探测，将顶点变换移至 GPU \(d99e36e\)/)
 })

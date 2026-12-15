@@ -1,6 +1,7 @@
-import { NavPage } from "models.slint";
+import { ScrollView } from "std-widgets.slint";
+import { NavPage, NavGroup } from "models.slint";
 import { Icons, Icon } from "icons.slint";
-import { Action, IconButton, Label } from "controls.slint";
+import { Action, IconButton, Label, Surface } from "controls.slint";
 import { I18n, Theme } from "theme.slint";
 
 // 侧栏伸缩时只改变右侧空间，所有图标始终对齐收起后的中心线
@@ -14,6 +15,7 @@ export component NavItem inherits Action {
     in property <string> icon;
     in property <bool> collapsed;
     in property <string> suffix;
+    in property <bool> emphasized;
     tip: root.collapsed || caption.preferred-width > caption.width ? self.label : "";
     height: 34px;
     if self.selected: Rectangle {
@@ -38,7 +40,7 @@ export component NavItem inherits Action {
         width: max(0px, parent.width - self.x - 10px - trailing.width);
         text: root.label;
         color: root.framed ? Theme.secondary : Theme.ink;
-        font-weight: root.selected ? 600 : 400;
+        font-weight: root.selected || root.emphasized ? 600 : 400;
         accessible-role: none;
     }
     trailing := Label {
@@ -52,9 +54,128 @@ export component NavItem inherits Action {
     }
 }
 
+component Category inherits Rectangle {
+    in property <NavGroup> group;
+    in property <NavPage> page;
+    in property <bool> collapsed;
+    callback navigate(NavPage);
+    callback reveal(length, length);
+    callback open-search();
+    private property <bool> expanded;
+    private property <bool> showing: !collapsed && expanded;
+    private property <bool> active: group.title-key == page.group-key;
+    private property <int> current;
+    private property <bool> pending;
+    private property <length> row-height: 34px;
+    // 关闭弹窗前先取出选中项，避免继续访问已销毁的菜单行
+    function choose(item: NavPage) {
+        menu.close();
+        root.navigate(item);
+    }
+    height: root.row-height + (root.showing ? root.group.pages.length * root.row-height : 0px);
+    animate height { duration: Theme.sidebar-duration; easing: ease-in-out; }
+    changed page => {
+        if root.active {
+            root.expanded = true;
+            root.pending = true;
+        }
+    }
+    changed collapsed => { if root.active { root.pending = true; } }
+    // 等待分类展开完毕后，按实际布局把选中项滚入可视区
+    Timer {
+        running: root.pending;
+        interval: Theme.sidebar-duration + 5ms;
+        triggered => {
+            root.pending = false;
+            if root.active || root.showing { root.reveal(root.y, root.height); }
+        }
+    }
+    heading := NavItem {
+        x: 0; y: 0; width: parent.width;
+        icon: root.group.icon;
+        label: I18n.t(root.group.title-key);
+        collapsed: root.collapsed;
+        emphasized: root.active;
+        selected: root.active && !root.showing;
+        accessible-expandable: true;
+        accessible-expanded: root.showing || menu.is-open;
+        Icon {
+            visible: parent.width >= 120px;
+            x: parent.width - 26px;
+            text: Icons.down;
+            color: Theme.secondary;
+            transform-rotation: root.showing ? 0deg : -90deg;
+            animate transform-rotation { duration: Theme.sidebar-duration; easing: ease-out; }
+        }
+        clicked => {
+            if root.collapsed {
+                root.current = 0;
+                menu.show();
+            } else {
+                root.expanded = !root.expanded;
+                root.pending = root.expanded;
+            }
+        }
+    }
+    Rectangle {
+        x: 0; y: root.row-height;
+        width: parent.width; height: max(0px, root.height - self.y);
+        clip: true;
+        visible: self.height > 0px;
+        for item[index] in root.group.pages: NavItem {
+            x: 0; y: index * root.row-height; width: parent.width;
+            height: root.row-height - 2px;
+            label: I18n.t(item.title-key);
+            selected: root.page.id == item.id;
+            keyboard: root.showing;
+            clicked => { root.navigate(item); }
+        }
+    }
+    menu := PopupWindow {
+        x: root.width + SidebarMetrics.inset + 4px;
+        y: 0;
+        width: 216px;
+        height: root.group.pages.length * root.row-height + 12px;
+        close-policy: close-on-click-outside;
+        forward-focus: menu-keys;
+        menu-keys := FocusScope {
+            KeyBinding {
+                keys: @keys(Control + K);
+                activated => { menu.close(); root.open-search(); }
+            }
+            key-pressed(event) => {
+                if event.text == Key.Escape { menu.close(); heading.focus(); return accept; }
+                if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                    let count = root.group.pages.length;
+                    root.current = mod(root.current + (event.text == Key.DownArrow ? 1 : -1) + count, max(1, count));
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Space {
+                    root.choose(root.group.pages[root.current]);
+                    return accept;
+                }
+                return reject;
+            }
+            Surface {
+                width: parent.width; height: parent.height;
+                for item[index] in root.group.pages: NavItem {
+                    x: 6px; y: 6px + index * root.row-height;
+                    width: parent.width - 12px;
+                    icon: item.icon;
+                    label: I18n.t(item.title-key);
+                    selected: root.current == index;
+                    keyboard: false;
+                    clicked => { root.choose(item); }
+                }
+            }
+        }
+    }
+}
+
 export component Sidebar inherits Rectangle {
     in property <NavPage> page;
     in property <[NavPage]> main-pages;
+    in property <[NavGroup]> groups;
     in property <[NavPage]> footer-pages;
     in-out property <bool> collapsed;
     in-out property <bool> pinned;
@@ -92,7 +213,28 @@ export component Sidebar inherits Rectangle {
             selected: root.page.id == item.id;
             clicked => { root.navigate(item); }
         }
-        Rectangle { vertical-stretch: 1; }
+        scroll := ScrollView {
+            vertical-stretch: 1;
+            min-height: 0px;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            content-height: categories.preferred-height;
+            categories := VerticalLayout {
+                width: scroll.visible-width;
+                height: self.preferred-height;
+                spacing: 4px;
+                for category in root.groups: Category {
+                    page: root.page;
+                    group: category;
+                    collapsed: root.collapsed;
+                    navigate(item) => { root.navigate(item); }
+                    open-search => { root.open-search(); }
+                    reveal(top, size) => {
+                        scroll.content-y = clamp(scroll.content-y, -top, scroll.visible-height - top - min(size, scroll.visible-height));
+                    }
+                }
+            }
+        }
         Rectangle { height: 1px; background: Theme.outline; }
         for item in root.footer-pages: NavItem {
             icon: item.icon;

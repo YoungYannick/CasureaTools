@@ -7,11 +7,27 @@ import { SearchOverlay } from "search.slint";
 import { HomePage } from "../pages/home/page.slint";
 import { SettingsPage } from "../pages/settings/page.slint";
 import { AboutPage } from "../pages/about/page.slint";
+import { NavGroup } from "models.slint";
+import { Tools } from "toolkit.slint";
+import { EditorBus, EditorLine, EditorMatch } from "editor.slint";
+import { Transform, TransformPage, TransformAction, TransformOptions, TransformResult } from "transform.slint";
+import { Timestamp, TimestampAction, TimestampPage } from "../tools/convert/timestamp/page.slint";
+import { Radix, RadixPage } from "../tools/convert/radix/page.slint";
+import { Cron, CronOccurrence, CronPage } from "../tools/convert/cron/page.slint";
+import { ImageCodec, ImageCodecPage } from "../tools/codec/base64_image/page.slint";
+import { HashTool, DigestRow, HashPage } from "../tools/generate/hash/page.slint";
+import { Password, PasswordPage } from "../tools/generate/password/page.slint";
+import { UuidTool, UuidPage } from "../tools/generate/uuid/page.slint";
+import { Diff, DiffRow, DiffSide, DiffPiece, DiffPage } from "../tools/text/diff/page.slint";
+export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, Transform, TransformAction, TransformOptions, TransformResult }
+export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { I18n, Theme, DeviceRow, ChangeLine, NavPage, ThemeMode, Confirmation, ChangeKind }
 
 export component AppWindow inherits Window {
     in-out property <NavPage> page;
     in property <[NavPage]> main-pages;
+    in property <[NavGroup]> groups;
+    out property <length> split-x: (root.width + sidebar.width) / 2;
     in property <[NavPage]> footer-pages;
     in property <[DeviceRow]> placeholders;
     in property <string> product-name;
@@ -113,6 +129,7 @@ export component AppWindow inherits Window {
             x: 0;
             page: root.page;
             main-pages: root.main-pages;
+            groups: root.groups;
             footer-pages: root.footer-pages;
             collapsed <=> root.collapsed;
             pinned <=> root.pinned;
@@ -140,6 +157,19 @@ export component AppWindow inherits Window {
                 copy(value) => { root.copy(value); }
                 copy-all(details) => { root.copy-all(details); }
             }
+            for item[index] in Transform.items: TransformPage {
+                visible: root.page.id == item.id;
+                index: index;
+                result: item;
+            }
+            TimestampPage { visible: root.page.id == "timestamp"; }
+            RadixPage { visible: root.page.id == "radix"; }
+            CronPage { visible: root.page.id == "cron"; }
+            ImageCodecPage { visible: root.page.id == "base64_image"; }
+            HashPage { visible: root.page.id == "hash"; }
+            PasswordPage { visible: root.page.id == "password"; }
+            UuidPage { visible: root.page.id == "uuid"; }
+            DiffPage { visible: root.page.id == "diff"; }
             SettingsPage {
                 visible: root.page.id == "settings";
                 title: I18n.t(root.page.title-key);

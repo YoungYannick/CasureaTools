@@ -1,0 +1,57 @@
+import { I18n, Theme } from "../../ui/theme.slint";
+import { IconButton, Label } from "../../ui/controls.slint";
+import { Tools } from "../../ui/toolkit.slint";
+import { Icons } from "../../ui/icons.slint";
+
+export component ResultLine inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> pending;
+    in property <length> label-width: 190px;
+    in property <bool> last;
+    height: 46px;
+    if !root.last: Rectangle {
+        height: 1px;
+        y: parent.height - 1px;
+        background: Theme.divider;
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        cross-axis-alignment: center;
+        HorizontalLayout {
+            width: root.label-width;
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Label { text: root.label; color: Theme.secondary; horizontal-stretch: 1; }
+            @children
+        }
+        Rectangle {
+            min-width: 0px;
+            horizontal-stretch: 1;
+            clip: true;
+            TextInput {
+                width: parent.width;
+                height: parent.height;
+                read-only: true;
+                enabled: !root.pending;
+                single-line: true;
+                accessible-label: root.label;
+                vertical-alignment: center;
+                font-family: "Consolas";
+                font-size: 15px;
+                color: Theme.ink;
+                text: root.value;
+                selection-background-color: Theme.ink;
+                selection-foreground-color: Theme.canvas;
+            }
+        }
+        IconButton {
+            width: 32px;
+            height: 32px;
+            label: I18n.t("common.copy") + " · " + root.label;
+            icon: Icons.copy;
+            enabled: root.value != "";
+            clicked => { if !root.pending { Tools.copy(root.value); } }
+        }
+    }
+}

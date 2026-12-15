@@ -4,6 +4,7 @@ mod navigation;
 use crate::platform::system_info::{HardwareSnapshot, collect, uptime_seconds};
 use crate::services::config::{Config, ConfigWarning, LogLevel, Theme, Window as WindowConfig};
 use crate::services::instance::Instance;
+use crate::services::jobs::Jobs;
 use crate::services::locale::Locale;
 use crate::services::path_service::Paths;
 use crate::{AppWindow, ChangeKind, ChangeLine, Confirmation, DeviceRow, I18n, ThemeMode};
@@ -90,7 +91,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = AppWindow::new()?;
     initialize_window(&app, &state);
-    register_callbacks(&app, &state, runtime.handle().clone(), sender.clone());
+    let jobs = Jobs::new(&app, runtime.handle().clone());
+    register_callbacks(
+        &app,
+        &state,
+        runtime.handle().clone(),
+        sender.clone(),
+        jobs.clone(),
+    );
+    crate::tools::install(&app, &jobs);
 
     let (config_warning_text, locale_warning_text) = {
         let state = state.borrow();
@@ -114,9 +123,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let handle = runtime.handle().clone();
         let error = startup_error.clone();
+        let jobs = jobs.clone();
         async move {
             let saved = state.borrow().config.window.clone();
-            if let Err(err) = show_window(&app, &saved).await {
+            if let Err(err) = show_window(&app, &saved, jobs).await {
                 error.set(Some(err));
                 let _ = slint::quit_event_loop();
                 return;
@@ -126,6 +136,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let _timer = start_timers(&app, &state, receiver);
     let result = slint::run_event_loop();
+    jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));
     result?;
     if let Some(error) = startup_error.take() {
@@ -161,11 +172,15 @@ pub(crate) fn initialize_resources(app: &AppWindow) {
     navigation::install(app);
 }
 
-async fn show_window(app: &AppWindow, saved: &WindowConfig) -> Result<(), slint::PlatformError> {
+async fn show_window(
+    app: &AppWindow,
+    saved: &WindowConfig,
+    jobs: Jobs,
+) -> Result<(), slint::PlatformError> {
     // Windows 在事件循环启动后创建隐藏窗口，先定位再显示，避免第一帧出现在系统默认位置
     #[cfg(windows)]
     let native = app.window().winit_window().await?;
-    install_window_events(app);
+    install_window_events(app, jobs);
     #[cfg(windows)]
     if saved.remember {
         let primary = native.primary_monitor();
@@ -220,7 +235,17 @@ fn register_callbacks(
     shared: &SharedState,
     runtime: Handle,
     sender: UnboundedSender<RefreshResult>,
+    jobs: Jobs,
 ) {
+    app.global::<crate::Tools>().on_notice({
+        let weak = app.as_weak();
+        let shared = shared.clone();
+        move |text| {
+            if let Some(app) = weak.upgrade() {
+                notify(&app, &shared, text.to_string());
+            }
+        }
+    });
     app.on_refresh({
         let app = app.as_weak();
         let shared = shared.clone();
@@ -352,7 +377,7 @@ fn register_callbacks(
             let Some(app) = weak.upgrade() else {
                 return slint::CloseRequestResponse::HideWindow;
             };
-            if shared.borrow().busy {
+            if shared.borrow().busy || jobs.busy() {
                 app.set_dialog(Confirmation::Exit);
                 slint::CloseRequestResponse::KeepWindowShown
             } else {
@@ -695,12 +720,16 @@ fn reset_preferences(app: &AppWindow, shared: &SharedState) {
     app.set_dialog(Confirmation::None);
 }
 
-fn install_window_events(app: &AppWindow) {
+fn install_window_events(app: &AppWindow, jobs: Jobs) {
     // 部分后端要在事件循环启动后才创建窗口，首次收到事件时补上标题栏主题
     let mut initialized = apply_native_theme(app);
     app.window().on_winit_window_event({
         let weak = app.as_weak();
+        let mut drop_batch = crate::tools::Drops::default();
         move |_window, event| {
+            if let Some(app) = weak.upgrade() {
+                drop_batch.handle(&app, &jobs, event);
+            }
             if (!initialized || matches!(event, winit::event::WindowEvent::ThemeChanged(_)))
                 && let Some(app) = weak.upgrade()
             {

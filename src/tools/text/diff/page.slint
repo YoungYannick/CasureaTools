@@ -1,0 +1,285 @@
+import { ScrollView } from "std-widgets.slint";
+import { Button, Check, Label, Panel, Select, Surface } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { BusyDelay, Debounce, Tools, ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct DiffPiece { text: string, changed: bool }
+export struct DiffSide { number: int, pieces: [DiffPiece] }
+export struct DiffRow { left: DiffSide, right: DiffSide, changed: bool }
+
+export global Diff {
+    in-out property <string> original;
+    in-out property <string> updated;
+    in-out property <bool> ignore-case;
+    in-out property <bool> trim;
+    in-out property <bool> normalize: true;
+    in property <bool> busy;
+    in property <bool> ready;
+    in property <string> issue;
+    in property <int> added;
+    in property <int> removed;
+    in property <int> modified;
+    in property <int> columns;
+    in property <[DiffRow]> rows;
+    in property <[int]> marks;
+    in-out property <int> current;
+    callback compare(bool);
+    callback cancel();
+}
+
+component AlignedLine inherits Rectangle {
+    in property <DiffRow> item;
+    in property <bool> right-side;
+    in property <bool> current;
+    private property <DiffSide> side: right-side ? item.right : item.left;
+    private property <bool> marked: item.changed && side.number > 0;
+    private property <color> tint: !marked ? transparent : right-side
+        ? (Theme.dark ? #143125 : #e4f6ed) : (Theme.dark ? #371c1e : #fce8e9);
+    background: tint;
+    border-width: current ? 1px : 0px;
+    border-color: Theme.ring;
+    if root.side.number > 0: Text {
+        x: 4px;
+        width: 46px;
+        horizontal-alignment: right;
+        color: Theme.secondary;
+        font-size: 13px;
+        font-family: "Consolas";
+        text: root.side.number;
+    }
+    if root.marked: Text {
+        x: 52px;
+        width: 22px;
+        horizontal-alignment: center;
+        text: root.right-side ? "+" : "−";
+        font-weight: 600;
+        color: Theme.ink;
+    }
+    HorizontalLayout {
+        x: 76px;
+        width: parent.width - self.x;
+        alignment: start;
+        cross-axis-alignment: center;
+        for piece in root.side.pieces: Rectangle {
+            height: 22px;
+            width: part.preferred-width;
+            border-radius: 2px;
+            background: !piece.changed ? transparent : root.right-side
+                ? (Theme.dark ? #176940 : #a3e3bf) : (Theme.dark ? #983238 : #ffbcbf);
+            part := Text {
+                text: piece.text;
+                font-family: "Consolas";
+                font-size: 14px;
+                color: Theme.ink;
+            }
+        }
+    }
+}
+
+component ComparedPane inherits Panel {
+    in property <bool> right-side;
+    in property <bool> filtered;
+    in property <bool> ready;
+    in-out property <length> scroll-y <=> scroll.content-y;
+    private property <length> line-height: 26px;
+    private property <int> first: max(0, floor(-scroll.content-y / line-height));
+    private property <int> count: filtered ? Diff.marks.length : Diff.rows.length;
+    private property <int> selected-row: Diff.marks.length == 0 ? -1
+        : filtered ? Diff.current : Diff.marks[Diff.current];
+    public function locate(index: int) {
+        if index < 0 {
+            scroll.content-y = 0px;
+        } else {
+            scroll.content-y = clamp((3 - index) * root.line-height,
+                min(0px, scroll.visible-height - root.count * root.line-height), 0px);
+        }
+    }
+    Button {
+        x: parent.width - self.width - 6px;
+        y: -34px;
+        text: I18n.t("common.copy_all");
+        framed: false;
+        clicked => {
+            if root.ready { Tools.copy(root.right-side ? Diff.updated : Diff.original); }
+            else { Tools.notice(I18n.t("tool.busy")); }
+        }
+    }
+    scroll := ScrollView {
+        content-height: max(self.visible-height, root.count * root.line-height);
+        content-width: max(self.visible-width, 92px + Diff.columns * 8px);
+        // 只创建可见行，筛选通过行索引映射，保留原始行号
+        for i in max(0, min(root.count - root.first, ceil(scroll.visible-height / root.line-height) + 1)): AlignedLine {
+            private property <int> position: root.first + i;
+            item: Diff.rows[root.filtered ? Diff.marks[self.position] : self.position];
+            right-side: root.right-side;
+            current: self.position == root.selected-row;
+            x: 0;
+            y: self.position * root.line-height;
+            height: root.line-height;
+            width: scroll.content-width;
+        }
+    }
+}
+
+export component DiffPage inherits Rectangle {
+    private property <int> encoding;
+    private property <bool> sync: true;
+    private property <bool> filtered;
+    private property <bool> expanded;
+    private property <bool> has-input: Diff.original != "" || Diff.updated != "";
+    // 等待期间保留上次对比的布局，只有与当前输入一致的结果才能展开、定位和复制
+    private property <bool> ready: Diff.ready && !delay.scheduled && !Diff.busy;
+    private property <int> total: Diff.marks.length;
+    changed ready => { if root.ready { root.locate(0); } }
+    wait := BusyDelay { busy: Diff.busy; }
+    delay := Debounce {
+        triggered => { if root.has-input { Diff.compare(true); } }
+    }
+    function refresh() {
+        if root.has-input {
+            Diff.cancel();
+            delay.schedule();
+        } else {
+            delay.cancel();
+            Diff.compare(false);
+            root.expanded = false;
+        }
+    }
+    function edit() {
+        root.expanded = false;
+        root.refresh();
+    }
+    function locate(step: int) {
+        if !root.ready { return; }
+        if root.total > 0 {
+            Diff.current = mod(Diff.current + step + root.total, root.total);
+            left.locate(root.filtered ? Diff.current : Diff.marks[Diff.current]);
+            right.locate(root.filtered ? Diff.current : Diff.marks[Diff.current]);
+        } else {
+            left.locate(-1);
+            right.locate(-1);
+        }
+    }
+    VerticalLayout {
+        ToolHeader {
+            title: I18n.t("nav.diff");
+            Select {
+                width: 106px;
+                label: I18n.t("diff.encoding");
+                model: Tools.encodings;
+                current-index: root.encoding;
+                selected(i) => { root.encoding = i; }
+            }
+            Check {
+                text: I18n.t("diff.ignore_case"); checked <=> Diff.ignore-case;
+                toggled(_) => { root.refresh(); }
+            }
+            Check {
+                text: I18n.t("diff.trim"); checked <=> Diff.trim;
+                toggled(_) => { root.refresh(); }
+            }
+            Check {
+                text: I18n.t("diff.normalize"); checked <=> Diff.normalize;
+                toggled(_) => { root.refresh(); }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { Diff.original = ""; Diff.updated = ""; root.edit(); }
+            }
+            Button {
+                text: I18n.t(wait.show ? "tool.stop" : root.expanded ? "diff.edit" : "diff.expand");
+                enabled: wait.show || root.expanded || Diff.ready;
+                primary: true;
+                clicked => {
+                    if wait.show { delay.cancel(); root.expanded = false; Diff.compare(false); }
+                    else if root.expanded || root.ready { root.expanded = !root.expanded; root.locate(0); }
+                    else { Tools.notice(I18n.t("tool.busy")); }
+                }
+            }
+        }
+        Rectangle { height: 4px; }
+        // 对比结果在输入区下方更新，计算完成不抢走编辑焦点
+        HorizontalLayout {
+            height: root.expanded ? 0px : root.has-input ? root.height * 0.42 : root.height - 48px;
+            visible: !root.expanded;
+            spacing: 12px;
+            Editor {
+                slot-id: "diff-left";
+                title: I18n.t("diff.original");
+                text <=> Diff.original;
+                encoding: root.encoding;
+                edited(_) => { root.edit(); }
+            }
+            Editor {
+                slot-id: "diff-right";
+                title: I18n.t("diff.updated");
+                text <=> Diff.updated;
+                encoding: root.encoding;
+                edited(_) => { root.edit(); }
+            }
+        }
+        if root.has-input && !root.expanded: Rectangle { height: 8px; }
+        if root.has-input: Surface {
+            height: 38px;
+            if !Diff.ready: Label {
+                width: parent.width - 24px;
+                color: Theme.secondary;
+                text: wait.show ? I18n.t("tool.busy") : Diff.issue;
+                font-size: 13px;
+            }
+            if Diff.ready: HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 4px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Label {
+                    horizontal-stretch: 1;
+                    text: wait.show ? I18n.t("tool.busy") : root.total == 0 ? I18n.t("diff.identical")
+                        : I18n.t("diff.modified") + " " + Diff.modified + "   "
+                        + I18n.t("diff.added") + " " + Diff.added + "   "
+                        + I18n.t("diff.removed") + " " + Diff.removed;
+                    font-size: 13px;
+                }
+                if root.total > 0: Check {
+                    text: I18n.t("diff.only");
+                    checked <=> root.filtered;
+                    toggled(_) => { root.locate(0); }
+                }
+                Check {
+                    text: I18n.t("diff.sync");
+                    checked <=> root.sync;
+                    toggled(value) => { if value { right.scroll-y = left.scroll-y; } }
+                }
+                if root.total > 0: Label { text: (Diff.current + 1) + " / " + root.total; font-size: 13px; }
+                if root.total > 0: Button {
+                    text: I18n.t("diff.previous"); framed: false;
+                    clicked => { root.locate(-1); }
+                }
+                if root.total > 0: Button {
+                    text: I18n.t("diff.next"); framed: false;
+                    clicked => { root.locate(1); }
+                }
+            }
+        }
+        if root.has-input: Rectangle { height: 8px; }
+        HorizontalLayout {
+            visible: Diff.ready;
+            vertical-stretch: 1;
+            spacing: 12px;
+            left := ComparedPane {
+                title: I18n.t("diff.original");
+                ready: root.ready;
+                filtered: root.filtered && root.total > 0;
+                changed scroll-y => { if root.sync && right.scroll-y != self.scroll-y { right.scroll-y = self.scroll-y; } }
+            }
+            right := ComparedPane {
+                title: I18n.t("diff.updated");
+                ready: root.ready;
+                right-side: true;
+                filtered: root.filtered && root.total > 0;
+                changed scroll-y => { if root.sync && left.scroll-y != self.scroll-y { left.scroll-y = self.scroll-y; } }
+            }
+        }
+    }
+}

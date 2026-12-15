@@ -14,3 +14,55 @@ icon = "\uE713"
 id = "about"
 icon = "\uE946"
 related = ["about.changelog"]
+
+[[group]]
+id = "convert"
+icon = "\uE8AB"
+[[group.pages]]
+id = "json_yaml"
+icon = "\uE943"
+[[group.pages]]
+id = "timestamp"
+icon = "\uE823"
+[[group.pages]]
+id = "radix"
+icon = "\uE8EF"
+[[group.pages]]
+id = "cron"
+icon = "\uE787"
+
+[[group]]
+id = "codec"
+icon = "\uE943"
+[[group.pages]]
+id = "html"
+icon = "\uE943"
+[[group.pages]]
+id = "url"
+icon = "\uE71B"
+[[group.pages]]
+id = "base64_text"
+icon = "\uE8A5"
+[[group.pages]]
+id = "base64_image"
+icon = "\uEB9F"
+
+[[group]]
+id = "generate"
+icon = "\uE710"
+[[group.pages]]
+id = "hash"
+icon = "\uE72E"
+[[group.pages]]
+id = "password"
+icon = "\uE8D7"
+[[group.pages]]
+id = "uuid"
+icon = "\uE8EC"
+
+[[group]]
+id = "text"
+icon = "\uE8A5"
+[[group.pages]]
+id = "diff"
+icon = "\uE8B1"

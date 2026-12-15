@@ -93,6 +93,7 @@ fn main() {
     println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=src/ui");
     println!("cargo:rerun-if-changed=src/pages");
+    println!("cargo:rerun-if-changed=src/tools");
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         let number = digits
             .into_iter()

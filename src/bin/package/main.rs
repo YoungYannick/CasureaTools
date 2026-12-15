@@ -255,10 +255,7 @@ fn verify_zip(path: &Path, files: &[(&str, &[u8])]) -> Result<()> {
 fn package(stage: &Path, key: &str, kind: &str, program: &Program) -> Result<Value> {
     let name = format!("{BIN_NAME}-{key}-windows-x64-{kind}.zip");
     let path = stage.join(&name);
-    let mut files = vec![(APP, program.exe.as_slice())];
-    if kind != "static-single" {
-        files.push(("data/locales/", &[]));
-    }
+    let mut files = vec![(APP, program.exe.as_slice()), ("data/locales/", &[])];
     files.extend(
         program
             .dlls
@@ -293,7 +290,6 @@ fn main() -> Result<()> {
     let static_program = build.compile(true)?;
     let dynamic_program = build.compile(false)?;
     let packages = [
-        package(stage.path(), key, "static-single", &static_program)?,
         package(stage.path(), key, "static-portable", &static_program)?,
         package(stage.path(), key, "dynamic-portable", &dynamic_program)?,
     ];
@@ -323,6 +319,16 @@ fn main() -> Result<()> {
     for name in names {
         fs::rename(stage.path().join(name), dist.join(name))?;
     }
-    println!("三种发行包均通过解压启动自检，输出目录 {}", dist.display());
+    // 仅清理当前版本过去生成的单文件包
+    let obsolete = dist.join(format!("{BIN_NAME}-{key}-windows-x64-static-single.zip"));
+    if let Err(error) = fs::remove_file(obsolete)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(error.into());
+    }
+    println!(
+        "静态和动态便携包均通过解压启动自检，输出目录 {}",
+        dist.display()
+    );
     Ok(())
 }

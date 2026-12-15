@@ -10,6 +10,9 @@ use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel};
 use std::path::Path;
 use std::time::Duration;
 
+mod radix;
+mod scroll;
+
 fn language(app: &AppWindow, index: i32) -> String {
     let mut locale = Locale::builtins();
     locale.select(index);
@@ -24,6 +27,11 @@ fn go(app: &AppWindow, name: &str) {
         .get_main_pages()
         .iter()
         .chain(app.get_footer_pages().iter())
+        .chain(
+            app.get_groups()
+                .iter()
+                .flat_map(|g| g.pages.iter().collect::<Vec<_>>()),
+        )
         .find(|item| item.id == name)
         .unwrap();
     app.set_page(page);
@@ -129,7 +137,7 @@ fn frame(app: &AppWindow, name: &str, ms: u64) {
     app.window().request_redraw();
     let image = app.window().take_snapshot().expect("离屏快照未生成");
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(".build/preview")
+        .join("target/preview")
         .join(format!("{name}.png"));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let file = std::fs::File::create(path).unwrap();
@@ -145,13 +153,22 @@ fn render_initial_pages_and_responsive_states() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
         i_slint_backend_testing::TestingBackendOptions {
             mock_time: true,
-            threading: false,
+            threading: true,
             renderer_name: Some("software".into()),
         },
     )))
     .expect("测试渲染后端已初始化");
 
     let app = app();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
+        .enable_time()
+        .build()
+        .unwrap();
+    let jobs = crate::tools::Jobs::new(&app, runtime.handle().clone());
+    crate::tools::install(&app, &jobs);
+    let groups = app.get_groups();
     let rows = app.get_rows();
     app.set_rows(ModelRc::default());
     app.set_busy(true);
@@ -182,6 +199,26 @@ fn render_initial_pages_and_responsive_states() {
     assert!(app.get_collapsed());
     frame(&app, "sidebar-transition", 90);
     snapshot(&app, "sidebar-collapsed");
+    click(&app, 28., 119.);
+    snapshot(&app, "sidebar-popup");
+    key(&app, Key::DownArrow);
+    key(&app, Key::Return);
+    assert_eq!(
+        app.get_page().id,
+        groups.row_data(0).unwrap().pages.row_data(1).unwrap().id,
+        "收起侧栏时应能通过分类弹窗和方向键选择工具"
+    );
+    assert!(app.get_collapsed());
+    click(&app, 28., 149.);
+    click(&app, 150., 188.);
+    assert_eq!(
+        app.get_page().id,
+        groups.row_data(1).unwrap().pages.row_data(1).unwrap().id,
+        "收起侧栏时应能点击另一分类的弹窗选项切换工具"
+    );
+    assert!(app.get_collapsed());
+    click(&app, 28., 73.);
+    assert_eq!(app.get_page().id, "home");
     click(&app, 26., 692.);
     assert!(!app.get_collapsed());
     frame(&app, "sidebar-expanding", 90);
@@ -210,7 +247,12 @@ fn render_initial_pages_and_responsive_states() {
     app.window().request_redraw();
     snapshot(&app, "home-light");
 
-    let total = app.get_main_pages().row_count() + app.get_footer_pages().row_count();
+    let total = app.get_main_pages().row_count()
+        + app.get_footer_pages().row_count()
+        + groups
+            .iter()
+            .map(|group| group.pages.row_count())
+            .sum::<usize>();
     open_search(&app);
     assert_eq!(app.get_results().row_count(), total);
     key(&app, "s");
@@ -235,6 +277,7 @@ fn render_initial_pages_and_responsive_states() {
     );
     open_search(&app);
     key(&app, Key::UpArrow);
+    snapshot(&app, "search-last-zh-light");
     key(&app, Key::Return);
     assert_eq!(app.get_page().id, "about", "上方向键应循环选择最后一项");
 
@@ -259,5 +302,157 @@ fn render_initial_pages_and_responsive_states() {
     for index in 1..app.get_languages().row_count() {
         let code = language(&app, index as i32);
         snapshot(&app, &format!("settings-{code}"));
+        if code == "en-US" {
+            open_search(&app);
+            snapshot(&app, "search-en-dark-compact");
+            key(&app, Key::Escape);
+            render_tools(&app, "en-dark-compact");
+            go(&app, "settings");
+        }
+    }
+    app.set_theme(ThemeMode::Light);
+    app.window().set_size(slint::LogicalSize::new(
+        Window::DEFAULT_WIDTH as f32,
+        Window::DEFAULT_HEIGHT as f32,
+    ));
+    language(&app, 0);
+    render_tools(&app, "zh-light");
+    realtime_tools(&app, &jobs);
+    radix::check(&app, &jobs);
+    jobs.shutdown();
+    runtime.shutdown_timeout(Duration::from_secs(2));
+}
+
+// 推进输入定时器，再让工作线程的结果回到测试窗口
+fn settle(jobs: &crate::tools::Jobs) {
+    slint::platform::update_timers_and_animations();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+    let start = std::time::Instant::now();
+    while jobs.busy() {
+        assert!(start.elapsed() < Duration::from_secs(8), "后台任务未完成");
+        std::thread::sleep(Duration::from_millis(2));
+        slint::quit_event_loop().unwrap();
+        slint::run_event_loop_until_quit().unwrap();
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
+    use crate::{Cron, Diff, EditorBus, HashTool, ImageCodec, Transform};
+    let send = |slot: &str, value: &str| {
+        app.global::<EditorBus>()
+            .invoke_deliver(slot.into(), value.into());
+        slint::platform::update_timers_and_animations();
+    };
+    let edit = |slot: &str, value: &str| {
+        send(slot, value);
+        settle(jobs);
+    };
+    let result = |id: &str| {
+        app.global::<Transform>()
+            .get_items()
+            .iter()
+            .find(|row| row.id == id)
+            .unwrap()
+    };
+    go(app, "json_yaml");
+    edit("json_yaml", r#"{"ready":true}"#);
+    assert!(result("json_yaml").output.contains("ready: true"));
+    let yaml = (0..100).map(|i| format!("entry{i}:\n  title: 第 {i} 项\n  address: https://example.org/long/path/that/wraps/across/the/editor/viewport/{i}\n")).collect::<String>();
+    edit("json_yaml-result", &yaml);
+    assert!(result("json_yaml").output.contains("\"entry99\""));
+    snapshot(app, "json-yaml-live");
+    scroll::check(app, jobs);
+    go(app, "base64_text");
+    edit("base64_text", "abc");
+    assert_eq!(result("base64_text").output, "YWJj");
+    // 比较结果栏首行的实际像素，检查等待输入和后台处理时是否闪空或移位
+    let first_line = || {
+        app.window().request_redraw();
+        let frame = app.window().take_snapshot().unwrap();
+        frame
+            .as_slice()
+            .chunks(frame.width() as usize)
+            .skip(92)
+            .take(25)
+            .flat_map(|row| &row[790..900])
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    let before = first_line();
+    send("base64_text", "abcd");
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
+    assert!(before == first_line(), "输入后的首帧应保留转换结果");
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
+    assert!(
+        jobs.busy() && before == first_line(),
+        "转换期间应保持结果位置和内容"
+    );
+    settle(jobs);
+    assert_eq!(result("base64_text").output, "YWJjZA==");
+    assert!(before != first_line(), "计算完成后应显示新结果");
+    edit("base64_text-result", "!?");
+    assert!(!result("base64_text").error.is_empty());
+    assert!(result("base64_text").output.is_empty());
+    edit("base64_text-result", "YWJjZA==");
+    assert_eq!(result("base64_text").output, "abcd");
+    go(app, "hash");
+    let hash = app.global::<HashTool>();
+    edit("hash-text", "abc");
+    let md5 = || hash.get_rows().row_data(0).unwrap().hex;
+    assert_eq!(md5(), "900150983cd24fb0d6963f7d28e17f72");
+    send("hash-text", "abcd");
+    assert!(hash.get_pending() && hash.get_rows().row_count() == 4);
+    settle(jobs);
+    assert_eq!(md5(), "e2fc714c4727ee9395f324cd2e7f331f");
+    go(app, "base64_image");
+    let image = app.global::<ImageCodec>();
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    edit("base64_image-text", png);
+    assert_eq!(image.get_preview().size().width, 1);
+    image.set_uri(false);
+    image.invoke_encode();
+    assert_eq!(image.get_text(), png);
+    settle(jobs);
+    assert_eq!(image.get_text(), png.split_once(',').unwrap().1);
+    send("base64_image-text", "!?");
+    assert_eq!(image.get_preview().size().width, 1);
+    settle(jobs);
+    assert_eq!(image.get_preview().size().width, 0);
+    assert_eq!(image.get_text(), "!?");
+    go(app, "diff");
+    edit("diff-left", "alpha\nbeta\ngamma\n");
+    edit("diff-right", "alpha\nBeta\ngamma\ndelta\n");
+    let diff = app.global::<Diff>();
+    assert_eq!((diff.get_modified(), diff.get_added()), (1, 1));
+    snapshot(app, "diff-live");
+    send("diff-right", "alpha\nbeta\ngamma\n");
+    assert!(diff.get_ready());
+    assert_eq!((diff.get_modified(), diff.get_added()), (1, 1));
+    settle(jobs);
+    assert!(diff.get_ready() && diff.get_marks().row_count() == 0);
+    go(app, "cron");
+    let cron = app.global::<Cron>();
+    cron.invoke_style(0, true);
+    settle(jobs);
+    cron.set_expression("30 1 * * *".into());
+    cron.invoke_update(true);
+    assert_eq!(cron.get_times().row_count(), 5);
+    settle(jobs);
+    assert_eq!(cron.get_times().row_data(0).unwrap().time, "01:30:00");
+    cron.set_expression("30 1".into());
+    cron.invoke_update(true);
+    assert_eq!(cron.get_times().row_count(), 0);
+    assert!(!cron.get_issue().is_empty());
+}
+
+fn render_tools(app: &AppWindow, variant: &str) {
+    for group in app.get_groups().iter() {
+        for page in group.pages.iter() {
+            assert_eq!(page.group_key, group.title_key);
+            let name = format!("{}-{variant}", page.id);
+            app.set_page(page);
+            snapshot(app, &name);
+        }
     }
 }
