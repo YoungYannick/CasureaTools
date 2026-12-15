@@ -2,6 +2,7 @@ mod codec;
 mod convert;
 mod editor;
 mod generate;
+mod network;
 mod text;
 mod transform;
 
@@ -119,6 +120,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     generate::uuid::install(app, jobs);
     codec::base64_image::install(app, jobs);
     text::diff::install(app, jobs);
+    network::install(app, jobs);
 }
 
 // Winit 为同一次拖放逐个发送文件事件，合并后再提交给对应页面

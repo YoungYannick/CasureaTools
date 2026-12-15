@@ -10,6 +10,7 @@ use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel};
 use std::path::Path;
 use std::time::Duration;
 
+mod network;
 mod radix;
 mod scroll;
 
@@ -163,7 +164,7 @@ fn render_initial_pages_and_responsive_states() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
-        .enable_time()
+        .enable_all()
         .build()
         .unwrap();
     let jobs = crate::tools::Jobs::new(&app, runtime.handle().clone());
@@ -319,6 +320,8 @@ fn render_initial_pages_and_responsive_states() {
     render_tools(&app, "zh-light");
     realtime_tools(&app, &jobs);
     radix::check(&app, &jobs);
+    network::check(&app, &jobs);
+    network::ports(&app, &jobs);
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));
 }

@@ -1,6 +1,7 @@
 mod devices;
 mod firmware;
 mod graphics;
+pub(super) mod ports;
 pub(crate) mod window;
 
 use crate::platform::system_info::{Disk, HardwareSnapshot, MemoryModule, Processor, clean};

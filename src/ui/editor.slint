@@ -36,12 +36,14 @@ export component Editor inherits Surface {
     in property <string> title;
     in property <string> slot-id;
     in property <bool> read-only;
+    in property <bool> sensitive;
     in property <bool> pending;
     in property <bool> syntax;
     in property <int> encoding;
     in-out property <string> text <=> input.text;
     in-out property <length> scroll-y <=> scroll.content-y;
     callback edited(string);
+    callback loaded();
     private property <bool> wrapping: true;
     private property <bool> searching;
     private property <bool> missing;
@@ -78,6 +80,7 @@ export component Editor inherits Surface {
             scroll.content-y = 0px;
             scroll.content-x = 0px;
             root.edited(root.text);
+            root.loaded();
         }
     }
     function show-find() {
@@ -152,13 +155,13 @@ export component Editor inherits Surface {
                     selected: root.searching;
                     clicked => { if root.searching { root.searching = false; input.focus(); } else { root.show-find(); } }
                 }
-                EditorButton {
+                if !root.sensitive: EditorButton {
                     icon: Icons.copy;
                     label: I18n.t("common.copy_all");
                     enabled: root.text != "";
                     clicked => { if root.can-use-content() { Tools.copy(root.text); } }
                 }
-                EditorButton {
+                if !root.sensitive: EditorButton {
                     icon: "\u{e792}";
                     label: I18n.t("tool.save");
                     clicked => { if root.can-use-content() { EditorBus.save(root.slot-id, root.text, root.encoding); } }

@@ -1,0 +1,112 @@
+import { ToolHeader } from "../../../ui/toolkit.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Button, Field, Label, Select } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+import { ResultTable, NetworkRow, RunLog } from "../results.slint";
+
+export global ProxyCheck {
+    in-out property <string> text;
+    in property <[string]> protocols;
+    in-out property <int> protocol;
+    in property <string> site;
+    in property <bool> busy;
+    in-out property <string> concurrency: "16";
+    in property <int> completed;
+    in property <int> total;
+    in property <string> message;
+    in property <int> ok;
+    in property <int> failed;
+    in property <int> invalid;
+    in property <[NetworkRow]> rows;
+    callback parse();
+    callback check([int]);
+    callback reset();
+    callback stop();
+}
+
+export component ProxyPage inherits Rectangle {
+    private property <string> status: ProxyCheck.message != "" ? I18n.t(ProxyCheck.message) : "";
+    private property <bool> valid: ProxyCheck.rows.length > ProxyCheck.invalid;
+    VerticalLayout {
+        x: 0px; y: 0px;
+        ToolHeader {
+            title: I18n.t("nav.proxy_check");
+            if root.width > 820px: Label { text: I18n.t("proxy.default"); font-size: 13px; color: Theme.secondary; }
+            Select {
+                width: 100px;
+                label: I18n.t("proxy.default");
+                model: ProxyCheck.protocols;
+                current-index: ProxyCheck.protocol;
+                selected(index) => { ProxyCheck.protocol = index; ProxyCheck.reset(); }
+            }
+            Label { text: I18n.t("proxy.concurrency"); font-size: 13px; color: Theme.secondary; }
+            Field {
+                width: 62px;
+                placeholder: "1–256";
+                read-only: ProxyCheck.busy;
+                text <=> ProxyCheck.concurrency;
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { ProxyCheck.reset(); ProxyCheck.text = ""; }
+            }
+            Button {
+                text: I18n.t("proxy.parse");
+                enabled: ProxyCheck.text != "" && !ProxyCheck.busy;
+                clicked => { ProxyCheck.parse(); }
+            }
+            Button {
+                text: I18n.t("proxy.selected");
+                enabled: !ProxyCheck.busy && root.valid && table.selection.length > 0;
+                clicked => { ProxyCheck.check(table.selection); }
+            }
+            Button {
+                primary: true;
+                text: I18n.t(ProxyCheck.busy ? "tool.stop" : "proxy.check");
+                enabled: ProxyCheck.busy || root.valid;
+                clicked => { if ProxyCheck.busy { ProxyCheck.stop(); } else { ProxyCheck.check([]); } }
+            }
+        }
+        Rectangle { height: 4px; }
+        Editor {
+            title: I18n.t("proxy.input");
+            height: clamp(root.height * 0.27, 160px, 224px);
+            slot-id: "proxy_check";
+            sensitive: true;
+            text <=> ProxyCheck.text;
+            edited(_) => { ProxyCheck.reset(); }
+            loaded => { ProxyCheck.parse(); }
+        }
+        HorizontalLayout {
+            height: 38px;
+            spacing: 14px;
+            cross-axis-alignment: center;
+            Label {
+                text: root.status == "" ? I18n.t("proxy.test_site") + "   " + ProxyCheck.site : root.status;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                color: Theme.secondary;
+                font-size: 13px;
+            }
+            if ProxyCheck.total > 0: Label {
+                text: ProxyCheck.completed + " / " + ProxyCheck.total;
+                font-size: 13px;
+            }
+            if ProxyCheck.rows.length > 0: Label {
+                text: I18n.t("proxy.ok") + "  " + ProxyCheck.ok + "    " + I18n.t("proxy.failed") + "  " + ProxyCheck.failed
+                    + "    " + I18n.t("proxy.invalid") + "  " + ProxyCheck.invalid;
+                font-size: 13px;
+            }
+        }
+        table := ResultTable {
+            vertical-stretch: 1;
+            proxy: true;
+            rows: ProxyCheck.rows;
+            headers: [I18n.t("proxy.line"), I18n.t("proxy.type"), I18n.t("proxy.address"),
+                I18n.t("proxy.status"), I18n.t("proxy.time"), I18n.t("proxy.reason")];
+            widths: [68, 96, 204, 118, 114, 262];
+            empty: I18n.t("proxy.empty");
+        }
+        RunLog { status: root.status; }
+    }
+}

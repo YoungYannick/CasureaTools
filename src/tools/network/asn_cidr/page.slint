@@ -1,0 +1,180 @@
+import { ScrollView } from "std-widgets.slint";
+import { Action, Button, Check, Field, Label, Panel, Surface } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+import { Theme, I18n } from "../../../ui/theme.slint";
+import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
+import { RunLog } from "../results.slint";
+
+export global AsnCidr {
+    in-out property <string> input;
+    in-out property <string> asn;
+    in-out property <bool> large;
+    in property <bool> busy;
+    in property <string> source;
+    in property <string> description;
+    in property <int> count-v4;
+    in property <int> count-v6;
+    in property <int> count-out;
+    in property <int> invalid;
+    in property <int> first-invalid;
+    in property <string> ipv4;
+    in property <string> ipv6;
+    in property <string> status-key: "asn.ready";
+    out property <string> status: self.busy ? I18n.t("tool.busy") : I18n.t(self.status-key)
+        + (self.invalid > 0 ? "   " + I18n.t("asn.skipped") + " " + self.invalid + "   "
+            + I18n.t("asn.first") + " " + self.first-invalid : "");
+    callback run();
+    callback query();
+    callback reset(bool);
+    callback export(bool);
+}
+
+component Output inherits Panel {
+    in property <bool> v6;
+    private property <string> value: root.v6 ? AsnCidr.ipv6 : AsnCidr.ipv4;
+    private property <bool> ready: root.value != "" && !AsnCidr.busy;
+    title: I18n.t(root.v6 ? "asn.ipv6" : "asn.ipv4");
+    background: Theme.canvas;
+    changed value => { scroll.content-x = 0px; scroll.content-y = 0px; }
+    HorizontalLayout {
+        y: -34px;
+        x: parent.width - self.width - 5px;
+        height: 30px;
+        width: self.preferred-width;
+        Button {
+            text: I18n.t("common.copy");
+            framed: false;
+            enabled: root.ready;
+            clicked => { Tools.copy(root.value); }
+        }
+        Button {
+            text: I18n.t("asn.export");
+            framed: false;
+            enabled: root.ready;
+            clicked => { AsnCidr.export(root.v6); }
+        }
+    }
+    if root.value == "": Label {
+        text: I18n.t(root.v6 && AsnCidr.source == "" && AsnCidr.count-v6 > 0 ? "asn.filtered" : "asn.empty");
+        color: Theme.secondary;
+        horizontal-alignment: center;
+    }
+    scroll := ScrollView {
+        x: 10px; y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 14px;
+        content-width: max(self.visible-width, output.preferred-width + 4px);
+        content-height: max(self.visible-height, output.preferred-height);
+        output := TextInput {
+            width: scroll.content-width;
+            height: scroll.content-height;
+            accessible-label: root.title;
+            text: root.value;
+            read-only: true;
+            single-line: false;
+            font-family: "Consolas";
+            font-size: 14px;
+            color: Theme.ink;
+            page-height: scroll.visible-height;
+            selection-background-color: Theme.ink;
+            selection-foreground-color: Theme.canvas;
+        }
+    }
+}
+
+component Count inherits Label {
+    font-size: 13px;
+    color: Theme.secondary;
+    horizontal-stretch: 0;
+}
+
+export component AsnPage inherits Rectangle {
+    private property <bool> online: AsnCidr.asn != "" && AsnCidr.input == "";
+    function start() {
+        if root.online { AsnCidr.query(); } else { AsnCidr.run(); }
+    }
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.asn_cidr");
+            Check {
+                text: I18n.t("asn.large");
+                tip: I18n.t("asn.group_hint");
+                checked <=> AsnCidr.large;
+                enabled: !AsnCidr.busy;
+                toggled(_) => { if AsnCidr.input != "" || root.online { AsnCidr.run(); } }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { AsnCidr.input = ""; AsnCidr.asn = ""; AsnCidr.reset(false); }
+            }
+            Button {
+                text: I18n.t(AsnCidr.busy ? "tool.stop" : root.online ? "asn.online" : AsnCidr.asn == "" ? "asn.analyze" : "asn.query");
+                primary: true;
+                clicked => { if AsnCidr.busy { AsnCidr.reset(true); } else { root.start(); } }
+            }
+        }
+        HorizontalLayout {
+            height: 32px;
+            spacing: 12px;
+            Field {
+                width: 198px;
+                placeholder: I18n.t("asn.hint");
+                text <=> AsnCidr.asn;
+                edited(_) => { AsnCidr.reset(false); }
+                accepted(_) => { if !AsnCidr.busy { root.start(); } }
+            }
+            Label {
+                text: AsnCidr.status;
+                color: Theme.secondary;
+                font-size: 13px;
+                min-width: 0px;
+                horizontal-stretch: 1;
+            }
+        }
+        Editor {
+            height: clamp(156px, root.height * 0.29, 260px);
+            slot-id: "asn_cidr";
+            title: I18n.t(AsnCidr.asn == "" ? "asn.list" : "asn.routes");
+            text <=> AsnCidr.input;
+            edited(_) => { AsnCidr.reset(false); }
+            loaded => { if AsnCidr.input != "" { AsnCidr.run(); } }
+        }
+        Surface {
+            height: 38px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 16px;
+                cross-axis-alignment: center;
+                Count { text: AsnCidr.source == "" ? I18n.t("asn.manual") : AsnCidr.source; color: Theme.ink; }
+                Count { text: I18n.t("asn.count_v4") + "  " + AsnCidr.count-v4; }
+                Count { text: I18n.t("asn.count_out") + "  " + AsnCidr.count-out; }
+                Count { text: I18n.t(AsnCidr.source == "" ? "asn.count_skip" : "asn.count_v6") + "  " + AsnCidr.count-v6; }
+                Action {
+                    height: 28px;
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    label: I18n.t("asn.description");
+                    enabled: AsnCidr.description != "";
+                    tip: AsnCidr.description;
+                    Label {
+                        text: AsnCidr.description;
+                        width: parent.width - 4px;
+                        font-size: 13px;
+                    }
+                    clicked => { Tools.copy(AsnCidr.description); }
+                }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Tools.pane-gap;
+            Output { width: Tools.pane-width(root.width); }
+            Output { width: Tools.pane-width(root.width); v6: true; }
+        }
+        RunLog { status: AsnCidr.status; }
+    }
+}

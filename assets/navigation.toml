@@ -66,3 +66,17 @@ icon = "\uE8A5"
 [[group.pages]]
 id = "diff"
 icon = "\uE8B1"
+
+[[group]]
+id = "network"
+icon = "\uE968"
+[[group.pages]]
+id = "proxy_check"
+icon = "\uE774"
+[[group.pages]]
+id = "asn_cidr"
+icon = "\uE8CE"
+[[group.pages]]
+id = "open_port"
+icon = "\uE839"
+related = ["port.process", "port.local"]

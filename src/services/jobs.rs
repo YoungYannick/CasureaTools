@@ -100,6 +100,16 @@ impl Jobs {
         work: impl FnOnce(Token) -> Result<T, Issue> + Send + 'static,
         done: impl FnOnce(&AppWindow, Result<T, Issue>) + Send + 'static,
     ) {
+        self.run_with_timeout(id, Duration::from_secs(300), work, done);
+    }
+
+    pub fn run_with_timeout<T: Send + 'static>(
+        &self,
+        id: &str,
+        timeout: Duration,
+        work: impl FnOnce(Token) -> Result<T, Issue> + Send + 'static,
+        done: impl FnOnce(&AppWindow, Result<T, Issue>) + Send + 'static,
+    ) {
         self.cancel(id);
         let id = id.to_owned();
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -121,7 +131,7 @@ impl Jobs {
                     token.check()?;
                     work(token)
                 });
-                match tokio::time::timeout(Duration::from_secs(300), task).await {
+                match tokio::time::timeout(timeout, task).await {
                     Ok(Ok(result)) => result,
                     Ok(Err(_)) => Err(Issue::new("tool.failed")),
                     Err(_) => Err(Issue::new("tool.timeout")),

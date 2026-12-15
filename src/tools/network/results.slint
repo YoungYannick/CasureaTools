@@ -1,0 +1,309 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { I18n, Theme } from "../../ui/theme.slint";
+import { Action, Button, Check, Field, Label, Select, Surface } from "../../ui/controls.slint";
+import { Tools, Debounce } from "../../ui/toolkit.slint";
+
+export struct NetworkRow {
+    id: int,
+    cells: [string],
+    hits: [bool],
+    can-close: bool,
+}
+
+export global Results {
+    pure callback arrange([NetworkRow], int, bool, string, int) -> [NetworkRow];
+    pure callback includes([int], int) -> bool;
+    pure callback column-widths([float], float) -> [float];
+    pure callback toggle([int], int) -> [int];
+    pure callback range([NetworkRow], int, int) -> [int];
+    callback history(string, string) -> string;
+    callback output([string], [NetworkRow], [int], [int], bool, int, int, bool);
+}
+
+export component RunLog inherits Rectangle {
+    in property <string> status;
+    private property <string> log;
+    private property <bool> expanded;
+    changed status => { if root.status != "" { root.log = Results.history(root.log, root.status); } }
+    height: root.expanded ? 100px : 30px;
+    Action {
+        x: 0; y: 0; height: 30px; width: heading.preferred-width + 18px;
+        label: I18n.t("net.history");
+        heading := Label { text: (root.expanded ? "−   " : "+   ") + parent.label; color: Theme.secondary; font-size: 13px; }
+        clicked => { root.expanded = !root.expanded; }
+    }
+    if root.expanded: panel := ScrollView {
+        y: 30px; height: 70px;
+        content-width: self.visible-width;
+        content-height: lines.preferred-height;
+        horizontal-scrollbar-policy: always-off;
+        lines := Text {
+            x: 10px; y: 0; width: panel.visible-width - 20px;
+            text: root.log; color: Theme.secondary; font-size: 13px; wrap: word-wrap;
+        }
+    }
+}
+
+component MenuItem inherits Action {
+    height: 31px;
+    Label { x: 10px; width: parent.width - 20px; text: root.label; color: root.foreground; font-size: 13px; }
+}
+
+export component ResultTable inherits Surface {
+    in property <[NetworkRow]> rows;
+    in property <[string]> headers;
+    in property <[float]> widths;
+    private property <[float]> manual-widths;
+    private property <[float]> column-widths: root.manual-widths.length > 0 ? root.manual-widths
+        : Results.column-widths(root.widths, (list.visible-width - 8px) / 1px);
+    pure function column-width(col: int) -> length {
+        return max(52px, root.column-widths[col] * 1px);
+    }
+    in property <string> empty;
+    in property <bool> ports;
+    in property <bool> proxy;
+    in property <bool> locked;
+    callback terminate(int);
+    private property <int> sort: -1;
+    private property <bool> reverse;
+    private property <string> query;
+    private property <[NetworkRow]> view: Results.arrange(root.rows, root.sort, root.reverse, root.query, I18n.revision);
+    out property <[int]> selection;
+    private property <bool> copy-credentials;
+    private property <bool> export-credentials;
+    private property <int> anchor: -1;
+    private property <int> cell-index;
+    private property <string> cell-value;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    private property <bool> only-selected;
+    private property <int> format: 1;
+    private property <[int]> excluded;
+    out property <int> current: root.selection.length == 1 ? root.selection[0] : -1;
+    out property <bool> can-close: root.ports && !root.locked && root.current >= 0 && root.current < root.rows.length && root.rows[root.current].can-close;
+    changed rows => {
+        if !root.proxy || root.rows.length == 0 {
+            root.selection = []; root.anchor = -1; list.content-y = 0px;
+            root.copy-credentials = false; root.export-credentials = false;
+        }
+    }
+    changed query => { root.selection = []; root.anchor = -1; list.content-y = 0px; }
+    function copy(header: bool, column: int) {
+        Results.output(root.headers, root.view, root.selection, [], header, column, 0,
+            root.proxy && column == -1 && root.copy-credentials);
+        root.copy-credentials = false;
+    }
+    function show-export(selected: bool) {
+        root.only-selected = selected;
+        root.export-credentials = false;
+        export-popup.show();
+    }
+    // 关闭菜单会销毁条件菜单项，先登记操作，等鼠标释放事件处理完再弹窗
+    next-export := Debounce { interval: 1ms; triggered => { if root.selection.length > 0 { root.show-export(true); } } }
+    private property <int> requested-id: -1;
+    next-confirm := Debounce {
+        interval: 1ms;
+        triggered => { if root.current == root.requested-id && root.can-close { root.terminate(root.requested-id); } }
+    }
+    delay := Debounce { triggered => { root.query = search.text; } }
+    HorizontalLayout {
+        y: 1px; height: 44px; padding-left: 12px; padding-right: 8px; spacing: 8px; cross-axis-alignment: center;
+        Label {
+            font-weight: 600; horizontal-stretch: 1; min-width: 60px;
+            text: (root.selection.length > 0 && root.width < 820px)
+                ? I18n.t("net.selected") + " " + root.selection.length + " / " + root.view.length
+                : I18n.t("net.results") + "   " + root.view.length + (root.selection.length > 0 ? "     " + I18n.t("net.selected") + " " + root.selection.length : "");
+        }
+        search := Field {
+            width: root.proxy && root.width < 820px ? 144px : clamp(root.width * 0.26, 144px, 320px);
+            placeholder: I18n.t("net.find");
+            edited(_) => { delay.schedule(); }
+            accepted(text) => { delay.cancel(); root.query = text; }
+        }
+        if root.proxy: Check {
+            text: I18n.t("proxy.copy_credentials");
+            checked <=> root.copy-credentials;
+            enabled: root.view.length > 0;
+        }
+        Button {
+            text: I18n.t(root.selection.length == 0 ? "common.copy_all" : "net.copy_selected");
+            enabled: root.view.length > 0;
+            clicked => { root.copy(false, -1); }
+        }
+        Button {
+            text: I18n.t("net.export"); enabled: root.view.length > 0;
+            clicked => { root.show-export(false); }
+        }
+    }
+    Rectangle {
+        x: list.x; y: 45px; width: list.visible-width; height: 34px; background: Theme.sidebar; clip: true;
+        headings := HorizontalLayout {
+            x: 4px + list.content-x; width: self.preferred-width;
+            for title[col] in root.headers: heading := Rectangle {
+                width: root.column-width(col);
+                Action {
+                    x: 0; width: parent.width - 8px; label: title; tip: title;
+                    Label {
+                        x: 6px; width: parent.width - 6px; font-size: 13px;
+                        text: title + (root.sort == col ? (root.reverse ? " ↓" : " ↑") : "");
+                        color: root.sort == col ? Theme.ink : Theme.secondary; font-weight: 600;
+                    }
+                    clicked => {
+                        root.reverse = root.sort == col && !root.reverse;
+                        root.sort = col; root.anchor = -1; list.content-y = 0px;
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 3px; width: 1px; height: 18px;
+                    background: grip.has-hover || grip.pressed ? Theme.ink : Theme.outline;
+                }
+                grip := TouchArea {
+                    x: parent.width - self.width; width: 8px; mouse-cursor: ew-resize;
+                    private property <length> start-scroll;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down { self.start-scroll = list.content-x; }
+                    }
+                    moved => {
+                        if self.pressed {
+                            // 首次拖动时固定各列实际宽度，避免挤压相邻列
+                            if root.manual-widths.length == 0 { root.manual-widths = root.column-widths; }
+                            root.manual-widths[col] = (heading.width + self.mouse-x - self.pressed-x
+                                + list.content-x - self.start-scroll) / 1px;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.view.length == 0: Text {
+        y: 80px; height: root.height - 80px; width: parent.width - 32px;
+        horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; color: Theme.secondary;
+        text: root.rows.length > 0 ? I18n.t("net.no_matches") : root.empty;
+    }
+    list := ListView {
+        x: 1px; y: 79px; width: root.width - 2px; height: root.height - 81px;
+        content-width: max(self.visible-width, headings.width + 8px);
+        private property <length> left-limit: self.visible-width - self.content-width;
+        changed left-limit => { if self.content-x < self.left-limit { self.content-x = self.left-limit; } }
+        for row[index] in root.view: line := Rectangle {
+            width: list.content-width; height: 34px;
+            private property <bool> chosen: Results.includes(root.selection, row.id);
+            background: line.chosen ? Theme.selected : transparent;
+            HorizontalLayout {
+                x: 4px; width: headings.width;
+                for value[col] in row.cells: Rectangle {
+                    width: root.column-width(col);
+                    background: cell.has-hover && !line.chosen ? Theme.hover : transparent;
+                    Label {
+                        x: 6px; width: parent.width - 8px; font-size: 13px; text: value;
+                        font-weight: row.hits[col] ? 700 : 400;
+                    }
+                    if row.hits[col]: Rectangle { x: 6px; y: parent.height - 3px; height: 2px; width: parent.width - 12px; background: Theme.ink; }
+                    if value != "": Tooltip {
+                        Surface {
+                            width: min(540px, tip.preferred-width + 20px); height: tip.preferred-height + 12px;
+                            tip := Text { width: parent.width - 20px; text: value; color: Theme.ink; wrap: char-wrap; }
+                        }
+                    }
+                    cell := TouchArea {
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down {
+                                if event.button == PointerEventButton.right {
+                                    if !line.chosen { root.selection = [row.id]; root.anchor = index; }
+                                    root.cell-index = col; root.cell-value = value;
+                                    root.menu-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x;
+                                    root.menu-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y;
+                                    menu.show();
+                                } else if event.button == PointerEventButton.left {
+                                    if event.modifiers.shift && root.anchor >= 0 {
+                                        root.selection = Results.range(root.view, root.anchor, index);
+                                    } else {
+                                        root.anchor = index;
+                                        root.selection = event.modifiers.control ? Results.toggle(root.selection, row.id) : [row.id];
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
+        }
+    }
+    menu := PopupWindow {
+        width: 222px; height: (root.ports ? 6 : 5) * 31px + 10px;
+        x: clamp(root.menu-x, 0px, root.width - self.width);
+        y: clamp(root.menu-y, 0px, max(root.height - self.height, 0px));
+        close-policy: close-on-click-outside;
+        forward-focus: menu-keys;
+        menu-keys := FocusScope {
+            key-pressed(event) => { if event.text == Key.Escape { menu.close(); return accept; } return reject; }
+            Surface {
+                VerticalLayout {
+                    padding: 5px;
+                    MenuItem { label: I18n.t("net.copy_cell"); enabled: root.cell-value != ""; clicked => { menu.close(); Tools.copy(root.cell-value); } }
+                    MenuItem { label: I18n.t("net.copy_column") + " · " + root.headers[root.cell-index]; clicked => { menu.close(); root.copy(false, root.cell-index); } }
+                    MenuItem { label: I18n.t("net.copy_selected"); clicked => { menu.close(); root.copy(false, -1); } }
+                    MenuItem { label: I18n.t("net.with_header"); clicked => { menu.close(); root.copy(true, -1); } }
+                    MenuItem { label: I18n.t("net.export_selected"); clicked => { next-export.schedule(); menu.close(); } }
+                    if root.ports: MenuItem {
+                        label: I18n.t("port.end"); enabled: root.can-close;
+                        clicked => { root.requested-id = root.current; next-confirm.schedule(); menu.close(); }
+                    }
+                }
+            }
+        }
+    }
+    export-popup := PopupWindow {
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        width: 490px; height: 154px + ceil(root.headers.length / 3) * 32px + (root.proxy ? 40px : 0px);
+        close-policy: close-on-click-outside;
+        forward-focus: export-keys;
+        export-keys := FocusScope {
+            key-pressed(event) => { if event.text == Key.Escape { export-popup.close(); return accept; } return reject; }
+            Surface {
+                VerticalLayout {
+                    padding: 16px; spacing: 10px;
+                    Label { text: I18n.t("net.export"); font-size: 16px; font-weight: 600; }
+                    HorizontalLayout {
+                        height: 32px; spacing: 12px;
+                        Select {
+                            width: 112px; label: I18n.t("net.format"); model: ["TXT", "CSV"];
+                            current-index: root.format - 1;
+                            selected(i) => { root.format = i + 1; }
+                        }
+                        Check {
+                            text: I18n.t("net.export_selected") + "  (" + root.selection.length + ")";
+                            checked <=> root.only-selected; enabled: root.selection.length > 0;
+                        }
+                    }
+                    Rectangle {
+                        height: ceil(root.headers.length / 3) * 32px;
+                        for heading[i] in root.headers: Check {
+                            x: mod(i, 3) * 152px; y: floor(i / 3) * 32px; width: 150px;
+                            text: heading;
+                            checked: !Results.includes(root.excluded, i);
+                            toggled(_) => { root.excluded = Results.toggle(root.excluded, i); }
+                        }
+                    }
+                    if root.proxy: Check {
+                        text: I18n.t("proxy.export_credentials");
+                        checked <=> root.export-credentials;
+                    }
+                    HorizontalLayout {
+                        alignment: end; spacing: 8px; height: 30px;
+                        Button { text: I18n.t("common.cancel"); clicked => { export-popup.close(); } }
+                        Button {
+                            text: I18n.t("net.export"); primary: true;
+                            enabled: (root.headers.length > root.excluded.length || root.export-credentials) && root.view.length > 0 && (!root.only-selected || root.selection.length > 0);
+                            clicked => {
+                                export-popup.close();
+                                Results.output(root.headers, root.view, root.only-selected ? root.selection : [], root.excluded, true, -1, root.format, root.proxy && root.export-credentials);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

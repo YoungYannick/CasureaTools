@@ -19,6 +19,11 @@ import { HashTool, DigestRow, HashPage } from "../tools/generate/hash/page.slint
 import { Password, PasswordPage } from "../tools/generate/password/page.slint";
 import { UuidTool, UuidPage } from "../tools/generate/uuid/page.slint";
 import { Diff, DiffRow, DiffSide, DiffPiece, DiffPage } from "../tools/text/diff/page.slint";
+import { Results, NetworkRow } from "../tools/network/results.slint";
+import { OpenPort, PortPage } from "../tools/network/open_port/page.slint";
+import { ProxyCheck, ProxyPage } from "../tools/network/proxy_check/page.slint";
+import { AsnCidr, AsnPage } from "../tools/network/asn_cidr/page.slint";
+export { Results, NetworkRow, OpenPort, ProxyCheck, AsnCidr }
 export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, Transform, TransformAction, TransformOptions, TransformResult }
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { I18n, Theme, DeviceRow, ChangeLine, NavPage, ThemeMode, Confirmation, ChangeKind }
@@ -170,6 +175,9 @@ export component AppWindow inherits Window {
             PasswordPage { visible: root.page.id == "password"; }
             UuidPage { visible: root.page.id == "uuid"; }
             DiffPage { visible: root.page.id == "diff"; }
+            ProxyPage { visible: root.page.id == "proxy_check"; }
+            AsnPage { visible: root.page.id == "asn_cidr"; }
+            PortPage { visible: root.page.id == "open_port"; }
             SettingsPage {
                 visible: root.page.id == "settings";
                 title: I18n.t(root.page.title-key);

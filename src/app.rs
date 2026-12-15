@@ -71,7 +71,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
-        .enable_time()
+        .enable_all()
         .build()?;
     let (sender, receiver) = mpsc::unbounded_channel();
     let state = Rc::new(RefCell::new(State {

@@ -1,0 +1,115 @@
+import { ScrollView } from "std-widgets.slint";
+import { Button, Field, Label, Select, Surface } from "../../../ui/controls.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
+import { NetworkRow, ResultTable, RunLog } from "../results.slint";
+
+export global OpenPort {
+    in-out property <string> filter;
+    in-out property <int> protocol;
+    in property <[NetworkRow]> rows;
+    in property <bool> busy;
+    in property <bool> closing;
+    in property <string> message;
+    in property <int> tcp;
+    in property <int> udp;
+    callback run();
+    callback confirm(int);
+}
+
+export component PortPage inherits Rectangle {
+    private property <string> status: OpenPort.message == "" ? "" : I18n.t(OpenPort.message);
+    private property <int> pending: -1;
+    private property <bool> dirty;
+    private property <[string]> selected: table.current >= 0 && table.current < OpenPort.rows.length ? OpenPort.rows[table.current].cells : [];
+    function run() { root.dirty = false; OpenPort.run(); }
+    function prompt(id: int) {
+        if table.can-close && id == table.current {
+            root.pending = id;
+            confirm.show();
+        }
+    }
+    VerticalLayout {
+        ToolHeader {
+            title: I18n.t("nav.open_port");
+            Label { text: I18n.t("port.local"); color: Theme.secondary; font-size: 13px; }
+            Field {
+                width: clamp(root.width * 0.32, 205px, 360px);
+                placeholder: I18n.t("port.filter"); text <=> OpenPort.filter;
+                read-only: OpenPort.busy;
+                edited(_) => { root.dirty = true; }
+                accepted(_) => { if !OpenPort.busy { root.run(); } }
+            }
+            Select {
+                width: 134px; label: I18n.t("port.protocol");
+                model: [I18n.t("port.all"), "TCP", "UDP"];
+                current-index: OpenPort.protocol;
+                selected(i) => { if !OpenPort.busy { OpenPort.protocol = i; root.run(); } }
+            }
+            Button {
+                primary: true; enabled: !OpenPort.closing;
+                text: I18n.t(OpenPort.busy ? (OpenPort.closing ? "tool.busy" : "tool.stop") : root.dirty || OpenPort.message == "" ? "port.scan" : "common.refresh");
+                clicked => { root.run(); }
+            }
+        }
+        HorizontalLayout {
+            height: 36px; spacing: 12px; cross-axis-alignment: center;
+            Label {
+                font-size: 13px; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px;
+                text: root.dirty ? I18n.t("port.edited") : root.status;
+            }
+            Label { text: "TCP   " + OpenPort.tcp + "      UDP   " + OpenPort.udp; font-size: 13px; }
+        }
+        table := ResultTable {
+            vertical-stretch: 1; ports: true; locked: OpenPort.busy || root.dirty;
+            rows: OpenPort.rows;
+            headers: [I18n.t("port.number"), I18n.t("port.state"), I18n.t("port.protocol"), I18n.t("port.address"), "PID", I18n.t("port.process"), I18n.t("port.service"), I18n.t("port.description"), I18n.t("port.path")];
+            widths: [72, 86, 80, 128, 72, 142, 116, 136, 128];
+            empty: OpenPort.message == "" ? I18n.t("port.empty") : root.status;
+            terminate(id) => { root.prompt(id); }
+        }
+        if root.selected.length > 0: HorizontalLayout {
+            height: 46px; spacing: 8px; cross-axis-alignment: center;
+            Label { text: root.selected[5] + "   ·   PID " + root.selected[4]; max-width: root.width * 0.29; }
+            Field { text: root.selected[8]; read-only: true; horizontal-stretch: 1; }
+            Button {
+                text: I18n.t("port.copy_path"); enabled: root.selected[8] != "";
+                clicked => { Tools.copy(root.selected[8]); }
+            }
+            Button {
+                text: I18n.t("port.end"); enabled: table.can-close;
+                clicked => { root.prompt(table.current); }
+            }
+        }
+        RunLog { status: root.status; }
+    }
+    confirm := PopupWindow {
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        width: 520px; height: 258px; close-policy: no-auto-close;
+        forward-focus: confirm-keys;
+        confirm-keys := FocusScope {
+            key-pressed(event) => { if event.text == Key.Escape { confirm.close(); return accept; } return reject; }
+            Surface {
+                VerticalLayout {
+                    padding: 18px; spacing: 10px;
+                    Label { text: I18n.t("port.confirm"); font-weight: 600; font-size: 16px; }
+                    Label { text: root.selected[5] + "    PID " + root.selected[4] + "    " + root.selected[2] + " " + root.selected[0]; }
+                    scroll := ScrollView {
+                        content-width: self.visible-width; content-height: full-path.preferred-height;
+                        horizontal-scrollbar-policy: always-off; vertical-stretch: 1;
+                        full-path := Text { y: 0; width: scroll.visible-width; text: root.selected[8]; wrap: char-wrap; color: Theme.secondary; }
+                    }
+                    Text { text: I18n.t("port.impact"); color: Theme.ink; wrap: word-wrap; }
+                    HorizontalLayout {
+                        height: 30px; alignment: end; spacing: 10px;
+                        Button { text: I18n.t("common.cancel"); clicked => { confirm.close(); } }
+                        Button {
+                            text: I18n.t("port.end"); primary: true; enabled: root.pending == table.current && table.can-close;
+                            clicked => { confirm.close(); OpenPort.confirm(root.pending); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

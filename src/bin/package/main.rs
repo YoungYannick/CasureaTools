@@ -83,8 +83,10 @@ impl Build {
         };
         let dir = root.join(variant);
         let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        // 当前依赖不按 CRT 编译原生代码，新增原生依赖时需复核两种链接方式
-        // 只给最终程序传递 CRT 参数，共享中间产物并分别输出两个 EXE
+        // 避免 ring 的 C 目标文件指定默认 MSVCRT，由两个 EXE 分别选择运行库
+        let cflags = format!("CFLAGS_{TARGET}");
+        let mut flags = env::var_os(&cflags).unwrap_or_default();
+        flags.push(" /Zl");
         let status = Command::new(cargo)
             .args([
                 "rustc",
@@ -98,6 +100,7 @@ impl Build {
             .arg("--target-dir")
             .arg(&dir)
             .args(["--", "-C", crt])
+            .env(cflags, flags)
             .env("CARGO_BUILD_BUILD_DIR", root.join("portable"))
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .env("RUSTFLAGS", "")
