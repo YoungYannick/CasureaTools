@@ -68,10 +68,10 @@ export component Action inherits Rectangle {
             return reject;
         }
     }
-    Tooltip {
+    if root.tip != "": Tooltip {
         Rectangle {
-            width: root.tip == "" ? 0px : min(520px, hint.preferred-width + 20px);
-            height: root.tip == "" ? 0px : hint.preferred-height + 12px;
+            width: min(520px, hint.preferred-width + 20px);
+            height: hint.preferred-height + 12px;
             border-width: 1px;
             border-radius: 4px;
             border-color: Theme.control;
