@@ -81,6 +81,7 @@ component ComparedPane inherits Panel {
     in property <bool> right-side;
     in property <bool> filtered;
     in property <bool> ready;
+    in-out property <length> scroll-x <=> scroll.content-x;
     in-out property <length> scroll-y <=> scroll.content-y;
     private property <length> line-height: 26px;
     private property <int> first: max(0, floor(-scroll.content-y / line-height));
@@ -249,7 +250,12 @@ export component DiffPage inherits Rectangle {
                 Check {
                     text: I18n.t("diff.sync");
                     checked <=> root.sync;
-                    toggled(value) => { if value { right.scroll-y = left.scroll-y; } }
+                    toggled(value) => {
+                        if value {
+                            right.scroll-x = left.scroll-x;
+                            right.scroll-y = left.scroll-y;
+                        }
+                    }
                 }
                 if root.total > 0: Label { text: (Diff.current + 1) + " / " + root.total; font-size: 13px; }
                 if root.total > 0: Button {
@@ -271,6 +277,7 @@ export component DiffPage inherits Rectangle {
                 title: I18n.t("diff.original");
                 ready: root.ready;
                 filtered: root.filtered && root.total > 0;
+                changed scroll-x => { if root.sync && right.scroll-x != self.scroll-x { right.scroll-x = self.scroll-x; } }
                 changed scroll-y => { if root.sync && right.scroll-y != self.scroll-y { right.scroll-y = self.scroll-y; } }
             }
             right := ComparedPane {
@@ -278,6 +285,7 @@ export component DiffPage inherits Rectangle {
                 ready: root.ready;
                 right-side: true;
                 filtered: root.filtered && root.total > 0;
+                changed scroll-x => { if root.sync && left.scroll-x != self.scroll-x { left.scroll-x = self.scroll-x; } }
                 changed scroll-y => { if root.sync && left.scroll-y != self.scroll-y { left.scroll-y = self.scroll-y; } }
             }
         }
