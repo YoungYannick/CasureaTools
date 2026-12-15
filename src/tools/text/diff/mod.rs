@@ -1,7 +1,7 @@
 mod compare;
 
 use crate::{
-    AppWindow, Diff, DiffPiece, DiffRow, DiffSide,
+    AppWindow, Diff, DiffPiece, DiffRow, DiffSide, Tools,
     tools::{Jobs, model},
 };
 use compare::{Comparison, Options, Side};
@@ -72,6 +72,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let jobs = jobs.clone();
     ui.on_compare(move |run| {
         let Some(app) = weak.upgrade() else { return };
+        app.global::<Tools>().invoke_settings();
         let ui = app.global::<Diff>();
         if !run {
             jobs.cancel("diff");

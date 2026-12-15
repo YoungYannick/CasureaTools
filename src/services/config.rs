@@ -1,5 +1,6 @@
 use super::locale::{default_locale, default_text};
 use super::path_service::Paths;
+use chrono::FixedOffset;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, ErrorKind, Write};
@@ -35,6 +36,7 @@ pub struct Config {
     pub log_level: LogLevel,
     pub window: Window,
     pub sidebar: Sidebar,
+    pub tools: ToolPreferences,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,6 +53,321 @@ pub struct Window {
 pub struct Sidebar {
     pub pinned: bool,
     pub collapsed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ToolPreferences {
+    pub json_yaml: JsonYamlSettings,
+    pub timestamp: TimestampSettings,
+    pub radix: RadixSettings,
+    pub cron: CronSettings,
+    pub url: UrlSettings,
+    pub base64_text: Base64TextSettings,
+    pub base64_image: Base64ImageSettings,
+    pub hash: HashSettings,
+    pub password: PasswordSettings,
+    pub uuid: UuidSettings,
+    pub diff: DiffSettings,
+    pub proxy: ProxySettings,
+    pub asn: AsnSettings,
+    pub open_port: OpenPortSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct JsonYamlSettings {
+    pub indent: u8,
+    pub compact: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TimestampSettings {
+    pub zone: TimestampZone,
+    pub offset: String,
+    pub millis: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimestampZone {
+    #[default]
+    Local,
+    Utc,
+    Custom,
+}
+
+impl TimestampZone {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Local => 0,
+            Self::Utc => 1,
+            Self::Custom => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Local),
+            1 => Some(Self::Utc),
+            2 => Some(Self::Custom),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RadixSettings {
+    pub from_base: u32,
+    pub to_base: u32,
+    pub upper: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CronSettings {
+    pub dialect: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UrlSettings {
+    pub mode: UrlMode,
+    pub encoding: TextEncoding,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UrlMode {
+    #[default]
+    Full,
+    Component,
+    Form,
+}
+
+impl UrlMode {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Full => 0,
+            Self::Component => 1,
+            Self::Form => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Full),
+            1 => Some(Self::Component),
+            2 => Some(Self::Form),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Base64TextSettings {
+    pub alphabet: Base64Alphabet,
+    pub encoding: TextEncoding,
+    pub padding: bool,
+    pub columns: u16,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Base64Alphabet {
+    #[default]
+    Standard,
+    UrlSafe,
+}
+
+impl Base64Alphabet {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Standard => 0,
+            Self::UrlSafe => 1,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Standard),
+            1 => Some(Self::UrlSafe),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TextEncoding {
+    #[default]
+    Utf8,
+    Gbk,
+    Gb18030,
+    Utf16,
+}
+
+impl TextEncoding {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Utf8 => 0,
+            Self::Gbk => 1,
+            Self::Gb18030 => 2,
+            Self::Utf16 => 3,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Utf8),
+            1 => Some(Self::Gbk),
+            2 => Some(Self::Gb18030),
+            3 => Some(Self::Utf16),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Base64ImageSettings {
+    pub data_uri: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HashSettings {
+    pub file_mode: bool,
+    pub hmac: bool,
+    pub encoding: TextEncoding,
+    pub output: HashOutput,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HashOutput {
+    #[default]
+    LowerHex,
+    UpperHex,
+    Base64,
+}
+
+impl HashOutput {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::LowerHex => 0,
+            Self::UpperHex => 1,
+            Self::Base64 => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::LowerHex),
+            1 => Some(Self::UpperHex),
+            2 => Some(Self::Base64),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PasswordSettings {
+    pub length: u16,
+    pub count: u32,
+    pub upper: bool,
+    pub lower: bool,
+    pub digits: bool,
+    pub symbols: bool,
+    pub special: String,
+    pub exclude: String,
+    pub avoid_similar: bool,
+    pub require_all: bool,
+    pub shown: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UuidSettings {
+    pub version: UuidVersion,
+    pub count: u32,
+    pub upper: bool,
+    pub hyphens: bool,
+    pub braces: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UuidVersion {
+    #[default]
+    V4,
+    V5,
+    V7,
+}
+
+impl UuidVersion {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::V4 => 0,
+            Self::V5 => 1,
+            Self::V7 => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::V4),
+            1 => Some(Self::V5),
+            2 => Some(Self::V7),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiffSettings {
+    pub encoding: TextEncoding,
+    pub ignore_case: bool,
+    pub trim: bool,
+    pub normalize: bool,
+    pub filtered: bool,
+    pub sync: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProxySettings {
+    pub concurrency: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AsnSettings {
+    pub large: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpenPortSettings {
+    pub protocol: PortProtocol,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PortProtocol {
+    #[default]
+    All,
+    Tcp,
+    Udp,
+}
+
+impl PortProtocol {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::All => 0,
+            Self::Tcp => 1,
+            Self::Udp => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::All),
+            1 => Some(Self::Tcp),
+            2 => Some(Self::Udp),
+            _ => None,
+        }
+    }
 }
 
 impl Window {
@@ -87,8 +404,154 @@ impl Default for Config {
                 pinned: true,
                 collapsed: false,
             },
+            tools: ToolPreferences::default(),
         }
     }
+}
+
+impl Default for ToolPreferences {
+    fn default() -> Self {
+        Self {
+            json_yaml: JsonYamlSettings {
+                indent: 2,
+                compact: false,
+            },
+            timestamp: TimestampSettings {
+                zone: TimestampZone::Local,
+                offset: String::new(),
+                millis: true,
+            },
+            radix: RadixSettings {
+                from_base: 10,
+                to_base: 36,
+                upper: true,
+            },
+            cron: CronSettings { dialect: 0 },
+            url: UrlSettings {
+                mode: UrlMode::Full,
+                encoding: TextEncoding::Utf8,
+            },
+            base64_text: Base64TextSettings {
+                alphabet: Base64Alphabet::Standard,
+                encoding: TextEncoding::Utf8,
+                padding: true,
+                columns: 0,
+            },
+            base64_image: Base64ImageSettings { data_uri: true },
+            hash: HashSettings {
+                file_mode: false,
+                hmac: false,
+                encoding: TextEncoding::Utf8,
+                output: HashOutput::LowerHex,
+            },
+            password: PasswordSettings {
+                length: 16,
+                count: 12,
+                upper: true,
+                lower: true,
+                digits: true,
+                symbols: true,
+                special: "!@#$%^&*()-_=+".into(),
+                exclude: String::new(),
+                avoid_similar: true,
+                require_all: true,
+                shown: false,
+            },
+            uuid: UuidSettings {
+                version: UuidVersion::V4,
+                count: 8,
+                upper: false,
+                hyphens: true,
+                braces: false,
+            },
+            diff: DiffSettings {
+                encoding: TextEncoding::Utf8,
+                ignore_case: false,
+                trim: false,
+                normalize: true,
+                filtered: false,
+                sync: true,
+            },
+            proxy: ProxySettings { concurrency: 16 },
+            asn: AsnSettings { large: false },
+            open_port: OpenPortSettings {
+                protocol: PortProtocol::All,
+            },
+        }
+    }
+}
+
+impl ToolPreferences {
+    fn validate(&mut self) -> bool {
+        let defaults = Self::default();
+        let mut invalid = false;
+        if !matches!(self.json_yaml.indent, 2 | 4 | 8) {
+            self.json_yaml.indent = defaults.json_yaml.indent;
+            invalid = true;
+        }
+        if self.timestamp.zone == TimestampZone::Custom && !valid_offset(&self.timestamp.offset) {
+            self.timestamp.zone = TimestampZone::Local;
+            self.timestamp.offset.clear();
+            invalid = true;
+        } else if !self.timestamp.offset.is_empty() && !valid_offset(&self.timestamp.offset) {
+            self.timestamp.offset.clear();
+            invalid = true;
+        }
+        if !(2..=36).contains(&self.radix.from_base) {
+            self.radix.from_base = defaults.radix.from_base;
+            invalid = true;
+        }
+        if !(2..=36).contains(&self.radix.to_base) {
+            self.radix.to_base = defaults.radix.to_base;
+            invalid = true;
+        }
+        if self.cron.dialect > 3 {
+            self.cron.dialect = defaults.cron.dialect;
+            invalid = true;
+        }
+        if !matches!(self.base64_text.columns, 0 | 64 | 76) {
+            self.base64_text.columns = defaults.base64_text.columns;
+            invalid = true;
+        }
+        if !(1..=1024).contains(&self.password.length) {
+            self.password.length = defaults.password.length;
+            invalid = true;
+        }
+        if !(1..=10_000).contains(&self.password.count) {
+            self.password.count = defaults.password.count;
+            invalid = true;
+        }
+        if self.password.special.len() > 4096 {
+            self.password.special = defaults.password.special;
+            invalid = true;
+        }
+        if self.password.exclude.len() > 4096 {
+            self.password.exclude = defaults.password.exclude;
+            invalid = true;
+        }
+        if !(1..=10_000).contains(&self.uuid.count) {
+            self.uuid.count = defaults.uuid.count;
+            invalid = true;
+        }
+        if !(1..=256).contains(&self.proxy.concurrency) {
+            self.proxy.concurrency = defaults.proxy.concurrency;
+            invalid = true;
+        }
+        invalid
+    }
+}
+
+fn valid_offset(text: &str) -> bool {
+    let [sign @ (b'+' | b'-'), h, hh, b':', m, mm] = *text.as_bytes() else {
+        return false;
+    };
+    if ![h, hh, m, mm].iter().all(u8::is_ascii_digit) || m >= b'6' {
+        return false;
+    }
+    let hours = i32::from((h - b'0') * 10 + hh - b'0');
+    let minutes = i32::from((m - b'0') * 10 + mm - b'0');
+    let direction = if sign == b'-' { -1 } else { 1 };
+    FixedOffset::east_opt(direction * (hours * 3600 + minutes * 60)).is_some()
 }
 
 #[derive(Debug)]
@@ -156,9 +619,41 @@ impl Config {
                         }
                     };
                 }
+                macro_rules! read_tool {
+                    ($tools:expr, $group:ident => $($field:ident),+) => {
+                        if let Some(section) = $tools.get(stringify!($group)) {
+                            if let Some(section) = section.as_table() {
+                                read!(section, config.tools.$group, $($field),+);
+                            } else {
+                                invalid = true;
+                            }
+                        }
+                    };
+                }
                 read!(table, config, theme, pure_black, locale, log_level);
                 read!(window => remember, width, height, x, y, maximized);
                 read!(sidebar => pinned, collapsed);
+                if let Some(tools) = table.get("tools") {
+                    if let Some(tools) = tools.as_table() {
+                        read_tool!(tools, json_yaml => indent, compact);
+                        read_tool!(tools, timestamp => zone, offset, millis);
+                        read_tool!(tools, radix => from_base, to_base, upper);
+                        read_tool!(tools, cron => dialect);
+                        read_tool!(tools, url => mode, encoding);
+                        read_tool!(tools, base64_text => alphabet, encoding, padding, columns);
+                        read_tool!(tools, base64_image => data_uri);
+                        read_tool!(tools, hash => file_mode, hmac, encoding, output);
+                        read_tool!(tools, password => length, count, upper, lower, digits, symbols, special, exclude, avoid_similar, require_all, shown);
+                        read_tool!(tools, uuid => version, count, upper, hyphens, braces);
+                        read_tool!(tools, diff => encoding, ignore_case, trim, normalize, filtered, sync);
+                        read_tool!(tools, proxy => concurrency);
+                        read_tool!(tools, asn => large);
+                        read_tool!(tools, open_port => protocol);
+                    } else {
+                        invalid = true;
+                    }
+                }
+                invalid |= config.tools.validate();
                 if config.locale.trim().is_empty() {
                     config.locale = Self::default().locale;
                     invalid = true;
@@ -244,6 +739,9 @@ mod tests {
         config.window.y = Some(50);
         config.sidebar.collapsed = true;
         config.sidebar.pinned = false;
+        config.tools.password.length = 24;
+        config.tools.url.mode = UrlMode::Form;
+        config.tools.uuid.version = UuidVersion::V5;
         config.save(&paths).unwrap();
         let (loaded, warning) = Config::load(&paths).unwrap();
         assert!(warning.is_none());
@@ -253,7 +751,7 @@ mod tests {
     #[test]
     fn invalid_fields_are_localized() {
         let (_dir, paths) = fixture();
-        fs::write(&paths.config, "theme = 'other'\npure_black = false\nlocale = 'en-US'\n[window]\nwidth = 1\nheight = 880\nx = -30\n[sidebar]\npinned = 1\ncollapsed = true").unwrap();
+        fs::write(&paths.config, "theme = 'other'\npure_black = false\nlocale = 'en-US'\n[window]\nwidth = 1\nheight = 880\nx = -30\n[sidebar]\npinned = 1\ncollapsed = true\n[tools.json_yaml]\nindent = 3\n[tools.timestamp]\nzone = 'custom'\noffset = '24:00'\n[tools.radix]\nfrom_base = 1\nto_base = 37\n[tools.password]\nlength = 0\ncount = 10001\n[tools.uuid]\nversion = 'v6'\ncount = 0\n[tools.proxy]\nconcurrency = 300").unwrap();
         let (loaded, warning) = Config::load(&paths).unwrap();
         assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
         assert_eq!(loaded.theme, Theme::System);
@@ -262,6 +760,15 @@ mod tests {
         assert_eq!((loaded.window.width, loaded.window.height), (1280, 880));
         assert!(loaded.window.x.is_none());
         assert!(loaded.sidebar.pinned && loaded.sidebar.collapsed);
+        assert_eq!(loaded.tools.json_yaml.indent, 2);
+        assert_eq!(loaded.tools.timestamp.zone, TimestampZone::Local);
+        assert_eq!(loaded.tools.radix.from_base, 10);
+        assert_eq!(loaded.tools.radix.to_base, 36);
+        assert_eq!(loaded.tools.password.length, 16);
+        assert_eq!(loaded.tools.password.count, 12);
+        assert_eq!(loaded.tools.uuid.version, UuidVersion::V4);
+        assert_eq!(loaded.tools.uuid.count, 8);
+        assert_eq!(loaded.tools.proxy.concurrency, 16);
     }
 
     #[test]

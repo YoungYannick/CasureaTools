@@ -14,6 +14,9 @@ export global Diff {
     in-out property <bool> ignore-case;
     in-out property <bool> trim;
     in-out property <bool> normalize: true;
+    in-out property <int> encoding;
+    in-out property <bool> filtered;
+    in-out property <bool> sync: true;
     in property <bool> busy;
     in property <bool> ready;
     in property <string> issue;
@@ -124,9 +127,6 @@ component ComparedPane inherits Panel {
 }
 
 export component DiffPage inherits Rectangle {
-    private property <int> encoding;
-    private property <bool> sync: true;
-    private property <bool> filtered;
     private property <bool> expanded;
     private property <bool> has-input: Diff.original != "" || Diff.updated != "";
     // 等待期间保留上次对比的布局，只有与当前输入一致的结果才能展开、定位和复制
@@ -155,8 +155,8 @@ export component DiffPage inherits Rectangle {
         if !root.ready { return; }
         if root.total > 0 {
             Diff.current = mod(Diff.current + step + root.total, root.total);
-            left.locate(root.filtered ? Diff.current : Diff.marks[Diff.current]);
-            right.locate(root.filtered ? Diff.current : Diff.marks[Diff.current]);
+            left.locate(Diff.filtered ? Diff.current : Diff.marks[Diff.current]);
+            right.locate(Diff.filtered ? Diff.current : Diff.marks[Diff.current]);
         } else {
             left.locate(-1);
             right.locate(-1);
@@ -169,20 +169,20 @@ export component DiffPage inherits Rectangle {
                 width: 106px;
                 label: I18n.t("diff.encoding");
                 model: Tools.encodings;
-                current-index: root.encoding;
-                selected(i) => { root.encoding = i; }
+                current-index: Diff.encoding;
+                selected(i) => { Diff.encoding = i; Tools.settings(); }
             }
             Check {
                 text: I18n.t("diff.ignore_case"); checked <=> Diff.ignore-case;
-                toggled(_) => { root.refresh(); }
+                toggled(_) => { Tools.settings(); root.refresh(); }
             }
             Check {
                 text: I18n.t("diff.trim"); checked <=> Diff.trim;
-                toggled(_) => { root.refresh(); }
+                toggled(_) => { Tools.settings(); root.refresh(); }
             }
             Check {
                 text: I18n.t("diff.normalize"); checked <=> Diff.normalize;
-                toggled(_) => { root.refresh(); }
+                toggled(_) => { Tools.settings(); root.refresh(); }
             }
             Button {
                 text: I18n.t("tool.clear");
@@ -210,7 +210,7 @@ export component DiffPage inherits Rectangle {
                 slot-id: "diff-left";
                 title: I18n.t("diff.original");
                 text <=> Diff.original;
-                encoding: root.encoding;
+                encoding: Diff.encoding;
                 edited(_) => { root.edit(); }
             }
             Editor {
@@ -218,7 +218,7 @@ export component DiffPage inherits Rectangle {
                 slot-id: "diff-right";
                 title: I18n.t("diff.updated");
                 text <=> Diff.updated;
-                encoding: root.encoding;
+                encoding: Diff.encoding;
                 edited(_) => { root.edit(); }
             }
         }
@@ -246,13 +246,14 @@ export component DiffPage inherits Rectangle {
                 }
                 if root.total > 0: Check {
                     text: I18n.t("diff.only");
-                    checked <=> root.filtered;
-                    toggled(_) => { root.locate(0); }
+                    checked <=> Diff.filtered;
+                    toggled(_) => { Tools.settings(); root.locate(0); }
                 }
                 Check {
                     text: I18n.t("diff.sync");
-                    checked <=> root.sync;
+                    checked <=> Diff.sync;
                     toggled(value) => {
+                        Tools.settings();
                         if value {
                             right.scroll-x = left.scroll-x;
                             right.scroll-y = left.scroll-y;
@@ -279,18 +280,18 @@ export component DiffPage inherits Rectangle {
                 width: Tools.pane-width(root.width);
                 title: I18n.t("diff.original");
                 ready: root.ready;
-                filtered: root.filtered && root.total > 0;
-                changed scroll-x => { if root.sync && right.scroll-x != self.scroll-x { right.scroll-x = self.scroll-x; } }
-                changed scroll-y => { if root.sync && right.scroll-y != self.scroll-y { right.scroll-y = self.scroll-y; } }
+                filtered: Diff.filtered && root.total > 0;
+                changed scroll-x => { if Diff.sync && right.scroll-x != self.scroll-x { right.scroll-x = self.scroll-x; } }
+                changed scroll-y => { if Diff.sync && right.scroll-y != self.scroll-y { right.scroll-y = self.scroll-y; } }
             }
             right := ComparedPane {
                 width: Tools.pane-width(root.width);
                 title: I18n.t("diff.updated");
                 ready: root.ready;
                 right-side: true;
-                filtered: root.filtered && root.total > 0;
-                changed scroll-x => { if root.sync && left.scroll-x != self.scroll-x { left.scroll-x = self.scroll-x; } }
-                changed scroll-y => { if root.sync && left.scroll-y != self.scroll-y { left.scroll-y = self.scroll-y; } }
+                filtered: Diff.filtered && root.total > 0;
+                changed scroll-x => { if Diff.sync && left.scroll-x != self.scroll-x { left.scroll-x = self.scroll-x; } }
+                changed scroll-y => { if Diff.sync && left.scroll-y != self.scroll-y { left.scroll-y = self.scroll-y; } }
             }
         }
     }

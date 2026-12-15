@@ -6,7 +6,7 @@ use self::{
     config::{Endpoint, Entry},
 };
 use crate::{
-    AppWindow, EditorBus, NetworkRow, ProxyCheck,
+    AppWindow, EditorBus, NetworkRow, ProxyCheck, Tools,
     services::jobs::Token,
     tools::{Issue, Jobs, editor, model},
 };
@@ -262,6 +262,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let stored = state.clone();
     ui.on_check(move |ids| {
         let Some(app) = weak.upgrade() else { return };
+        app.global::<Tools>().invoke_settings();
         let ui = app.global::<ProxyCheck>();
         if ui.get_busy() {
             return;

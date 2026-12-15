@@ -1,7 +1,7 @@
 mod digest;
 
 use crate::tools::{Issue, Jobs, encode, model, tr};
-use crate::{AppWindow, DigestRow, EditorBus, HashTool};
+use crate::{AppWindow, DigestRow, EditorBus, HashTool, Tools};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use digest::{ALGORITHMS, Digests};
 use slint::{ComponentHandle, Model};
@@ -162,6 +162,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         let Some(app) = weak.upgrade() else {
             return;
         };
+        app.global::<Tools>().invoke_settings();
         let ui = app.global::<HashTool>();
         app.global::<EditorBus>()
             .invoke_invalidate(ui.get_editor_slot(), ui.get_encoding());

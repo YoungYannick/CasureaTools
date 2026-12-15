@@ -1,4 +1,4 @@
-use crate::{AppWindow, Timestamp, TimestampAction, tools::Jobs};
+use crate::{AppWindow, Timestamp, TimestampAction, Tools, tools::Jobs};
 use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, Offset, TimeZone, Timelike, Utc};
 use slint::ComponentHandle;
 use std::cell::Cell;
@@ -123,6 +123,7 @@ pub fn install(app: &AppWindow, _jobs: &Jobs) {
     let last = Cell::new(Source::Empty);
     ui.on_update(move |action| {
         let Some(app) = weak.upgrade() else { return };
+        app.global::<Tools>().invoke_settings();
         let ui = app.global::<Timestamp>();
         let source = match action {
             TimestampAction::Stamp => Source::Stamp,

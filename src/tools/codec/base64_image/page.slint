@@ -125,6 +125,7 @@ export component ImageCodecPage inherits Rectangle {
                 current-index: ImageCodec.uri ? 1 : 0;
                 selected(index) => {
                     ImageCodec.uri = index == 1;
+                    Tools.settings();
                     if ImageCodec.name != "" { ImageCodec.encode(); }
                 }
             }

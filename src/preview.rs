@@ -168,7 +168,70 @@ fn render_initial_pages_and_responsive_states() {
         .build()
         .unwrap();
     let jobs = crate::tools::Jobs::new(&app, runtime.handle().clone());
-    crate::tools::install(&app, &jobs);
+    crate::tools::install(
+        &app,
+        &jobs,
+        &crate::services::config::ToolPreferences::default(),
+    );
+    {
+        use crate::services::config::{
+            Base64Alphabet, HashOutput, PortProtocol, TextEncoding, TimestampZone, ToolPreferences,
+            UrlMode, UuidVersion,
+        };
+
+        let mut expected = ToolPreferences::default();
+        expected.json_yaml.indent = 8;
+        expected.json_yaml.compact = true;
+        expected.timestamp.zone = TimestampZone::Custom;
+        expected.timestamp.offset = "+05:30".into();
+        expected.timestamp.millis = false;
+        expected.radix.from_base = 16;
+        expected.radix.to_base = 2;
+        expected.radix.upper = false;
+        expected.cron.dialect = 3;
+        expected.url.mode = UrlMode::Form;
+        expected.url.encoding = TextEncoding::Gb18030;
+        expected.base64_text.alphabet = Base64Alphabet::UrlSafe;
+        expected.base64_text.encoding = TextEncoding::Utf16;
+        expected.base64_text.padding = false;
+        expected.base64_text.columns = 76;
+        expected.base64_image.data_uri = false;
+        expected.hash.file_mode = true;
+        expected.hash.hmac = true;
+        expected.hash.encoding = TextEncoding::Gbk;
+        expected.hash.output = HashOutput::Base64;
+        expected.password.length = 32;
+        expected.password.count = 4;
+        expected.password.upper = false;
+        expected.password.lower = true;
+        expected.password.digits = false;
+        expected.password.symbols = true;
+        expected.password.special = "abc!".into();
+        expected.password.exclude = "x".into();
+        expected.password.avoid_similar = false;
+        expected.password.require_all = false;
+        expected.password.shown = true;
+        expected.uuid.version = UuidVersion::V7;
+        expected.uuid.count = 99;
+        expected.uuid.upper = true;
+        expected.uuid.hyphens = false;
+        expected.uuid.braces = true;
+        expected.diff.encoding = TextEncoding::Gbk;
+        expected.diff.ignore_case = true;
+        expected.diff.trim = true;
+        expected.diff.normalize = false;
+        expected.diff.filtered = true;
+        expected.diff.sync = false;
+        expected.proxy.concurrency = 32;
+        expected.asn.large = true;
+        expected.open_port.protocol = PortProtocol::Udp;
+
+        crate::tools::sync_preferences(&app, &expected);
+        let mut actual = ToolPreferences::default();
+        crate::tools::update_preferences(&app, &mut actual);
+        assert_eq!(actual, expected);
+        crate::tools::sync_preferences(&app, &ToolPreferences::default());
+    }
     let groups = app.get_groups();
     let rows = app.get_rows();
     app.set_rows(ModelRc::default());
@@ -417,6 +480,13 @@ fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert!(hash.get_pending() && hash.get_rows().row_count() == 4);
     settle(jobs);
     assert_eq!(md5(), "e2fc714c4727ee9395f324cd2e7f331f");
+    go(app, "password");
+    let password = app.global::<crate::Password>();
+    password.set_shown(true);
+    password.invoke_generate();
+    settle(jobs);
+    assert!(password.get_shown(), "生成密码后不应自动重新遮挡结果");
+    assert!(password.get_rows().row_count() > 0);
     go(app, "base64_image");
     let image = app.global::<ImageCodec>();
     let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";

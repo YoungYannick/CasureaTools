@@ -13,6 +13,14 @@ export struct TransformResult {
 }
 export global Transform {
     in property <[TransformResult]> items;
+    in-out property <int> document-indent;
+    in-out property <bool> document-compact;
+    in-out property <int> url-mode;
+    in-out property <int> url-encoding;
+    in-out property <int> base64-mode;
+    in-out property <int> base64-encoding;
+    in-out property <bool> base64-padding: true;
+    in-out property <int> base64-columns;
     callback run(int, string, TransformOptions);
 }
 
@@ -24,12 +32,8 @@ export component TransformPage inherits Rectangle {
     private property <bool> base64: id == "base64_text";
     private property <bool> url: id == "url";
     private property <bool> reverse;
-    private property <int> mode;
-    private property <int> encoding;
-    private property <int> indent;
-    private property <int> lines;
-    private property <bool> pad-output: true;
-    private property <bool> compact;
+    private property <int> mode: root.base64 ? Transform.base64-mode : Transform.url-mode;
+    private property <int> encoding: root.base64 ? Transform.base64-encoding : Transform.url-encoding;
     private property <string> left-title: document ? "JSON" : I18n.t("codec.plain");
     private property <string> right-title: document ? "YAML" : base64 ? "Base64" : url ? "URL" : I18n.t("codec.entities");
     private property <string> source: reverse ? right.text : left.text;
@@ -39,7 +43,8 @@ export component TransformPage inherits Rectangle {
         delay.cancel();
         Transform.run(root.index, root.source, {
             action: action, reverse: root.reverse, encoding: root.encoding, mode: root.mode,
-            padding: root.pad-output, columns: [0,64,76][root.lines], indent: [2,4,8][root.indent], compact: root.compact,
+            padding: Transform.base64-padding, columns: [0,64,76][Transform.base64-columns],
+            indent: [2,4,8][Transform.document-indent], compact: Transform.document-compact,
         });
     }
     function refresh() {
@@ -74,11 +79,11 @@ export component TransformPage inherits Rectangle {
                 width: 88px;
                 label: I18n.t("codec.indent");
                 model: ["2 " + I18n.t("codec.spaces"), "4 " + I18n.t("codec.spaces"), "8 " + I18n.t("codec.spaces")];
-                current-index: root.indent;
-                selected(i) => { root.indent = i; root.refresh(); }
+                current-index: Transform.document-indent;
+                selected(i) => { Transform.document-indent = i; root.refresh(); }
             }
             if root.document: Check {
-                checked <=> root.compact;
+                checked <=> Transform.document-compact;
                 text: I18n.t("codec.compact");
                 toggled(_) => { root.refresh(); }
             }
@@ -87,17 +92,25 @@ export component TransformPage inherits Rectangle {
                 width: root.url ? 128px : 102px;
                 model: root.base64 ? [I18n.t("codec.standard"), "URL Safe"] : [I18n.t("codec.full"),I18n.t("codec.component"),I18n.t("codec.form")];
                 current-index: root.mode;
-                selected(i) => { root.mode = i; root.refresh(); }
+                selected(i) => {
+                    if root.base64 { Transform.base64-mode = i; }
+                    else { Transform.url-mode = i; }
+                    root.refresh();
+                }
             }
             if root.base64 || root.url: Select {
                 width: 107px;
                 label: I18n.t("tool.encoding");
                 model: Tools.encodings;
                 current-index: root.encoding;
-                selected(i) => { root.encoding = i; root.refresh(); }
+                selected(i) => {
+                    if root.base64 { Transform.base64-encoding = i; }
+                    else { Transform.url-encoding = i; }
+                    root.refresh();
+                }
             }
             if root.base64: Check {
-                checked <=> root.pad-output;
+                checked <=> Transform.base64-padding;
                 text: I18n.t("codec.pad");
                 toggled(_) => { root.refresh(); }
             }
@@ -105,8 +118,8 @@ export component TransformPage inherits Rectangle {
                 width: 102px;
                 label: I18n.t("codec.lines");
                 model: [I18n.t("codec.no_wrap"), "64", "76"];
-                current-index: root.lines;
-                selected(i) => { root.lines = i; root.refresh(); }
+                current-index: Transform.base64-columns;
+                selected(i) => { Transform.base64-columns = i; root.refresh(); }
             }
             Button {
                 text: I18n.t("tool.clear");

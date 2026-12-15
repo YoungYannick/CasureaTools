@@ -1,5 +1,5 @@
 use crate::tools::{Issue, Jobs, model};
-use crate::{AppWindow, UuidTool};
+use crate::{AppWindow, Tools, UuidTool};
 use slint::{ComponentHandle, Model};
 use uuid::Uuid;
 
@@ -96,6 +96,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_reset(move || {
         worker.cancel(JOB);
         if let Some(app) = weak.upgrade() {
+            app.global::<Tools>().invoke_settings();
             let ui = app.global::<UuidTool>();
             ui.set_busy(false);
             ui.set_rows(Default::default());

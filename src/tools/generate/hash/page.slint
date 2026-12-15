@@ -218,7 +218,7 @@ export component HashPage inherits Rectangle {
                 label: I18n.t("hash.output");
                 model: [I18n.t("hash.lower"), I18n.t("hash.upper"), "Base64"];
                 current-index: HashTool.output;
-                selected(index) => { HashTool.output = index; }
+                selected(index) => { HashTool.output = index; Tools.settings(); }
             }
             Button { text: I18n.t("tool.clear"); clicked => { delay.cancel(); HashTool.clear(); } }
             Button {

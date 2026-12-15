@@ -42,6 +42,7 @@ export component Generator inherits VerticalLayout {
     callback reset();
     callback generate();
     callback copy-all();
+    callback settings();
     pure callback render(string) -> string;
     ToolHeader {
         title: root.title;
@@ -85,7 +86,7 @@ export component Generator inherits VerticalLayout {
                     text: I18n.t(root.shown ? "password.hide" : "password.show");
                     framed: false;
                     enabled: root.rows.length > 0;
-                    clicked => { root.shown = !root.shown; }
+                    clicked => { root.shown = !root.shown; root.settings(); }
                 }
                 Button {
                     text: I18n.t("common.copy_all");

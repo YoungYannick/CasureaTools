@@ -6,11 +6,18 @@ mod network;
 mod text;
 mod transform;
 
+use crate::services::config::{
+    Base64Alphabet, HashOutput, PortProtocol, TextEncoding, TimestampZone, ToolPreferences,
+    UrlMode, UuidVersion,
+};
 pub use crate::services::{
     encoding::{decode, encode},
     jobs::Jobs,
 };
-use crate::{AppWindow, I18n, Tools};
+use crate::{
+    AppWindow, AsnCidr, Cron, Diff, HashTool, I18n, ImageCodec, OpenPort, Password, ProxyCheck,
+    Radix, Timestamp, TimestampAction, Tools, Transform, UuidTool,
+};
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::{
     io::{Read, Write},
@@ -79,7 +86,7 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<(), Issue> {
     Ok(())
 }
 
-pub fn install(app: &AppWindow, jobs: &Jobs) {
+pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
     let api = app.global::<Tools>();
     api.set_encodings(model(
         crate::services::encoding::NAMES
@@ -121,6 +128,203 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     codec::base64_image::install(app, jobs);
     text::diff::install(app, jobs);
     network::install(app, jobs);
+    sync_preferences(app, preferences);
+}
+
+pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
+    let transform = app.global::<Transform>();
+    transform.set_document_indent(match preferences.json_yaml.indent {
+        4 => 1,
+        8 => 2,
+        _ => 0,
+    });
+    transform.set_document_compact(preferences.json_yaml.compact);
+    transform.set_url_mode(preferences.url.mode.index());
+    transform.set_url_encoding(preferences.url.encoding.index());
+    transform.set_base64_mode(preferences.base64_text.alphabet.index());
+    transform.set_base64_encoding(preferences.base64_text.encoding.index());
+    transform.set_base64_padding(preferences.base64_text.padding);
+    transform.set_base64_columns(match preferences.base64_text.columns {
+        64 => 1,
+        76 => 2,
+        _ => 0,
+    });
+
+    let timestamp = app.global::<Timestamp>();
+    timestamp.set_zone(preferences.timestamp.zone.index());
+    if !preferences.timestamp.offset.is_empty() {
+        timestamp.set_offset(preferences.timestamp.offset.as_str().into());
+    }
+    timestamp.set_millis(preferences.timestamp.millis);
+    timestamp.invoke_update(TimestampAction::Options);
+
+    let radix = app.global::<Radix>();
+    radix.set_from_base(preferences.radix.from_base as i32);
+    radix.set_to_base(preferences.radix.to_base as i32);
+    radix.set_upper(preferences.radix.upper);
+
+    app.global::<Cron>()
+        .set_dialect(preferences.cron.dialect as i32);
+    app.global::<ImageCodec>()
+        .set_uri(preferences.base64_image.data_uri);
+
+    let hash = app.global::<HashTool>();
+    hash.set_file_mode(preferences.hash.file_mode);
+    hash.set_hmac(preferences.hash.hmac);
+    hash.set_encoding(preferences.hash.encoding.index());
+    hash.set_output(preferences.hash.output.index());
+
+    let password = app.global::<Password>();
+    password.set_size(preferences.password.length.to_string().into());
+    password.set_count(preferences.password.count.to_string().into());
+    password.set_upper(preferences.password.upper);
+    password.set_lower(preferences.password.lower);
+    password.set_digits(preferences.password.digits);
+    password.set_symbols(preferences.password.symbols);
+    password.set_special(preferences.password.special.as_str().into());
+    password.set_exclude(preferences.password.exclude.as_str().into());
+    password.set_avoid_similar(preferences.password.avoid_similar);
+    password.set_require_all(preferences.password.require_all);
+    password.set_shown(preferences.password.shown);
+
+    let uuid = app.global::<UuidTool>();
+    uuid.set_version(preferences.uuid.version.index());
+    uuid.set_count(preferences.uuid.count.to_string().into());
+    uuid.set_upper(preferences.uuid.upper);
+    uuid.set_hyphens(preferences.uuid.hyphens);
+    uuid.set_braces(preferences.uuid.braces);
+
+    let diff = app.global::<Diff>();
+    diff.set_encoding(preferences.diff.encoding.index());
+    diff.set_ignore_case(preferences.diff.ignore_case);
+    diff.set_trim(preferences.diff.trim);
+    diff.set_normalize(preferences.diff.normalize);
+    diff.set_filtered(preferences.diff.filtered);
+    diff.set_sync(preferences.diff.sync);
+
+    app.global::<ProxyCheck>()
+        .set_concurrency(preferences.proxy.concurrency.to_string().into());
+    app.global::<AsnCidr>().set_large(preferences.asn.large);
+    app.global::<OpenPort>()
+        .set_protocol(preferences.open_port.protocol.index());
+}
+
+pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
+    let transform = app.global::<Transform>();
+    preferences.json_yaml.indent = match transform.get_document_indent() {
+        1 => 4,
+        2 => 8,
+        _ => 2,
+    };
+    preferences.json_yaml.compact = transform.get_document_compact();
+    if let Some(mode) = UrlMode::from_index(transform.get_url_mode()) {
+        preferences.url.mode = mode;
+    }
+    if let Some(encoding) = TextEncoding::from_index(transform.get_url_encoding()) {
+        preferences.url.encoding = encoding;
+    }
+    if let Some(alphabet) = Base64Alphabet::from_index(transform.get_base64_mode()) {
+        preferences.base64_text.alphabet = alphabet;
+    }
+    if let Some(encoding) = TextEncoding::from_index(transform.get_base64_encoding()) {
+        preferences.base64_text.encoding = encoding;
+    }
+    preferences.base64_text.padding = transform.get_base64_padding();
+    preferences.base64_text.columns = match transform.get_base64_columns() {
+        1 => 64,
+        2 => 76,
+        _ => 0,
+    };
+
+    let timestamp = app.global::<Timestamp>();
+    if let Some(zone) = TimestampZone::from_index(timestamp.get_zone()) {
+        preferences.timestamp.zone = zone;
+    }
+    preferences.timestamp.offset = timestamp.get_offset().to_string();
+    preferences.timestamp.millis = timestamp.get_millis();
+
+    let radix = app.global::<Radix>();
+    preferences.radix.from_base = radix.get_from_base() as u32;
+    preferences.radix.to_base = radix.get_to_base() as u32;
+    preferences.radix.upper = radix.get_upper();
+
+    let dialect = app.global::<Cron>().get_dialect();
+    if (0..=3).contains(&dialect) {
+        preferences.cron.dialect = dialect as u8;
+    }
+    preferences.base64_image.data_uri = app.global::<ImageCodec>().get_uri();
+
+    let hash = app.global::<HashTool>();
+    preferences.hash.file_mode = hash.get_file_mode();
+    preferences.hash.hmac = hash.get_hmac();
+    if let Some(encoding) = TextEncoding::from_index(hash.get_encoding()) {
+        preferences.hash.encoding = encoding;
+    }
+    if let Some(output) = HashOutput::from_index(hash.get_output()) {
+        preferences.hash.output = output;
+    }
+
+    let password = app.global::<Password>();
+    if let Ok(length) = password.get_size().trim().parse::<u16>()
+        && (1..=1024).contains(&length)
+    {
+        preferences.password.length = length;
+    }
+    if let Ok(count) = password.get_count().trim().parse::<u32>()
+        && (1..=10_000).contains(&count)
+    {
+        preferences.password.count = count;
+    }
+    preferences.password.upper = password.get_upper();
+    preferences.password.lower = password.get_lower();
+    preferences.password.digits = password.get_digits();
+    preferences.password.symbols = password.get_symbols();
+    if password.get_special().len() <= 4096 {
+        preferences.password.special = password.get_special().to_string();
+    }
+    if password.get_exclude().len() <= 4096 {
+        preferences.password.exclude = password.get_exclude().to_string();
+    }
+    preferences.password.avoid_similar = password.get_avoid_similar();
+    preferences.password.require_all = password.get_require_all();
+    preferences.password.shown = password.get_shown();
+
+    let uuid = app.global::<UuidTool>();
+    if let Ok(count) = uuid.get_count().trim().parse::<u32>()
+        && (1..=10_000).contains(&count)
+    {
+        preferences.uuid.count = count;
+    }
+    if let Some(version) = UuidVersion::from_index(uuid.get_version()) {
+        preferences.uuid.version = version;
+    }
+    preferences.uuid.upper = uuid.get_upper();
+    preferences.uuid.hyphens = uuid.get_hyphens();
+    preferences.uuid.braces = uuid.get_braces();
+
+    let diff = app.global::<Diff>();
+    if let Some(encoding) = TextEncoding::from_index(diff.get_encoding()) {
+        preferences.diff.encoding = encoding;
+    }
+    preferences.diff.ignore_case = diff.get_ignore_case();
+    preferences.diff.trim = diff.get_trim();
+    preferences.diff.normalize = diff.get_normalize();
+    preferences.diff.filtered = diff.get_filtered();
+    preferences.diff.sync = diff.get_sync();
+
+    if let Ok(concurrency) = app
+        .global::<ProxyCheck>()
+        .get_concurrency()
+        .trim()
+        .parse::<u16>()
+        && (1..=256).contains(&concurrency)
+    {
+        preferences.proxy.concurrency = concurrency;
+    }
+    preferences.asn.large = app.global::<AsnCidr>().get_large();
+    if let Some(protocol) = PortProtocol::from_index(app.global::<OpenPort>().get_protocol()) {
+        preferences.open_port.protocol = protocol;
+    }
 }
 
 // Winit 为同一次拖放逐个发送文件事件，合并后再提交给对应页面

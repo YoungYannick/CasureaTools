@@ -4,7 +4,7 @@ use super::{
     convert::json_yaml,
     model,
 };
-use crate::{AppWindow, Transform, TransformAction, TransformOptions, TransformResult};
+use crate::{AppWindow, Tools, Transform, TransformAction, TransformOptions, TransformResult};
 use slint::{ComponentHandle, Model};
 
 const PAGES: [&str; 4] = ["json_yaml", "html", "url", "base64_text"];
@@ -55,6 +55,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let queue = jobs.clone();
     ui.on_run(move |index, text, options| {
         let Some(app) = weak.upgrade() else { return };
+        app.global::<Tools>().invoke_settings();
         let index = index as usize;
         let Some(&id) = PAGES.get(index) else { return };
         let action = options.action;

@@ -1,5 +1,6 @@
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Check, Field, Label } from "../../../ui/controls.slint";
+import { Tools } from "../../../ui/toolkit.slint";
 import { Amount, Generator } from "../results.slint";
 
 export global Password {
@@ -38,6 +39,7 @@ export component PasswordPage inherits Rectangle {
         generate => { Password.generate(); }
         reset => { Password.reset(); }
         copy-all => { Password.copy-all(); }
+        settings => { Tools.settings(); }
         render(value) => { return value; }
         Amount {
             label: I18n.t("password.length");

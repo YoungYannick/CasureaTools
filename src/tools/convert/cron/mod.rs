@@ -1,7 +1,7 @@
 mod schedule;
 
 use crate::{
-    AppWindow, Cron, CronOccurrence,
+    AppWindow, Cron, CronOccurrence, Tools,
     tools::{Jobs, model},
 };
 use chrono::{Datelike, Local};
@@ -163,6 +163,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let jobs = jobs.clone();
     ui.on_update(move |manual| {
         if let Some(app) = weak.upgrade() {
+            app.global::<Tools>().invoke_settings();
             refresh(&app.global::<Cron>(), &jobs, manual);
         }
     });
@@ -175,6 +176,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let weak = app.as_weak();
     ui.on_select_mode(move |mode| {
         let Some(app) = weak.upgrade() else { return };
+        app.global::<Tools>().invoke_settings();
         let ui = app.global::<Cron>();
         let style = Dialect::from(ui.get_dialect());
         let Some(field) = style.fields().get(ui.get_selected() as usize) else {
@@ -197,6 +199,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let weak = app.as_weak();
     ui.on_style(move |index, reset| {
         let Some(app) = weak.upgrade() else { return };
+        app.global::<Tools>().invoke_settings();
         let ui = app.global::<Cron>();
         let previous = Dialect::from(ui.get_dialect());
         let style = Dialect::from(index);

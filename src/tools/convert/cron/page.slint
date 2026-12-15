@@ -118,7 +118,7 @@ component Preview inherits Panel {
 export component CronPage inherits Rectangle {
     // 首次打开才计算示例，切回时保留输入和选中的字段
     function enter() {
-        if Cron.fields.length == 0 { Cron.style(0, true); }
+        if Cron.fields.length == 0 { Cron.style(Cron.dialect, true); }
         else if !Cron.busy && Cron.issue == "" { Cron.update(true); }
     }
     init => { if root.visible { root.enter(); } }

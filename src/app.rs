@@ -29,6 +29,7 @@ struct State {
     closing: bool,
     notice_until: Option<Instant>,
     geometry_changed: Option<Instant>,
+    tool_settings_changed: Option<Instant>,
     last_geometry: Option<WindowConfig>,
 }
 
@@ -86,6 +87,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         closing: false,
         notice_until: None,
         geometry_changed: None,
+        tool_settings_changed: None,
         last_geometry: None,
     }));
 
@@ -99,7 +101,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         sender.clone(),
         jobs.clone(),
     );
-    crate::tools::install(&app, &jobs);
+    let preferences = state.borrow().config.tools.clone();
+    crate::tools::install(&app, &jobs, &preferences);
 
     let (config_warning_text, locale_warning_text) = {
         let state = state.borrow();
@@ -246,6 +249,12 @@ fn register_callbacks(
             }
         }
     });
+    app.global::<crate::Tools>().on_settings({
+        let shared = shared.clone();
+        move || {
+            shared.borrow_mut().tool_settings_changed = Some(Instant::now());
+        }
+    });
     app.on_refresh({
         let app = app.as_weak();
         let shared = shared.clone();
@@ -363,6 +372,7 @@ fn register_callbacks(
                     state.generation = state.generation.wrapping_add(1);
                     state.busy = false;
                     drop(state);
+                    save_tool_preferences(&app, &shared);
                     save_window(&app, &shared);
                     let _ = slint::quit_event_loop();
                 }
@@ -381,6 +391,7 @@ fn register_callbacks(
                 app.set_dialog(Confirmation::Exit);
                 slint::CloseRequestResponse::KeepWindowShown
             } else {
+                save_tool_preferences(&app, &shared);
                 save_window(&app, &shared);
                 {
                     let mut state = shared.borrow_mut();
@@ -464,6 +475,23 @@ fn start_timers(
             {
                 state.notice_until = None;
                 app.set_notice(SharedString::default());
+            }
+            if state
+                .tool_settings_changed
+                .is_some_and(|changed| changed.elapsed() >= Duration::from_millis(450))
+            {
+                state.tool_settings_changed = None;
+                let mut next = state.config.clone();
+                crate::tools::update_preferences(&app, &mut next.tools);
+                if next.tools != state.config.tools {
+                    if next.save(&state.paths).is_ok() {
+                        state.config = next;
+                    } else {
+                        let message = state.locale.tr("notice.save_failed");
+                        app.set_notice(message.into());
+                        state.notice_until = Some(Instant::now() + NOTICE_DURATION);
+                    }
+                }
             }
             if state.instance.take_activation().unwrap_or(false) {
                 app.show().ok();
@@ -588,6 +616,7 @@ fn save_preferences(app: &AppWindow, shared: &SharedState) {
     if let Some(&(level, _)) = LOG_LEVELS.get(app.get_log_level() as usize) {
         next.log_level = level;
     }
+    crate::tools::update_preferences(app, &mut next.tools);
     match next.save(&state.paths) {
         Ok(()) => {
             let theme_changed =
@@ -603,6 +632,23 @@ fn save_preferences(app: &AppWindow, shared: &SharedState) {
             state.notice_until = Some(Instant::now() + NOTICE_DURATION);
             sync_preferences(app, &state);
         }
+    }
+}
+
+fn save_tool_preferences(app: &AppWindow, shared: &SharedState) {
+    let mut state = shared.borrow_mut();
+    state.tool_settings_changed = None;
+    let mut next = state.config.clone();
+    crate::tools::update_preferences(app, &mut next.tools);
+    if next.tools == state.config.tools {
+        return;
+    }
+    if next.save(&state.paths).is_ok() {
+        state.config = next;
+    } else {
+        let message = state.locale.tr("notice.save_failed");
+        app.set_notice(message.into());
+        state.notice_until = Some(Instant::now() + NOTICE_DURATION);
     }
 }
 
@@ -695,6 +741,7 @@ fn sync_locale(app: &AppWindow, state: &State) {
 fn reset_preferences(app: &AppWindow, shared: &SharedState) {
     let mut state = shared.borrow_mut();
     let mut next = Config::default();
+    next.tools = state.config.tools.clone();
     let baseline = state.last_geometry.as_ref().unwrap_or(&state.config.window);
     let geometry = current_geometry(app)
         .and_then(|current| geometry::merge(baseline, current))

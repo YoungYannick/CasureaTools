@@ -1,5 +1,5 @@
 use crate::{
-    AppWindow, Radix,
+    AppWindow, Radix, Tools,
     tools::{Issue, Jobs, model},
 };
 use num_bigint::BigInt;
@@ -65,6 +65,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let jobs = jobs.clone();
     ui.on_convert(move || {
         let Some(app) = weak.upgrade() else { return };
+        app.global::<Tools>().invoke_settings();
         let ui = app.global::<Radix>();
         jobs.cancel("radix");
         let input = ui.get_input();

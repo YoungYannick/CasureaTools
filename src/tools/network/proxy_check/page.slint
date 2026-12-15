@@ -1,4 +1,4 @@
-import { ToolHeader } from "../../../ui/toolkit.slint";
+import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Button, Field, Label } from "../../../ui/controls.slint";
 import { Editor } from "../../../ui/editor.slint";
@@ -35,6 +35,7 @@ export component ProxyPage inherits Rectangle {
                 placeholder: "1–256";
                 read-only: ProxyCheck.busy;
                 text <=> ProxyCheck.concurrency;
+                edited(_) => { Tools.settings(); }
             }
             Button {
                 text: I18n.t("tool.clear");

@@ -1,5 +1,5 @@
 use crate::tools::{Issue, Jobs, model};
-use crate::{AppWindow, Password};
+use crate::{AppWindow, Password, Tools};
 use rand::rngs::{OsRng, StdRng};
 use rand::{SeedableRng, seq::SliceRandom};
 use slint::ComponentHandle;
@@ -124,9 +124,9 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_reset(move || {
         worker.cancel(JOB);
         if let Some(app) = weak.upgrade() {
+            app.global::<Tools>().invoke_settings();
             let ui = app.global::<Password>();
             ui.set_busy(false);
-            ui.set_shown(false);
             ui.set_rows(Default::default());
             ui.set_error(Default::default());
         }

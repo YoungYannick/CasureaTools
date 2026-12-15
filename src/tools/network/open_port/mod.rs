@@ -168,6 +168,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let state = owners.clone();
     api.on_run(move || {
         let app = weak.unwrap();
+        app.global::<Tools>().invoke_settings();
         let api = app.global::<OpenPort>();
         if api.get_closing() {
             return;
