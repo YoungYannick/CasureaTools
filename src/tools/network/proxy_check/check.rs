@@ -4,21 +4,90 @@ use rustls_platform_verifier::ConfigVerifierExt;
 use std::{
     error::Error,
     io,
+    process::Stdio,
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
+    process::Command,
 };
 use tokio_rustls::TlsConnector;
 
 pub(super) const SITE: &str = "https://example.com/";
 pub(super) const TIMEOUT: Duration = Duration::from_secs(10);
+const PING_TIMEOUT_MS: u64 = 1_500;
 type Check<T> = Result<T, &'static str>;
 
 pub(super) struct Outcome {
-    pub elapsed_ms: u128,
+    pub protocol: Option<&'static str>,
+    pub ping_ms: Option<f64>,
+    pub tcp_ms: Option<f64>,
     pub reason: String,
+}
+
+fn parse_ping_latency(output: &str) -> Option<f64> {
+    let lower = output.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(relative) = lower[from..].find("ms") {
+        let end = from + relative;
+        let prefix = output[..end].trim_end();
+        let start = prefix
+            .char_indices()
+            .rev()
+            .find(|(_, ch)| !ch.is_ascii_digit() && *ch != '.')
+            .map_or(0, |(index, ch)| index + ch.len_utf8());
+        if let Ok(value) = prefix[start..].trim().parse() {
+            return Some(value);
+        }
+        from = end + 2;
+    }
+    None
+}
+
+fn ping_command(host: &str) -> Command {
+    let mut command = Command::new("ping");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command
+            .args(["-n", "1", "-w", &PING_TIMEOUT_MS.to_string(), host])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+            .as_std_mut()
+            .creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */);
+    }
+    #[cfg(not(windows))]
+    command
+        .args(["-c", "1", "-W", "2", host])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+async fn ping_latency(endpoint: &Endpoint) -> Option<f64> {
+    let mut command = ping_command(endpoint.host());
+    command.kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(4), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    parse_ping_latency(&text)
+}
+
+async fn tcp_latency(endpoint: &Endpoint) -> Option<f64> {
+    let start = Instant::now();
+    tokio::time::timeout(TIMEOUT, TcpStream::connect(&endpoint.address))
+        .await
+        .ok()?
+        .ok()?;
+    Some(start.elapsed().as_secs_f64() * 1_000.0)
 }
 
 fn response_reason(status: StatusCode) -> String {
@@ -63,10 +132,10 @@ fn request_reason(error: &reqwest::Error) -> &'static str {
     }
 }
 
-fn client(endpoint: &Endpoint) -> reqwest::Result<Client> {
+fn client(endpoint: &Endpoint, protocol: &str) -> reqwest::Result<Client> {
     let mut proxy = Proxy::all(format!(
         "{}://{}",
-        endpoint.protocol.to_ascii_lowercase(),
+        protocol.to_ascii_lowercase(),
         endpoint.address
     ))?;
     if !endpoint.username.is_empty() || !endpoint.password.is_empty() {
@@ -176,14 +245,14 @@ fn connection_error(error: io::Error) -> &'static str {
     }
 }
 
-async fn socks_request(endpoint: &Endpoint) -> Check<StatusCode> {
+async fn socks_request(endpoint: &Endpoint, protocol: &str) -> Check<StatusCode> {
     let site = reqwest::Url::parse(SITE).map_err(|_| "@proxy.client")?;
     let host = site.host_str().ok_or("@proxy.client")?;
     let port = site.port_or_known_default().ok_or("@proxy.client")?;
     let mut socket = TcpStream::connect(&endpoint.address)
         .await
         .map_err(connection_error)?;
-    if endpoint.protocol == "SOCKS4" {
+    if protocol == "SOCKS4" {
         socks4(&mut socket, &endpoint.username, host, port).await?;
     } else {
         socks5(&mut socket, endpoint, host, port).await?;
@@ -231,11 +300,11 @@ async fn socks_request(endpoint: &Endpoint) -> Check<StatusCode> {
     Err("@proxy.request")
 }
 
-async fn request(endpoint: &Endpoint) -> Check<StatusCode> {
-    if matches!(endpoint.protocol, "SOCKS4" | "SOCKS5") {
-        return socks_request(endpoint).await;
+async fn request(endpoint: &Endpoint, protocol: &str) -> Check<StatusCode> {
+    if matches!(protocol, "SOCKS4" | "SOCKS5") {
+        return socks_request(endpoint, protocol).await;
     }
-    client(endpoint)
+    client(endpoint, protocol)
         .map_err(|_| "@proxy.client")?
         .head(SITE)
         .send()
@@ -244,22 +313,53 @@ async fn request(endpoint: &Endpoint) -> Check<StatusCode> {
         .map_err(|error| request_reason(&error))
 }
 
+async fn probe_candidates(endpoint: &Endpoint) -> (Option<&'static str>, String) {
+    let mut reason = "@proxy.request".to_owned();
+    for protocol in &endpoint.candidates {
+        match tokio::time::timeout(TIMEOUT, request(endpoint, protocol)).await {
+            Ok(Ok(status)) => {
+                return (Some(protocol), response_reason(status));
+            }
+            Ok(Err("@proxy.auth")) => {
+                return (Some(protocol), "@proxy.auth".into());
+            }
+            Ok(Err(failure)) => reason = failure.into(),
+            Err(_) => reason = "@proxy.timeout".into(),
+        }
+    }
+    (None, reason)
+}
+
 pub(super) async fn diagnose(endpoint: &Endpoint) -> Outcome {
-    let start = Instant::now();
-    let reason = match tokio::time::timeout(TIMEOUT, request(endpoint)).await {
-        Ok(Ok(status)) => response_reason(status),
-        Ok(Err(reason)) => reason.into(),
-        Err(_) => "@proxy.timeout".into(),
-    };
+    let (ping_ms, tcp_ms, response) = tokio::join!(
+        ping_latency(endpoint),
+        tcp_latency(endpoint),
+        probe_candidates(endpoint)
+    );
     Outcome {
-        elapsed_ms: start.elapsed().as_millis(),
-        reason,
+        protocol: response.0,
+        ping_ms,
+        tcp_ms,
+        reason: response.1,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ping_output_parses_windows_and_unix_latencies() {
+        assert_eq!(
+            parse_ping_latency("Reply from 127.0.0.1: bytes=32 time<1ms TTL=128"),
+            Some(1.0)
+        );
+        assert_eq!(
+            parse_ping_latency("64 bytes from 127.0.0.1: time=12.34 ms"),
+            Some(12.34)
+        );
+        assert_eq!(parse_ping_latency("Request timed out"), None);
+    }
     use base64::{Engine, engine::general_purpose::STANDARD};
     use tokio::net::TcpListener;
 
@@ -280,11 +380,23 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = Endpoint {
             protocol,
+            candidates: vec![protocol],
             address: listener.local_addr().unwrap().to_string(),
             username: "user".into(),
             password: "p@ss%40:".into(),
         };
         (listener, endpoint)
+    }
+
+    async fn next_payload_connection(listener: &TcpListener) -> TcpStream {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut prefix = [0];
+            match tokio::time::timeout(Duration::from_secs(1), stream.peek(&mut prefix)).await {
+                Ok(Ok(count)) if count > 0 => return stream,
+                _ => {}
+            }
+        }
     }
 
     #[test]
@@ -294,7 +406,7 @@ mod tests {
             let _ = rustls::crypto::ring::default_provider().install_default();
             let (listener, endpoint) = local_proxy("HTTP").await;
             let task = tokio::spawn(async move { diagnose(&endpoint).await });
-            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut stream = next_payload_connection(&listener).await;
             let mut head = Vec::new();
             while !head.ends_with(b"\r\n\r\n") {
                 head.push(stream.read_u8().await.unwrap());
@@ -322,7 +434,7 @@ mod tests {
         run_local(async {
             let (listener, endpoint) = local_proxy("SOCKS5").await;
             let task = tokio::spawn(async move { diagnose(&endpoint).await });
-            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut stream = next_payload_connection(&listener).await;
             let mut hello = [0; 4];
             stream.read_exact(&mut hello).await.unwrap();
             assert_eq!(hello, [5, 2, 0, 2]);

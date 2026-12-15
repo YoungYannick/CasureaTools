@@ -27,32 +27,52 @@ struct Record {
 
 impl Record {
     fn row(&self, id: usize) -> NetworkRow {
-        let (protocol, host, port, username, password, status, elapsed, reason) =
+        let (protocol, host, port, username, password, status, ping, tcp, reason) =
             match (&self.entry.endpoint, &self.result) {
-                (Err(reason), _) => ("", "", "", "", "", "@proxy.invalid", String::new(), *reason),
+                (Err(reason), _) => (
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "@proxy.invalid",
+                    String::new(),
+                    String::new(),
+                    *reason,
+                ),
                 (Ok(ep), result) => {
-                    let (host, port) = ep.address.rsplit_once(':').unwrap_or((&ep.address, ""));
                     let status = match result {
                         None => "@proxy.pending",
                         Some(result) if result.reason.is_empty() => "@proxy.ok",
                         Some(_) => "@proxy.failed",
                     };
-                    let elapsed = result
+                    let ping = result
                         .as_ref()
-                        .map(|result| result.elapsed_ms.to_string())
+                        .and_then(|result| result.ping_ms)
+                        .map(|value| format!("{value:.2}"))
+                        .unwrap_or_default();
+                    let tcp = result
+                        .as_ref()
+                        .and_then(|result| result.tcp_ms)
+                        .map(|value| format!("{value:.2}"))
                         .unwrap_or_default();
                     let reason = result
                         .as_ref()
                         .map(|result| result.reason.as_str())
                         .unwrap_or("");
+                    let protocol = result
+                        .as_ref()
+                        .and_then(|result| result.protocol)
+                        .unwrap_or(ep.protocol);
                     (
-                        ep.protocol,
-                        host,
-                        port,
+                        protocol,
+                        ep.host(),
+                        ep.port(),
                         ep.username.as_str(),
                         ep.password.as_str(),
                         status,
-                        elapsed,
+                        ping,
+                        tcp,
                         reason,
                     )
                 }
@@ -67,7 +87,8 @@ impl Record {
                 username.into(),
                 password.into(),
                 status.into(),
-                elapsed.into(),
+                ping.into(),
+                tcp.into(),
                 reason.into(),
             ]),
             ..Default::default()
@@ -159,9 +180,6 @@ async fn batch(
 pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let ui = app.global::<ProxyCheck>();
     ui.set_site(check::SITE.into());
-    ui.set_protocols(model(
-        config::PROTOCOLS.into_iter().map(Into::into).collect(),
-    ));
     let state = Arc::new(Mutex::new(State::default()));
     let worker = Arc::new(jobs.clone());
     let reads = Arc::downgrade(&worker);
@@ -206,13 +224,12 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         let ui = app.global::<ProxyCheck>();
         ui.invoke_reset();
         let text = ui.get_text().to_string();
-        let default = config::PROTOCOLS[ui.get_protocol() as usize];
         ui.set_busy(true);
         ui.set_message("proxy.parsing".into());
         let stored = stored.clone();
         worker.run(
             JOB,
-            move |token| config::parse(&text, default, || token.check()),
+            move |token| config::parse(&text, || token.check()),
             move |app, result| {
                 let ui = app.global::<ProxyCheck>();
                 ui.set_busy(false);
@@ -279,7 +296,8 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         let work = stored.clone();
         let results = stored.clone();
         let rounds = targets.len().div_ceil(limit) as u32;
-        let budget = (check::TIMEOUT + Duration::from_secs(1)) * rounds + Duration::from_secs(30);
+        let budget =
+            (check::TIMEOUT * 4 + Duration::from_secs(5)) * rounds + Duration::from_secs(30);
         worker.run_with_timeout(
             JOB,
             budget,
@@ -314,6 +332,7 @@ mod tests {
                 line: 3,
                 endpoint: Ok(Endpoint {
                     protocol: "HTTP",
+                    candidates: vec!["HTTP"],
                     address: "proxy.test:8080".into(),
                     username: "name".into(),
                     password: "key".into(),
@@ -333,11 +352,12 @@ mod tests {
         let row = rows.into_iter().next().unwrap();
         let cell = |index| row.cells.row_data(index).unwrap();
 
-        assert_eq!(row.cells.row_count(), 9);
+        assert_eq!(row.cells.row_count(), 10);
         assert_eq!(cell(2), "proxy.test");
         assert_eq!(cell(3), "8080");
         assert_eq!(cell(4), "name");
         assert_eq!(cell(5), "key");
         assert_eq!(cell(6), "@proxy.pending");
+        assert!(cell(7).is_empty() && cell(8).is_empty());
     }
 }

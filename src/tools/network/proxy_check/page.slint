@@ -1,13 +1,11 @@
 import { ToolHeader } from "../../../ui/toolkit.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Button, Field, Label, Select } from "../../../ui/controls.slint";
+import { Button, Field, Label } from "../../../ui/controls.slint";
 import { Editor } from "../../../ui/editor.slint";
 import { ResultTable, NetworkRow, RunLog } from "../results.slint";
 
 export global ProxyCheck {
     in-out property <string> text;
-    in property <[string]> protocols;
-    in-out property <int> protocol;
     in property <string> site;
     in property <bool> busy;
     in-out property <string> concurrency: "16";
@@ -31,14 +29,6 @@ export component ProxyPage inherits Rectangle {
         x: 0px; y: 0px;
         ToolHeader {
             title: I18n.t("nav.proxy_check");
-            if root.width > 820px: Label { text: I18n.t("proxy.default"); font-size: 13px; color: Theme.secondary; }
-            Select {
-                width: 100px;
-                label: I18n.t("proxy.default");
-                model: ProxyCheck.protocols;
-                current-index: ProxyCheck.protocol;
-                selected(index) => { ProxyCheck.protocol = index; ProxyCheck.reset(); }
-            }
             Label { text: I18n.t("proxy.concurrency"); font-size: 13px; color: Theme.secondary; }
             Field {
                 width: 62px;
@@ -104,8 +94,9 @@ export component ProxyPage inherits Rectangle {
             rows: ProxyCheck.rows;
             headers: [I18n.t("proxy.line"), I18n.t("proxy.type"), I18n.t("proxy.host"),
                 I18n.t("proxy.port"), I18n.t("proxy.username"), I18n.t("proxy.password"),
-                I18n.t("proxy.status"), I18n.t("proxy.time"), I18n.t("proxy.reason")];
-            widths: [62, 92, 168, 70, 116, 116, 112, 108, 240];
+                I18n.t("proxy.status"), I18n.t("proxy.ping"), I18n.t("proxy.tcp"),
+                I18n.t("proxy.reason")];
+            widths: [50, 76, 138, 58, 94, 94, 82, 112, 112, 200];
             empty: I18n.t("proxy.empty");
         }
         RunLog { status: root.status; }

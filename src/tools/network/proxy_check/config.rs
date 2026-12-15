@@ -7,6 +7,7 @@ use percent_encoding::percent_decode_str;
 use reqwest::Url;
 
 pub(super) const PROTOCOLS: [&str; 4] = ["HTTP", "HTTPS", "SOCKS4", "SOCKS5"];
+const DEFAULT_CANDIDATES: [&str; 4] = ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"];
 const INVALID: &str = "@proxy.format";
 const INVALID_AUTH: &str = "@proxy.credentials_format";
 const LIMIT: usize = 4096;
@@ -15,9 +16,23 @@ const LIMIT: usize = 4096;
 #[derive(Clone)]
 pub(super) struct Endpoint {
     pub protocol: &'static str,
+    pub candidates: Vec<&'static str>,
     pub address: String,
     pub username: String,
     pub password: String,
+}
+
+impl Endpoint {
+    pub(super) fn host(&self) -> &str {
+        self.address
+            .rsplit_once(':')
+            .map_or(self.address.as_str(), |(host, _)| host)
+            .trim_matches(['[', ']'])
+    }
+
+    pub(super) fn port(&self) -> &str {
+        self.address.rsplit_once(':').map_or("", |(_, port)| port)
+    }
 }
 
 pub(super) struct Entry {
@@ -27,7 +42,6 @@ pub(super) struct Entry {
 
 pub(super) fn parse(
     text: &str,
-    default: &'static str,
     check: impl Fn() -> Result<(), Issue>,
 ) -> Result<Vec<Entry>, Issue> {
     if text.len() > TEXT_LIMIT {
@@ -47,7 +61,7 @@ pub(super) fn parse(
         }
         entries.push(Entry {
             line: i + 1,
-            endpoint: parse_line(line, default),
+            endpoint: parse_line(line),
         });
     }
     if entries.is_empty() {
@@ -56,7 +70,7 @@ pub(super) fn parse(
     Ok(entries)
 }
 
-fn parse_line(line: &str, default: &'static str) -> Result<Endpoint, &'static str> {
+fn parse_line(line: &str) -> Result<Endpoint, &'static str> {
     if line.len() > 8192 {
         return Err("@proxy.long");
     }
@@ -83,12 +97,12 @@ fn parse_line(line: &str, default: &'static str) -> Result<Endpoint, &'static st
         let scheme = if protocol.is_empty() {
             link.trim_start_matches([':', '：', ' '])
                 .split_once("://")
-                .map_or(default, |(s, _)| s)
+                .map_or("", |(s, _)| s)
         } else {
             protocol
         };
         return endpoint(
-            versioned_scheme(scheme, default),
+            scheme,
             &format!("{}:{port}", host.trim()),
             false,
             named_credentials(fields.trim_start_matches([' ', '\t', '|']))?,
@@ -99,8 +113,11 @@ fn parse_line(line: &str, default: &'static str) -> Result<Endpoint, &'static st
         return Err(INVALID_AUTH);
     }
     let value = value.trim_end();
-    let (scheme, address) = value.split_once("://").unwrap_or((default, value));
-    let explicit = value.contains("://");
+    let (scheme, address, explicit) = value
+        .split_once("://")
+        .map_or(("", value, false), |(scheme, address)| {
+            (scheme, address, true)
+        });
     let address = address.strip_suffix('/').unwrap_or(address);
     let (auth, authority) = address
         .rsplit_once('@')
@@ -110,23 +127,36 @@ fn parse_line(line: &str, default: &'static str) -> Result<Endpoint, &'static st
         Some(value) => split_credentials(value)?,
         None => named_credentials(tail)?,
     };
-    endpoint(
-        versioned_scheme(scheme, default),
-        authority,
-        explicit,
-        credentials,
-    )
+    endpoint(scheme, authority, explicit, credentials)
 }
 
-// Python 导出链接省略 SOCKS 版本，未指定时优先按 SOCKS5 解释
-fn versioned_scheme<'a>(scheme: &'a str, default: &str) -> &'a str {
-    if !scheme.eq_ignore_ascii_case("socks") {
-        scheme
-    } else if default == "SOCKS4" {
-        "SOCKS4"
-    } else {
-        "SOCKS5"
+fn candidates(scheme: &str) -> (&'static str, Vec<&'static str>) {
+    let explicit = PROTOCOLS
+        .into_iter()
+        .find(|value| value.eq_ignore_ascii_case(scheme));
+    let socks = scheme.eq_ignore_ascii_case("socks");
+    let mut protocols = Vec::with_capacity(4);
+    if let Some(protocol) = explicit {
+        protocols.push(protocol);
     }
+    if socks {
+        protocols.extend(["SOCKS5", "SOCKS4"]);
+    }
+    let fallback = match explicit {
+        Some("HTTP" | "HTTPS") => ["HTTP", "HTTPS", "SOCKS5", "SOCKS4"],
+        _ => DEFAULT_CANDIDATES,
+    };
+    for protocol in fallback {
+        if !protocols.contains(&protocol) {
+            protocols.push(protocol);
+        }
+    }
+    let label = if socks {
+        "SOCKS"
+    } else {
+        explicit.unwrap_or("UNKNOWN")
+    };
+    (label, protocols)
 }
 
 // 旧版文本中的凭据是原文，链接及竖线后的附加信息不属于密码
@@ -185,16 +215,9 @@ fn endpoint(
     explicit: bool,
     (username, password): (String, String),
 ) -> Result<Endpoint, &'static str> {
-    let protocol = PROTOCOLS
-        .into_iter()
-        .find(|s| s.eq_ignore_ascii_case(scheme))
-        .ok_or("@proxy.scheme")?;
+    let (protocol, candidates) = candidates(scheme);
     if username.contains(char::is_control) || password.contains(char::is_control) {
         return Err(INVALID_AUTH);
-    }
-    // SOCKS5 的用户名和密码长度字段各占一个字节，按 UTF-8 字节数校验
-    if protocol == "SOCKS5" && (username.len() > 255 || password.len() > 255) {
-        return Err("@proxy.socks5_length");
     }
     let authority = address.rsplit_once(']').map_or(address, |(_, port)| port);
     if address.contains(['@', '/', '?', '#', '\\', '%'])
@@ -206,7 +229,8 @@ fn endpoint(
     {
         return Err(INVALID);
     }
-    let url = Url::parse(&format!("{protocol}://{address}")).map_err(|_| INVALID)?;
+    let parse_scheme = if protocol == "HTTPS" { "https" } else { "http" };
+    let url = Url::parse(&format!("{parse_scheme}://{address}")).map_err(|_| INVALID)?;
     let host = url.host_str().ok_or(INVALID)?;
     if !host.starts_with('[')
         && (host.len() > 253
@@ -220,12 +244,25 @@ fn endpoint(
     {
         return Err(INVALID);
     }
-    let port = url.port_or_known_default().unwrap_or(1080);
+    let has_port = authority
+        .rsplit_once(':')
+        .is_some_and(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()));
+    let port = if has_port {
+        url.port_or_known_default()
+    } else {
+        match protocol {
+            "HTTP" => Some(80),
+            "HTTPS" => Some(443),
+            _ => None,
+        }
+    }
+    .ok_or(INVALID)?;
     if port == 0 {
         return Err(INVALID);
     }
     Ok(Endpoint {
         protocol,
+        candidates,
         address: format!("{host}:{port}"),
         username,
         password,
@@ -241,7 +278,6 @@ mod tests {
         let rows = parse(
             "[12:00] Socks4 | IP: proxy.test 端口: 1080 用户名: name 密码: key | 出口IP: 192.0.2.1\n\
              \nhttps://name:key@proxy.test/\n[::1]:8080\nHTTP://proxy.test\nsocks5://proxy.test:3128",
-            "SOCKS5",
             || Ok(()),
         )
         .unwrap();
@@ -258,7 +294,11 @@ mod tests {
             assert_eq!(ep.password, "key");
         }
         assert_eq!(endpoints[2].address, "[::1]:8080");
-        assert_eq!(endpoints[2].protocol, "SOCKS5");
+        assert_eq!(endpoints[2].protocol, "UNKNOWN");
+        assert_eq!(
+            endpoints[2].candidates,
+            ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"]
+        );
         assert!(endpoints[2].username.is_empty() && endpoints[2].password.is_empty());
         assert_eq!(endpoints[3].address, "proxy.test:80");
         assert_eq!(endpoints[4].address, "proxy.test:3128");
@@ -289,7 +329,7 @@ mod tests {
                 "pass",
             ),
         ] {
-            let ep = parse_line(line, "SOCKS5").unwrap();
+            let ep = parse_line(line).unwrap_or_else(|error| panic!("{line}: {error}"));
             assert_eq!(ep.address, "proxy.test:80");
             assert_eq!(ep.username, user);
             assert_eq!(ep.password, pass);
@@ -299,28 +339,51 @@ mod tests {
     #[test]
     fn legacy_socks_link_keeps_the_explicit_record_version() {
         let line = "socks://dTpwYQ==@proxy.test:80";
-        assert_eq!(parse_line(line, "HTTP").unwrap().protocol, "SOCKS5");
-        assert_eq!(parse_line(line, "SOCKS4").unwrap().protocol, "SOCKS4");
+        let ep = parse_line(line).unwrap_or_else(|error| panic!("{line}: {error}"));
+        assert_eq!(ep.protocol, "SOCKS");
+        assert_eq!(ep.candidates, ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"]);
         let line = format!("Socks4 IP: proxy.test 端口: 80 用户名: u 密码: pa 链接: {line}");
-        let ep = parse_line(&line, "SOCKS5").unwrap();
+        let ep = parse_line(&line).unwrap_or_else(|error| panic!("{line}: {error}"));
         assert_eq!(ep.protocol, "SOCKS4");
+        assert_eq!(ep.candidates, ["SOCKS4", "SOCKS5", "HTTP", "HTTPS"]);
         assert_eq!(ep.password, "pa");
     }
 
     #[test]
-    fn socks5_checks_both_fields_in_bytes_after_decoding() {
+    fn unknown_and_unsupported_protocols_use_python_fallback_order() {
+        assert_eq!(
+            parse_line("proxy.test:1080").unwrap().candidates,
+            ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"]
+        );
+        assert_eq!(
+            parse_line("ftp://proxy.test:21").unwrap().candidates,
+            ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"]
+        );
+        assert_eq!(
+            parse_line("http://proxy.test:80").unwrap().candidates,
+            ["HTTP", "HTTPS", "SOCKS5", "SOCKS4"]
+        );
+        assert_eq!(
+            parse_line("https://proxy.test:443").unwrap().candidates,
+            ["HTTPS", "HTTP", "SOCKS5", "SOCKS4"]
+        );
+        assert_eq!(
+            parse_line("socks5://proxy.test:1080").unwrap().candidates,
+            ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"]
+        );
+    }
+
+    #[test]
+    fn long_socks5_credentials_can_still_fall_back_to_other_protocols() {
         let max = "字".repeat(85);
         let line = format!("{max}:{max}@[::1]:1080");
-        assert!(parse_line(&line, "SOCKS5").is_ok());
+        assert!(parse_line(&line).is_ok());
         for line in [
             format!("u:{max}%21@host:1080"),
             format!("{max}a:p@host:1080"),
         ] {
-            assert!(matches!(
-                parse_line(&format!("socks5://{line}"), "HTTP"),
-                Err("@proxy.socks5_length")
-            ));
-            assert!(parse_line(&line, "HTTP").is_ok());
+            assert!(parse_line(&format!("socks5://{line}")).is_ok());
+            assert!(parse_line(&line).is_ok());
         }
     }
 
@@ -331,7 +394,6 @@ mod tests {
             "secret:0",
             "secret:65536",
             "http://secret:",
-            "ftp://secret:21",
             "http://example.org/secret",
             "https://example.org?secret",
             "出口IP: secret 端口: 80",
@@ -340,14 +402,11 @@ mod tests {
             "http://secret!@proxy.test",
             "https://proxy.test | 用户名: secret",
         ] {
-            let rows = parse(&format!("{line}\nlocalhost:1080"), "HTTP", || Ok(())).unwrap();
-            assert!(matches!(
-                rows[0].endpoint,
-                Err(INVALID | INVALID_AUTH | "@proxy.scheme")
-            ));
+            let rows = parse(&format!("{line}\nlocalhost:1080"), || Ok(())).unwrap();
+            assert!(matches!(rows[0].endpoint, Err(INVALID | INVALID_AUTH)));
             assert!(rows[1].endpoint.is_ok());
         }
-        assert!(parse(&"a:1\n".repeat(LIMIT + 1), "HTTP", || Ok(())).is_err());
-        assert!(parse("a:1", "HTTP", || Err(Issue::new("tool.cancelled"))).is_err());
+        assert!(parse(&"a:1\n".repeat(LIMIT + 1), || Ok(())).is_err());
+        assert!(parse("a:1", || Err(Issue::new("tool.cancelled"))).is_err());
     }
 }

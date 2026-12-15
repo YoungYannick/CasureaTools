@@ -268,6 +268,7 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     assert_eq!(ui.get_invalid(), 1);
     let first = ui.get_rows().row_data(0).unwrap();
+    assert_eq!(first.cells.row_count(), 10);
     assert_eq!(first.cells.row_data(2).unwrap(), "127.0.0.1");
     assert_eq!(first.cells.row_data(3).unwrap(), addr.port().to_string());
     assert_eq!(first.cells.row_data(4).unwrap(), "demo");
@@ -298,14 +299,22 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
         let start = Instant::now();
         let stream = loop {
             match listener.accept() {
-                Ok((stream, _)) => break stream,
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream.set_read_timeout(Some(limit)).unwrap();
+                    let mut prefix = [0];
+                    match stream.peek(&mut prefix) {
+                        Ok(0) => continue,
+                        Ok(_) => break stream,
+                        Err(error) => panic!("回环代理读取请求失败：{error}"),
+                    }
+                }
                 Err(e) if e.kind() == ErrorKind::WouldBlock && start.elapsed() < limit => {
                     std::thread::sleep(Duration::from_millis(2));
                 }
                 Err(e) => panic!("回环代理未收到请求：{e}"),
             }
         };
-        stream.set_nonblocking(false).unwrap();
         stream.set_read_timeout(Some(limit)).unwrap();
         let mut authenticated = false;
         for line in BufReader::new(&stream).lines() {
@@ -328,10 +337,15 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let pair = [accept(), accept()];
     pair.into_iter().for_each(reject);
     settle(jobs);
+    for id in [0, 2] {
+        let row = ui.get_rows().iter().find(|row| row.id == id).unwrap();
+        assert!(row.cells.row_data(7).unwrap().parse::<f64>().is_ok());
+        assert!(row.cells.row_data(8).unwrap().parse::<f64>().is_ok());
+    }
     let rejected = || {
         ui.get_rows()
             .iter()
-            .filter(|r| r.cells.row_data(8).unwrap() == "@proxy.auth")
+            .filter(|r| r.cells.row_data(9).unwrap() == "@proxy.auth")
             .map(|r| r.id)
             .collect::<Vec<_>>()
     };
@@ -388,7 +402,8 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
         "用户名".into(),
         "密码".into(),
         "状态".into(),
-        "耗时 (ms)".into(),
+        "Ping 延迟 (ms)".into(),
+        "TCP 延迟 (ms)".into(),
         "失败原因".into(),
     ]));
     results.invoke_output(
