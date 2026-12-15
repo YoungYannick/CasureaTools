@@ -143,10 +143,10 @@ export component ImageCodecPage inherits Rectangle {
             }
         }
         HorizontalLayout {
-            spacing: 12px;
-            PicturePanel { horizontal-stretch: 1; show-busy: wait.show; }
+            spacing: Tools.pane-gap;
+            PicturePanel { width: Tools.pane-width(root.width); show-busy: wait.show; }
             Editor {
-                horizontal-stretch: 1;
+                width: Tools.pane-width(root.width);
                 title: "Base64";
                 slot-id: ImageCodec.editor-slot;
                 pending: ImageCodec.busy && !ImageCodec.restoring;

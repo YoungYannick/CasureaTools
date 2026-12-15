@@ -204,8 +204,9 @@ export component DiffPage inherits Rectangle {
         HorizontalLayout {
             height: root.expanded ? 0px : root.has-input ? root.height * 0.42 : root.height - 48px;
             visible: !root.expanded;
-            spacing: 12px;
+            spacing: Tools.pane-gap;
             Editor {
+                width: Tools.pane-width(root.width);
                 slot-id: "diff-left";
                 title: I18n.t("diff.original");
                 text <=> Diff.original;
@@ -213,6 +214,7 @@ export component DiffPage inherits Rectangle {
                 edited(_) => { root.edit(); }
             }
             Editor {
+                width: Tools.pane-width(root.width);
                 slot-id: "diff-right";
                 title: I18n.t("diff.updated");
                 text <=> Diff.updated;
@@ -272,8 +274,9 @@ export component DiffPage inherits Rectangle {
         HorizontalLayout {
             visible: Diff.ready;
             vertical-stretch: 1;
-            spacing: 12px;
+            spacing: Tools.pane-gap;
             left := ComparedPane {
+                width: Tools.pane-width(root.width);
                 title: I18n.t("diff.original");
                 ready: root.ready;
                 filtered: root.filtered && root.total > 0;
@@ -281,6 +284,7 @@ export component DiffPage inherits Rectangle {
                 changed scroll-y => { if root.sync && right.scroll-y != self.scroll-y { right.scroll-y = self.scroll-y; } }
             }
             right := ComparedPane {
+                width: Tools.pane-width(root.width);
                 title: I18n.t("diff.updated");
                 ready: root.ready;
                 right-side: true;

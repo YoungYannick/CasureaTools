@@ -2,6 +2,11 @@ import { Label } from "controls.slint";
 
 export global Tools {
     in property <[string]> encodings;
+    out property <length> pane-gap: 12px;
+    // 只依赖页面宽度，避免文字和图片的首选尺寸改变左右分界
+    public pure function pane-width(available: length) -> length {
+        return max(0px, (available - self.pane-gap) / 2);
+    }
     callback copy(string);
     callback paste() -> string;
     callback notice(string);

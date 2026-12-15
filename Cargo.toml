@@ -5,51 +5,72 @@ edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
 
+[lib]
+name = "casurea_tools"
+doctest = false
+
+[[bin]]
+name = "CasureaTools"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+desktop = [
+    "dep:arboard", "dep:base64", "dep:chrono", "dep:croner", "dep:dunce", "dep:encoding_rs",
+    "dep:hmac", "dep:html-escape", "dep:icu_locale_core", "dep:image", "dep:md-5", "dep:noyalib",
+    "dep:num-bigint", "dep:open", "dep:pulldown-cmark", "dep:rand", "dep:rfd", "dep:serde",
+    "dep:sha1", "dep:similar", "dep:slint", "dep:sysinfo", "dep:tokio", "dep:toml", "dep:uuid",
+    "dep:libloading", "dep:windows", "dep:wmi", "dep:slint-build", "dep:winres",
+]
+
 [dependencies]
-arboard = { version = "3.7", default-features = false }
-base64 = "0.22"
-chrono = "0.4"
 crc32fast = "1"
-croner = "5"
-dunce = "1"
-encoding_rs = "0.8"
 flate2 = "1"
-hmac = "0.12"
-html-escape = "0.2"
-icu_locale_core = { version = "2", features = ["alloc"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
-md-5 = "0.10"
-noyalib = { version = "=0.0.65", default-features = false, features = ["std", "lossless-u64"] }
-num-bigint = "0.4"
-open = "5"
-pulldown-cmark = { version = "0.13", default-features = false }
-rand = "0.8"
-rfd = { version = "0.18", default-features = false }
-serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-sha1 = "0.10"
 sha2 = "0.10"
-similar = "2.7"
-slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-software", "unstable-winit-030", "accessibility"] }
-sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 tempfile = "3"
-tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
-toml = "1"
-uuid = { version = "1", features = ["v4", "v5", "v7"] }
+
+# 单独构建打包工具时跳过桌面程序及其构建依赖
+arboard = { version = "3.7", optional = true, default-features = false }
+base64 = { version = "0.22", optional = true }
+chrono = { version = "0.4", optional = true }
+croner = { version = "5", optional = true }
+dunce = { version = "1", optional = true }
+encoding_rs = { version = "0.8", optional = true }
+hmac = { version = "0.12", optional = true }
+html-escape = { version = "0.2", optional = true }
+icu_locale_core = { version = "2", optional = true, features = ["alloc"] }
+image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
+md-5 = { version = "0.10", optional = true }
+noyalib = { version = "=0.0.65", optional = true, default-features = false, features = ["std", "lossless-u64"] }
+num-bigint = { version = "0.4", optional = true }
+open = { version = "5", optional = true }
+pulldown-cmark = { version = "0.13", optional = true, default-features = false }
+rand = { version = "0.8", optional = true }
+rfd = { version = "0.18", optional = true, default-features = false }
+serde = { version = "1", optional = true, features = ["derive"] }
+sha1 = { version = "0.10", optional = true }
+similar = { version = "2.7", optional = true }
+slint = { version = "=1.19.1", optional = true, default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-software", "unstable-winit-030", "accessibility"] }
+sysinfo = { version = "0.40.5", optional = true, default-features = false, features = ["system"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "time", "sync"] }
+toml = { version = "1", optional = true }
+uuid = { version = "1", optional = true, features = ["v4", "v5", "v7"] }
 
 [target.'cfg(windows)'.dependencies]
-libloading = "0.8"
-windows = { version = "0.62", features = [
+libloading = { version = "0.8", optional = true }
+windows = { version = "0.62", optional = true, features = [
     "Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
     "Win32_Devices_Display", "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_System_Registry", "Win32_System_IO", "Win32_System_Ioctl", "Win32_Storage_FileSystem",
     "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging",
 ] }
-wmi = { version = "0.18.4", default-features = false }
+wmi = { version = "0.18.4", optional = true, default-features = false }
 
 [build-dependencies]
-slint-build = "=1.19.1"
-winres = "0.1"
+slint-build = { version = "=1.19.1", optional = true }
+winres = { version = "0.1", optional = true }
 
 [dev-dependencies]
 i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
@@ -60,7 +81,8 @@ debug = 0
 
 [profile.release]
 opt-level = "s"
-lto = true
+# 让两种 CRT 直接复用已优化的桌面程序库，避免链接时再次优化整个程序
+lto = false
 codegen-units = 1
 strip = "symbols"
 panic = "unwind"

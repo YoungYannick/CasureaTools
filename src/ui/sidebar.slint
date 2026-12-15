@@ -6,6 +6,7 @@ import { I18n, Theme } from "theme.slint";
 
 // 侧栏伸缩时只改变右侧空间，所有图标始终对齐收起后的中心线
 global SidebarMetrics {
+    out property <length> expanded-width: 220px;
     out property <length> collapsed-width: 56px;
     out property <length> inset: 8px;
     out property <length> icon-column: collapsed-width - 2 * inset;
@@ -182,7 +183,7 @@ export component Sidebar inherits Rectangle {
     callback open-search();
     callback navigate(NavPage);
     callback preferences();
-    width: collapsed ? SidebarMetrics.collapsed-width : 196px;
+    width: collapsed ? SidebarMetrics.collapsed-width : SidebarMetrics.expanded-width;
     background: Theme.sidebar;
     animate width { duration: Theme.sidebar-duration; easing: ease-in-out; }
     animate background { duration: 140ms; easing: ease-in-out; }

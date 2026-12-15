@@ -129,9 +129,9 @@ export component TransformPage inherits Rectangle {
             }
         }
         HorizontalLayout {
-            spacing: 12px;
+            spacing: Tools.pane-gap;
             left := Editor {
-                horizontal-stretch: 1;
+                width: Tools.pane-width(root.width);
                 title: root.left-title;
                 slot-id: root.id;
                 pending: root.reverse && root.result.busy;
@@ -140,7 +140,7 @@ export component TransformPage inherits Rectangle {
                 edited(_) => { root.reverse = false; root.refresh(); }
             }
             right := Editor {
-                horizontal-stretch: 1;
+                width: Tools.pane-width(root.width);
                 title: root.right-title;
                 slot-id: root.id + "-result";
                 pending: !root.reverse && root.result.busy;

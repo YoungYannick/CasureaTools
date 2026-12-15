@@ -2,7 +2,10 @@ use super::*;
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let window = app.window();
-    let drag = |x, gutter| {
+    let [left, right] = editor_panes(app);
+    let drag = |pane: &std::ops::Range<f32>| {
+        let x = pane.end - 9.;
+        let gutter = pane.start as usize + 6;
         // 只比较行号区域，避免将焦点、光标或滚动条的动画误认为内容移动
         let numbers = || {
             i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
@@ -27,11 +30,11 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
         assert!(before != numbers(), "高亮结果的滚动条应可拖动，x={x}");
     };
-    click(app, 890., 185.);
-    drag(723., 218);
+    click(app, right.start + 120., 185.);
+    drag(&left);
 
     // 点击 JSON 结果后全选、复制、替换，再粘贴原文触发反向转换
-    click(app, 350., 180.);
+    click(app, left.start + 120., 180.);
     let ctrl = |letter| {
         window.dispatch_event(WindowEvent::KeyPressed {
             text: Key::Control.into(),
@@ -50,5 +53,5 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let rows = app.global::<crate::Transform>().get_items();
     let result = rows.iter().find(|row| row.id == "json_yaml").unwrap();
     assert!(result.output.contains("entry99:"));
-    drag(1255., 750);
+    drag(&right);
 }

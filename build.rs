@@ -1,10 +1,14 @@
+#[cfg(feature = "desktop")]
 #[path = "src/product.rs"]
 mod product;
+#[cfg(feature = "desktop")]
 #[path = "src/version.rs"]
 mod version;
 
+#[cfg(feature = "desktop")]
 use std::{env, fs, path::PathBuf};
 
+#[cfg(feature = "desktop")]
 fn embed_locales() {
     const DIRECTORY: &str = "assets/i18n";
     // 监控目录本身，新增、删除和重命名词典时都需要更新清单
@@ -33,6 +37,7 @@ fn embed_locales() {
     fs::write(out.join("locales.rs"), sources).expect("无法写入内置词典清单");
 }
 
+#[cfg(feature = "desktop")]
 fn input(key: &str) -> String {
     println!("cargo:rerun-if-env-changed={key}");
     let value = std::env::var(key).unwrap_or_default();
@@ -45,6 +50,12 @@ fn input(key: &str) -> String {
     value
 }
 
+#[cfg(not(feature = "desktop"))]
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+}
+
+#[cfg(feature = "desktop")]
 fn main() {
     embed_locales();
     let tag = input("APP_VERSION");

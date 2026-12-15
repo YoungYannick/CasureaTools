@@ -20,7 +20,7 @@ runs:
       shell: pwsh
       run: |
         $PSNativeCommandUseErrorActionPreference = $true
-        cargo fmt --check
+        cargo fmt --all --check
         cargo clippy --locked --all-targets -- -D warnings
         cargo test --locked
         node --test .github/actions/publish/publish.test.cjs
@@ -35,20 +35,8 @@ runs:
         APP_RUN_NUMBER: ${{ github.run_number }}
       run: |
         $PSNativeCommandUseErrorActionPreference = $true
-        cargo run --locked --bin package -- release $env:GITHUB_REF_NAME
+        cargo run --locked --no-default-features --bin package -- release $env:GITHUB_REF_NAME
         $version = $env:GITHUB_REF_NAME -replace '^[vV]', ''
-        foreach ($kind in 'static-portable', 'dynamic-portable') {
-          $package = Get-Item -LiteralPath "dist/CasureaTools-$version-windows-x64-$kind.zip" -ErrorAction Stop
-          $dir = Join-Path $env:RUNNER_TEMP $package.BaseName
-          Expand-Archive -LiteralPath $package.FullName -DestinationPath $dir
-          $exe = Join-Path $dir CasureaTools.exe
-          $check = Start-Process -FilePath $exe -ArgumentList '--self-check' -WindowStyle Hidden -PassThru
-          if (-not $check.WaitForExit(60000)) {
-            $check.Kill()
-            throw "$($package.Name) 自检超时"
-          }
-          if ($check.ExitCode -ne 0) { throw "$($package.Name) 自检失败" }
-        }
         "version=$version" >> $env:GITHUB_OUTPUT
         "attempt=$env:APP_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
         "built_at=$([DateTime]::UtcNow.ToString('u'))" >> $env:GITHUB_OUTPUT

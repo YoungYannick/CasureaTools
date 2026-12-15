@@ -96,10 +96,10 @@ node --test .github/actions/publish/publish.test.cjs
 ### 打包与发布
 
 ```powershell
-cargo run --locked --bin package -- local
+cargo run --locked --no-default-features --bin package -- local
 ```
 
-打包工具分别构建静态版和动态版，逐包检查可执行文件的架构、GUI 子系统、版本资源和运行库依赖，解压并运行 `--self-check`。全部通过后将两个 ZIP、`manifest.json` 和 `SHA256SUMS` 写入 `dist/`
+`--no-default-features` 仅在编译打包工具时跳过桌面依赖。打包工具将桌面程序库编译一次，依次链接静态版和动态版，逐包检查架构、GUI 子系统、版本资源和运行库依赖，解压并运行 `--self-check`。全部通过后将两个 ZIP、`manifest.json` 和 `SHA256SUMS` 写入 `dist/`
 
 GitHub Actions 仅在推送正式版本标签时启动发布流程。标签采用 `年.月.日.序号` 格式，可带 `v` 或 `V` 前缀，例如 `v2026.12.14.1`
 
@@ -129,7 +129,7 @@ CasureaTools/
 │   │       ├── publish.cjs         校验产物并发布正式版本
 │   │       └── publish.test.cjs    发布流程模拟测试
 │   └── workflows/
-│   │   └── release.yml             正式标签工作流
+│       └── release.yml             正式标签工作流
 ├── assets/
 │   ├── about/
 │   │   └── changelog.md            关于页版本日志
@@ -142,6 +142,7 @@ CasureaTools/
 │   └── navigation.toml             可用页面、图标及导航顺序
 ├── src/
 │   ├── main.rs                     桌面程序入口
+│   ├── lib.rs                      两种便携包共用的桌面程序库
 │   ├── app.rs                      窗口生命周期、界面回调和后台任务
 │   ├── app/
 │   │   ├── geometry.rs             窗口位置、缩放和多屏恢复
@@ -239,7 +240,7 @@ CasureaTools/
 │   │   ├── search.slint            搜索浮层
 │   │   ├── sidebar.slint           侧边栏
 │   │   ├── theme.slint             主题色、动效时长和翻译绑定
-│   │   ├── toolkit.slint           工具页标题栏和输入延时处理
+│   │   ├── toolkit.slint           工具页标题栏、双栏布局和输入延时处理
 │   │   └── transform.slint         双栏转换页面
 │   ├── preview.rs                  离屏界面与交互测试
 │   ├── preview/                    离屏测试的辅助场景
@@ -251,7 +252,7 @@ CasureaTools/
 ├── Cargo.lock                      依赖版本锁定
 ├── Cargo.toml                      工程定义和依赖
 ├── README.md                       使用和开发说明
-├── rust-toolchain.toml             Rust 工具链与组件
+└── rust-toolchain.toml             Rust 工具链与组件
 ```
 
 </details>

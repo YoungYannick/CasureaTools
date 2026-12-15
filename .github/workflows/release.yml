@@ -13,6 +13,8 @@ jobs:
   build:
     if: github.event.deleted != true
     runs-on: windows-2025
+    env:
+      CARGO_INCREMENTAL: '0'
     outputs:
       attempt: ${{ steps.build.outputs.attempt }}
       built_at: ${{ steps.build.outputs.built_at }}
@@ -20,7 +22,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/build
         id: build

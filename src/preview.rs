@@ -337,6 +337,14 @@ fn settle(jobs: &crate::tools::Jobs) {
     }
 }
 
+fn editor_panes(app: &AppWindow) -> [std::ops::Range<f32>; 2] {
+    let window = app.window();
+    let right = window.size().to_logical(window.scale_factor()).width - 16.;
+    let split = app.get_split_x();
+    let gap = app.global::<crate::Tools>().get_pane_gap() / 2.;
+    [2. * split - right..split - gap, split + gap..right]
+}
+
 fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
     use crate::{Cron, Diff, EditorBus, HashTool, ImageCodec, Transform};
     let send = |slot: &str, value: &str| {
@@ -367,6 +375,7 @@ fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
     edit("base64_text", "abc");
     assert_eq!(result("base64_text").output, "YWJj");
     // 比较结果栏首行的实际像素，检查等待输入和后台处理时是否闪空或移位
+    let x = editor_panes(app)[1].start as usize + 45;
     let first_line = || {
         app.window().request_redraw();
         let frame = app.window().take_snapshot().unwrap();
@@ -375,7 +384,7 @@ fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
             .chunks(frame.width() as usize)
             .skip(92)
             .take(25)
-            .flat_map(|row| &row[790..900])
+            .flat_map(|row| &row[x..x + 110])
             .copied()
             .collect::<Vec<_>>()
     };

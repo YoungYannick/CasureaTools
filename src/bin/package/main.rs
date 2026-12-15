@@ -76,12 +76,18 @@ impl Build {
         let root = env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| "target".into());
-        let dir = root.join(if is_static { "static" } else { "dynamic" });
+        let (variant, crt) = if is_static {
+            ("static", "target-feature=+crt-static")
+        } else {
+            ("dynamic", "target-feature=-crt-static")
+        };
+        let dir = root.join(variant);
         let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        // 明确指定目标，仅把 CRT 设置传给目标程序，不改变构建脚本的链接方式
+        // 当前依赖不按 CRT 编译原生代码，新增原生依赖时需复核两种链接方式
+        // 只给最终程序传递 CRT 参数，共享中间产物并分别输出两个 EXE
         let status = Command::new(cargo)
             .args([
-                "build",
+                "rustc",
                 "--locked",
                 "--release",
                 "--bin",
@@ -91,15 +97,10 @@ impl Build {
             ])
             .arg("--target-dir")
             .arg(&dir)
+            .args(["--", "-C", crt])
+            .env("CARGO_BUILD_BUILD_DIR", root.join("portable"))
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
-            .env(
-                "RUSTFLAGS",
-                if is_static {
-                    "-C target-feature=+crt-static"
-                } else {
-                    ""
-                },
-            )
+            .env("RUSTFLAGS", "")
             .env("APP_CHANNEL", self.channel)
             .env(
                 "APP_VERSION",
@@ -113,7 +114,11 @@ impl Build {
             .env("APP_RUN_NUMBER", &self.run_number)
             .status()?;
         if !status.success() {
-            return Err(format!("构建失败：{}，{status}", dir.display()).into());
+            return Err(format!(
+                "{} 构建失败，Cargo 返回 {status}，请修复上方编译错误后重试",
+                dir.display()
+            )
+            .into());
         }
         let exe = fs::read(dir.join(TARGET).join("release").join(APP))?;
         let imports = pe::inspect(&exe, &self.version, is_static)?;
