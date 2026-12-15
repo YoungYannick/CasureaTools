@@ -15,8 +15,10 @@ global SidebarMetrics {
 export component NavItem inherits Action {
     in property <string> icon;
     in property <bool> collapsed;
+    in property <bool> indented;
     in property <string> suffix;
     in property <bool> emphasized;
+    private property <length> indent: self.indented ? 14px : 0px;
     tip: root.collapsed || caption.preferred-width > caption.width ? self.label : "";
     height: 34px;
     if self.selected: Rectangle {
@@ -27,7 +29,7 @@ export component NavItem inherits Action {
         background: Theme.ink;
     }
     Icon {
-        x: (SidebarMetrics.icon-column - self.width) / 2;
+        x: (SidebarMetrics.icon-column - self.width) / 2 + root.indent;
         width: 17px;
         height: 17px;
         text: root.icon;
@@ -37,7 +39,7 @@ export component NavItem inherits Action {
     caption := Label {
         visible: parent.width >= 85px + trailing.width;
         opacity: clamp((parent.width - 85px - trailing.width) / 52px, 0, 1);
-        x: SidebarMetrics.icon-column;
+        x: SidebarMetrics.icon-column + root.indent;
         width: max(0px, parent.width - self.x - 10px - trailing.width);
         text: root.label;
         color: root.framed ? Theme.secondary : Theme.ink;
@@ -126,6 +128,8 @@ component Category inherits Rectangle {
         for item[index] in root.group.pages: NavItem {
             x: 0; y: index * root.row-height; width: parent.width;
             height: root.row-height - 2px;
+            icon: item.icon;
+            indented: true;
             label: I18n.t(item.title-key);
             selected: root.page.id == item.id;
             keyboard: root.showing;

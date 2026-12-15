@@ -17,13 +17,13 @@ related = ["about.changelog"]
 
 [[group]]
 id = "convert"
-icon = "\uE8AB"
+icon = "\uE895"
 [[group.pages]]
 id = "json_yaml"
 icon = "\uE943"
 [[group.pages]]
 id = "timestamp"
-icon = "\uE823"
+icon = "\uE916"
 [[group.pages]]
 id = "radix"
 icon = "\uE8EF"
@@ -39,43 +39,43 @@ id = "html"
 icon = "\uE943"
 [[group.pages]]
 id = "url"
-icon = "\uE71B"
+icon = "\uE774"
 [[group.pages]]
 id = "base64_text"
 icon = "\uE8A5"
 [[group.pages]]
 id = "base64_image"
-icon = "\uEB9F"
+icon = "\uE8B9"
 
 [[group]]
 id = "generate"
-icon = "\uE710"
+icon = "\uE8FB"
 [[group.pages]]
 id = "hash"
-icon = "\uE72E"
+icon = "\uE928"
 [[group.pages]]
 id = "password"
-icon = "\uE8D7"
+icon = "\uE72E"
 [[group.pages]]
 id = "uuid"
-icon = "\uE8EC"
+icon = "\uE928"
 
 [[group]]
 id = "text"
 icon = "\uE8A5"
 [[group.pages]]
 id = "diff"
-icon = "\uE8B1"
+icon = "\uE89A"
 
 [[group]]
 id = "network"
-icon = "\uE968"
-[[group.pages]]
-id = "proxy_check"
 icon = "\uE774"
 [[group.pages]]
+id = "proxy_check"
+icon = "\uE9D9"
+[[group.pages]]
 id = "asn_cidr"
-icon = "\uE8CE"
+icon = "\uE909"
 [[group.pages]]
 id = "open_port"
 icon = "\uE839"
@@ -86,5 +86,5 @@ id = "system"
 icon = "\uE770"
 [[group.pages]]
 id = "window_info"
-icon = "\uE8B3"
+icon = "\uE78B"
 related = ["window_info.handle", "window_info.process", "window_info.module"]
