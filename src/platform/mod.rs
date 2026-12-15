@@ -29,6 +29,35 @@ pub(crate) enum TerminateError {
     Failed,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WindowInfo {
+    pub handle: String,
+    pub title: String,
+    pub class_name: String,
+    pub class_atom: String,
+    pub style: String,
+    pub ex_style: String,
+    pub window_id: String,
+    pub thread_id: String,
+    pub parent_handle: String,
+    pub parent_title: String,
+    pub parent_class: String,
+    pub process_id: String,
+    pub process_name: String,
+    pub process_path: String,
+    pub instance_handle: String,
+    pub module_name: String,
+    pub module_path: String,
+    pub message: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PickResult {
+    Picking,
+    Cancelled,
+    Finished(Option<usize>),
+}
+
 #[cfg(windows)]
 mod windows;
 
@@ -36,6 +65,8 @@ mod windows;
 pub(crate) use windows::ports::{local_ports, terminate_owner};
 #[cfg(windows)]
 pub(crate) use windows::window::show_maximized;
+#[cfg(windows)]
+pub(crate) use windows::window_info::{WindowPicker, inspect_window};
 
 #[cfg(not(windows))]
 pub(crate) fn local_ports() -> Result<(Vec<LocalPort>, bool), ()> {
@@ -45,4 +76,25 @@ pub(crate) fn local_ports() -> Result<(Vec<LocalPort>, bool), ()> {
 #[cfg(not(windows))]
 pub(crate) fn terminate_owner(_: &LocalPort) -> Result<(), TerminateError> {
     Err(TerminateError::Denied)
+}
+
+#[cfg(not(windows))]
+pub(crate) struct WindowPicker;
+
+#[cfg(not(windows))]
+impl WindowPicker {
+    pub fn start(_: &slint::Window) -> Result<Self, &'static str> {
+        Err("window_info.unsupported")
+    }
+
+    pub fn poll(&mut self, _: bool) -> PickResult {
+        PickResult::Cancelled
+    }
+
+    pub fn cancel(&mut self) {}
+}
+
+#[cfg(not(windows))]
+pub(crate) fn inspect_window(_: usize, _: bool) -> Result<WindowInfo, &'static str> {
+    Err("window_info.unsupported")
 }

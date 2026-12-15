@@ -3,6 +3,7 @@ mod convert;
 mod editor;
 mod generate;
 mod network;
+mod system;
 mod text;
 mod transform;
 
@@ -16,7 +17,7 @@ pub use crate::services::{
 };
 use crate::{
     AppWindow, AsnCidr, Cron, Diff, HashTool, I18n, ImageCodec, OpenPort, Password, ProxyCheck,
-    Radix, Timestamp, TimestampAction, Tools, Transform, UuidTool,
+    Radix, Timestamp, TimestampAction, Tools, Transform, UuidTool, WindowInspector,
 };
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::{
@@ -128,6 +129,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
     codec::base64_image::install(app, jobs);
     text::diff::install(app, jobs);
     network::install(app, jobs);
+    system::install(app);
     sync_preferences(app, preferences);
 }
 
@@ -207,6 +209,10 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
     app.global::<AsnCidr>().set_large(preferences.asn.large);
     app.global::<OpenPort>()
         .set_protocol(preferences.open_port.protocol.index());
+    app.global::<WindowInspector>()
+        .set_top_only(preferences.window_info.top_only);
+    app.global::<WindowInspector>()
+        .set_hexadecimal(preferences.window_info.hexadecimal);
 }
 
 pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
@@ -325,6 +331,8 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
     if let Some(protocol) = PortProtocol::from_index(app.global::<OpenPort>().get_protocol()) {
         preferences.open_port.protocol = protocol;
     }
+    preferences.window_info.top_only = app.global::<WindowInspector>().get_top_only();
+    preferences.window_info.hexadecimal = app.global::<WindowInspector>().get_hexadecimal();
 }
 
 // Winit 为同一次拖放逐个发送文件事件，合并后再提交给对应页面

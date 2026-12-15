@@ -71,6 +71,7 @@ pub struct ToolPreferences {
     pub proxy: ProxySettings,
     pub asn: AsnSettings,
     pub open_port: OpenPortSettings,
+    pub window_info: WindowInfoSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -342,6 +343,12 @@ pub struct OpenPortSettings {
     pub protocol: PortProtocol,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WindowInfoSettings {
+    pub top_only: bool,
+    pub hexadecimal: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PortProtocol {
@@ -476,6 +483,10 @@ impl Default for ToolPreferences {
             asn: AsnSettings { large: false },
             open_port: OpenPortSettings {
                 protocol: PortProtocol::All,
+            },
+            window_info: WindowInfoSettings {
+                top_only: false,
+                hexadecimal: true,
             },
         }
     }
@@ -649,6 +660,7 @@ impl Config {
                         read_tool!(tools, proxy => concurrency);
                         read_tool!(tools, asn => large);
                         read_tool!(tools, open_port => protocol);
+                        read_tool!(tools, window_info => top_only, hexadecimal);
                     } else {
                         invalid = true;
                     }
@@ -742,6 +754,8 @@ mod tests {
         config.tools.password.length = 24;
         config.tools.url.mode = UrlMode::Form;
         config.tools.uuid.version = UuidVersion::V5;
+        config.tools.window_info.top_only = true;
+        config.tools.window_info.hexadecimal = false;
         config.save(&paths).unwrap();
         let (loaded, warning) = Config::load(&paths).unwrap();
         assert!(warning.is_none());

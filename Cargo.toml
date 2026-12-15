@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -70,9 +70,11 @@ libloading = { version = "0.8", optional = true }
 windows = { version = "0.62", optional = true, features = [
     "Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
     "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_Threading",
+    "Win32_System_LibraryLoader",
     "Win32_Devices_Display", "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_System_Registry", "Win32_System_IO", "Win32_System_Ioctl", "Win32_Storage_FileSystem",
     "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
 ] }
 wmi = { version = "0.18.4", optional = true, default-features = false }
 

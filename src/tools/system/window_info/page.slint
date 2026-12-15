@@ -1,0 +1,139 @@
+import { Button, Check, IconButton, Label, Panel } from "../../../ui/controls.slint";
+import { Icons, Icon } from "../../../ui/icons.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
+
+export struct WindowInfoRow {
+    key: string,
+    value: string,
+}
+
+export global WindowInspector {
+    in-out property <bool> top-only;
+    in-out property <bool> hexadecimal;
+    in property <bool> picking;
+    in property <bool> has-selection;
+    in property <string> message;
+    in property <[WindowInfoRow]> window-rows;
+    in property <[WindowInfoRow]> parent-rows;
+    in property <[WindowInfoRow]> process-rows;
+    in property <[WindowInfoRow]> module-rows;
+    callback pick();
+    callback copy-all();
+}
+
+component InfoRow inherits Rectangle {
+    in property <WindowInfoRow> item;
+    in property <bool> multiline;
+    height: self.multiline ? 70px : 37px;
+    Label {
+        x: 14px;
+        width: 144px;
+        text: I18n.t(root.item.key);
+        color: Theme.secondary;
+        font-size: 13px;
+    }
+    Label {
+        x: 166px;
+        y: root.multiline ? 4px : 0px;
+        width: parent.width - 202px;
+        height: root.multiline ? parent.height - 8px : parent.height;
+        text: root.item.value == "" ? "—" : root.item.value;
+        color: root.item.value == "" ? Theme.disabled : Theme.ink;
+        font-family: "Consolas";
+        wrap: root.multiline ? char-wrap : no-wrap;
+        overflow: root.multiline ? clip : elide;
+        vertical-alignment: center;
+        if root.item.value != "": Tooltip { text: @markdown("\{root.item.value}"); }
+    }
+    if root.item.value != "": IconButton {
+        x: parent.width - 38px;
+        y: (parent.height - self.height) / 2;
+        width: 28px;
+        height: 28px;
+        icon: Icons.copy;
+        label: I18n.t(root.item.key);
+        clicked => { Tools.copy(root.item.value); }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width - 28px;
+        x: 14px;
+        height: 1px;
+        background: Theme.divider;
+    }
+}
+
+component Section inherits Panel {
+    in property <[WindowInfoRow]> rows;
+    in property <bool> multiline;
+    height: rows.length * 37px + (self.multiline ? 66px : 0px) + 39px;
+    for item[index] in rows: InfoRow {
+        item: item;
+        multiline: root.multiline && (index == 4 || index == 5);
+        y: index * 37px + (root.multiline && index > 4 ? 33px : 0px) + (root.multiline && index > 5 ? 33px : 0px);
+        width: parent.width;
+    }
+}
+
+export component WindowInspectorPage inherits Rectangle {
+    private property <string> status: WindowInspector.message == "" ? "" : I18n.t(WindowInspector.message);
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.window_info");
+            Check {
+                text: I18n.t("window_info.top");
+                checked <=> WindowInspector.top-only;
+                toggled(_) => { Tools.settings(); }
+            }
+            Check {
+                text: I18n.t("window_info.hexadecimal");
+                checked <=> WindowInspector.hexadecimal;
+                toggled(_) => { Tools.settings(); }
+            }
+            Button {
+                text: I18n.t("window_info.copy_all");
+                enabled: WindowInspector.has-selection;
+                clicked => { WindowInspector.copy-all(); }
+            }
+            Button {
+                text: I18n.t(WindowInspector.picking ? "window_info.picking" : "window_info.pick");
+                icon: Icons.pick;
+                primary: true;
+                pressed => { if !WindowInspector.picking { WindowInspector.pick(); } }
+            }
+        }
+        if root.status != "": Label {
+            height: 24px;
+            text: root.status;
+            color: Theme.secondary;
+            font-size: 13px;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Section {
+                width: clamp(root.width * 0.52, 330px, 650px);
+                title: I18n.t("window_info.window");
+                rows: WindowInspector.window-rows;
+                multiline: true;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                Section {
+                    title: I18n.t("window_info.parent");
+                    rows: WindowInspector.parent-rows;
+                }
+                Section {
+                    title: I18n.t("window_info.process");
+                    rows: WindowInspector.process-rows;
+                }
+                Section {
+                    title: I18n.t("window_info.module");
+                    rows: WindowInspector.module-rows;
+                }
+            }
+        }
+    }
+}

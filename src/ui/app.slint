@@ -23,9 +23,11 @@ import { Results, NetworkRow } from "../tools/network/results.slint";
 import { OpenPort, PortPage } from "../tools/network/open_port/page.slint";
 import { ProxyCheck, ProxyPage } from "../tools/network/proxy_check/page.slint";
 import { AsnCidr, AsnPage } from "../tools/network/asn_cidr/page.slint";
+import { WindowInspector, WindowInspectorPage, WindowInfoRow } from "../tools/system/window_info/page.slint";
 export { Results, NetworkRow, OpenPort, ProxyCheck, AsnCidr }
 export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, Transform, TransformAction, TransformOptions, TransformResult }
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
+export { WindowInspector, WindowInfoRow }
 export { I18n, Theme, DeviceRow, ChangeLine, NavPage, ThemeMode, Confirmation, ChangeKind }
 
 export component AppWindow inherits Window {
@@ -178,6 +180,7 @@ export component AppWindow inherits Window {
             ProxyPage { visible: root.page.id == "proxy_check"; }
             AsnPage { visible: root.page.id == "asn_cidr"; }
             PortPage { visible: root.page.id == "open_port"; }
+            WindowInspectorPage { visible: root.page.id == "window_info"; }
             SettingsPage {
                 visible: root.page.id == "settings";
                 title: I18n.t(root.page.title-key);

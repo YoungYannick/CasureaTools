@@ -29,6 +29,7 @@ export component Action inherits Rectangle {
     out property <bool> focused: keys.has-focus;
     out property <color> foreground: !enabled ? Theme.disabled : primary ? Theme.canvas : Theme.ink;
     callback clicked();
+    callback pressed();
     callback right-clicked();
     border-radius: 5px;
     border-width: focused || framed ? 1px : 0px;
@@ -52,6 +53,9 @@ export component Action inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
         pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.pressed();
+            }
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
                 root.right-clicked();
             }
@@ -89,13 +93,24 @@ export component Action inherits Rectangle {
 
 export component Button inherits Action {
     in property <string> text;
+    in property <string> icon;
     label: self.text;
     framed: true;
-    preferred-width: caption.preferred-width + 28px;
+    preferred-width: caption.preferred-width + (root.icon == "" ? 28px : 50px);
+    min-width: root.icon == "" ? 0px : 108px;
     height: 30px;
     horizontal-stretch: 0;
+    if root.icon != "": Icon {
+        x: 13px;
+        y: (parent.height - self.height) / 2;
+        width: 15px;
+        height: 15px;
+        color: root.foreground;
+        text: root.icon;
+    }
     caption := Label {
-        width: parent.width - 12px;
+        x: root.icon == "" ? 6px : 34px;
+        width: parent.width - self.x - 6px;
         color: root.foreground;
         text: root.text;
         font-size: 13px;

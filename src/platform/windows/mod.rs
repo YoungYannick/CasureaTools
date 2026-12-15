@@ -3,6 +3,7 @@ mod firmware;
 mod graphics;
 pub(super) mod ports;
 pub(crate) mod window;
+pub(super) mod window_info;
 
 use crate::platform::system_info::{Disk, HardwareSnapshot, MemoryModule, Processor, clean};
 use wmi::{IWbemClassWrapper, Variant, WMIConnection};

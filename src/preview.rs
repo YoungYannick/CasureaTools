@@ -225,6 +225,8 @@ fn render_initial_pages_and_responsive_states() {
         expected.proxy.concurrency = 32;
         expected.asn.large = true;
         expected.open_port.protocol = PortProtocol::Udp;
+        expected.window_info.top_only = true;
+        expected.window_info.hexadecimal = false;
 
         crate::tools::sync_preferences(&app, &expected);
         let mut actual = ToolPreferences::default();
@@ -533,7 +535,50 @@ fn render_tools(app: &AppWindow, variant: &str) {
         for page in group.pages.iter() {
             assert_eq!(page.group_key, group.title_key);
             let name = format!("{}-{variant}", page.id);
+            let window_info = page.id == "window_info";
             app.set_page(page);
+            if window_info {
+                let row = |key: &str, value: &str| crate::WindowInfoRow {
+                    key: key.into(),
+                    value: value.into(),
+                };
+                let inspector = app.global::<crate::WindowInspector>();
+                inspector.set_window_rows(crate::tools::model(vec![
+                    row("window_info.handle", "0x000305F6"),
+                    row("window_info.title", "Example Editor"),
+                    row("window_info.class", "EditorWindow"),
+                    row("window_info.class_atom", "0xC094"),
+                    row(
+                        "window_info.style",
+                        "WS_CLIPCHILDREN|WS_CLIPSIBLINGS|WS_VISIBLE|WS_CAPTION (0x16CF0000)",
+                    ),
+                    row("window_info.ex_style", "WS_EX_CONTROLPARENT (0x00010000)"),
+                    row("window_info.window_id", ""),
+                    row("window_info.thread_id", "7124"),
+                ]));
+                inspector.set_parent_rows(crate::tools::model(vec![
+                    row("window_info.parent_handle", "[3082744][65548]"),
+                    row("window_info.parent_title", "[ChatGPT][Desktop]"),
+                    row("window_info.parent_class", "[Chrome_WidgetWin_1][#32769]"),
+                ]));
+                inspector.set_process_rows(crate::tools::model(vec![
+                    row("window_info.process_id", "3408"),
+                    row("window_info.process_name", "ExampleEditor.exe"),
+                    row(
+                        "window_info.process_path",
+                        r"D:\Apps\ExampleEditor\ExampleEditor.exe",
+                    ),
+                ]));
+                inspector.set_module_rows(crate::tools::model(vec![
+                    row("window_info.instance_handle", "0x00007FF6A2C00000"),
+                    row("window_info.module_name", "EditorUI.dll"),
+                    row(
+                        "window_info.module_path",
+                        r"D:\Apps\ExampleEditor\EditorUI.dll",
+                    ),
+                ]));
+                inspector.set_has_selection(true);
+            }
             snapshot(app, &name);
         }
     }

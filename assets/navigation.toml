@@ -80,3 +80,11 @@ icon = "\uE8CE"
 id = "open_port"
 icon = "\uE839"
 related = ["port.process", "port.local"]
+
+[[group]]
+id = "system"
+icon = "\uE770"
+[[group.pages]]
+id = "window_info"
+icon = "\uE8B3"
+related = ["window_info.handle", "window_info.process", "window_info.module"]
