@@ -72,6 +72,8 @@ pub struct ToolPreferences {
     pub asn: AsnSettings,
     pub open_port: OpenPortSettings,
     pub window_info: WindowInfoSettings,
+    pub image_compress: ImageSettings,
+    pub image_convert: ImageSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -228,6 +230,90 @@ impl TextEncoding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Base64ImageSettings {
     pub data_uri: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImageSettings {
+    pub format: u8,
+    pub quality: u8,
+    pub compression: u8,
+    pub resize: bool,
+    pub width: u32,
+    pub height: u32,
+    pub keep_ratio: bool,
+    pub background: u8,
+    pub keep_metadata: bool,
+    pub suffix: String,
+    pub same_directory: bool,
+    pub ico_sizes: Vec<u16>,
+    pub custom_sizes: String,
+}
+
+impl ImageSettings {
+    fn new(suffix: &str) -> Self {
+        Self {
+            format: 1,
+            quality: 80,
+            compression: 1,
+            resize: false,
+            width: 0,
+            height: 0,
+            keep_ratio: true,
+            background: 0,
+            keep_metadata: false,
+            suffix: suffix.into(),
+            same_directory: true,
+            ico_sizes: vec![16, 32, 48, 256],
+            custom_sizes: String::new(),
+        }
+    }
+
+    fn validate(&mut self, defaults: &Self) -> bool {
+        let mut invalid = false;
+        macro_rules! checked {
+            ($field:ident, $valid:expr) => {
+                if !$valid {
+                    self.$field.clone_from(&defaults.$field);
+                    invalid = true;
+                }
+            };
+        }
+        checked!(format, self.format <= 8);
+        checked!(quality, (1..=100).contains(&self.quality));
+        checked!(compression, self.compression <= 2);
+        checked!(width, self.width <= 8_192);
+        checked!(height, self.height <= 8_192);
+        checked!(background, self.background <= 1);
+        checked!(
+            suffix,
+            self.suffix.len() <= 80
+                && !self.suffix.ends_with('.')
+                && !self.suffix.ends_with(' ')
+                && !self
+                    .suffix
+                    .chars()
+                    .any(|c| c.is_control() || "\\/:*?\"<>|".contains(c))
+        );
+        checked!(
+            ico_sizes,
+            self.ico_sizes.len() <= 256
+                && self.ico_sizes.iter().all(|size| (1..=256).contains(size))
+        );
+        checked!(
+            custom_sizes,
+            self.custom_sizes.len() <= 1024
+                && self
+                    .custom_sizes
+                    .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+                    .filter(|part| !part.is_empty())
+                    .all(|part| part
+                        .parse::<u16>()
+                        .is_ok_and(|size| (1..=256).contains(&size)))
+        );
+        self.ico_sizes.sort_unstable();
+        self.ico_sizes.dedup();
+        invalid
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -488,6 +574,8 @@ impl Default for ToolPreferences {
                 top_only: false,
                 hexadecimal: true,
             },
+            image_compress: ImageSettings::new("_compressed"),
+            image_convert: ImageSettings::new("_converted"),
         }
     }
 }
@@ -548,6 +636,8 @@ impl ToolPreferences {
             self.proxy.concurrency = defaults.proxy.concurrency;
             invalid = true;
         }
+        invalid |= self.image_compress.validate(&defaults.image_compress);
+        invalid |= self.image_convert.validate(&defaults.image_convert);
         invalid
     }
 }
@@ -661,6 +751,8 @@ impl Config {
                         read_tool!(tools, asn => large);
                         read_tool!(tools, open_port => protocol);
                         read_tool!(tools, window_info => top_only, hexadecimal);
+                        read_tool!(tools, image_compress => format, quality, compression, resize, width, height, keep_ratio, background, keep_metadata, suffix, same_directory, ico_sizes, custom_sizes);
+                        read_tool!(tools, image_convert => format, quality, compression, resize, width, height, keep_ratio, background, keep_metadata, suffix, same_directory, ico_sizes, custom_sizes);
                     } else {
                         invalid = true;
                     }
@@ -756,6 +848,13 @@ mod tests {
         config.tools.uuid.version = UuidVersion::V5;
         config.tools.window_info.top_only = true;
         config.tools.window_info.hexadecimal = false;
+        config.tools.image_compress.quality = 65;
+        config.tools.image_compress.resize = true;
+        config.tools.image_compress.width = 1920;
+        config.tools.image_convert.format = 4;
+        config.tools.image_convert.ico_sizes = vec![24, 64];
+        config.tools.image_convert.custom_sizes = "20,40".into();
+        config.tools.image_convert.keep_metadata = true;
         config.save(&paths).unwrap();
         let (loaded, warning) = Config::load(&paths).unwrap();
         assert!(warning.is_none());
@@ -783,6 +882,48 @@ mod tests {
         assert_eq!(loaded.tools.uuid.version, UuidVersion::V4);
         assert_eq!(loaded.tools.uuid.count, 8);
         assert_eq!(loaded.tools.proxy.concurrency, 16);
+    }
+
+    #[test]
+    fn invalid_image_options_only_reset_the_affected_fields() {
+        let (_dir, paths) = fixture();
+        fs::write(
+            &paths.config,
+            r#"[tools.image_compress]
+quality = 0
+compression = 2
+resize = true
+width = 20000
+height = 1080
+suffix = '../replace'
+ico_sizes = [16, 16, 64]
+custom_sizes = '20,300'
+[tools.image_convert]
+format = 9
+quality = 'bad'
+background = 2
+keep_ratio = false
+ico_sizes = [0, 257]
+"#,
+        )
+        .unwrap();
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+        let compress = loaded.tools.image_compress;
+        assert_eq!(compress.quality, 80);
+        assert_eq!(compress.compression, 2);
+        assert!(compress.resize);
+        assert_eq!((compress.width, compress.height), (0, 1080));
+        assert_eq!(compress.suffix, "_compressed");
+        assert_eq!(compress.ico_sizes, vec![16, 64]);
+        assert!(compress.custom_sizes.is_empty());
+        let convert = loaded.tools.image_convert;
+        assert_eq!(
+            (convert.format, convert.quality, convert.background),
+            (1, 80, 0)
+        );
+        assert!(!convert.keep_ratio);
+        assert_eq!(convert.ico_sizes, vec![16, 32, 48, 256]);
     }
 
     #[test]

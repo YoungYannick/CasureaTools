@@ -159,6 +159,7 @@ fn self_check(paths: &Paths) -> Result<(), Box<dyn std::error::Error>> {
     }
     let _app = AppWindow::new()?;
     let _hardware = collect();
+    crate::tools::image::self_check(&paths.work)?;
     Ok(())
 }
 

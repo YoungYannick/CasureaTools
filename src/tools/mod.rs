@@ -2,6 +2,7 @@ mod codec;
 mod convert;
 mod editor;
 mod generate;
+pub(crate) mod image;
 mod network;
 mod system;
 mod text;
@@ -130,6 +131,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
     text::diff::install(app, jobs);
     network::install(app, jobs);
     system::install(app);
+    image::install(app, jobs);
     sync_preferences(app, preferences);
 }
 
@@ -213,6 +215,7 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
         .set_top_only(preferences.window_info.top_only);
     app.global::<WindowInspector>()
         .set_hexadecimal(preferences.window_info.hexadecimal);
+    image::sync_preferences(app, preferences);
 }
 
 pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
@@ -333,6 +336,7 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
     }
     preferences.window_info.top_only = app.global::<WindowInspector>().get_top_only();
     preferences.window_info.hexadecimal = app.global::<WindowInspector>().get_hexadecimal();
+    image::update_preferences(app, preferences);
 }
 
 // Winit 为同一次拖放逐个发送文件事件，合并后再提交给对应页面

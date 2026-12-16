@@ -220,7 +220,7 @@ fn runtime_files(imports: &[String]) -> Result<Vec<(String, Vec<u8>)>> {
     Ok(files)
 }
 
-fn verify_zip(path: &Path, files: &[(&str, &[u8])]) -> Result<()> {
+fn verify_zip(path: &Path, files: &[(&str, &[u8])]) -> Result<Value> {
     let dir = tempfile::tempdir_in(path.parent().ok_or("缺少打包目录")?)?;
     // 用 Windows 自带的独立解压器校验中央目录，路径通过环境变量传递
     output(Command::new("powershell.exe")
@@ -257,7 +257,31 @@ fn verify_zip(path: &Path, files: &[(&str, &[u8])]) -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Ok(())
+    let image_checks: Value = serde_json::from_slice(&fs::read(
+        dir.path().join("data/work/image-capabilities.json"),
+    )?)?;
+    let formats = [
+        "JPEG", "PNG", "WebP", "BMP", "ICO", "GIF", "TIFF", "TGA", "QOI",
+    ];
+    let verified = image_checks["passed"] == true
+        && image_checks["ico_layers"] == true
+        && image_checks["formats"].as_array().is_some_and(|entries| {
+            entries.len() == formats.len()
+                && formats.iter().all(|format| {
+                    entries.iter().any(|entry| {
+                        entry["format"] == *format
+                            && entry["read"] == true
+                            && entry["write"] == true
+                            && entry["reopen"] == true
+                            && entry["alpha_verified"] == true
+                            && entry["metadata_verified"] == true
+                    })
+                })
+        });
+    if !verified {
+        return Err(format!("{} 图片格式读写自检清单不完整", path.display()).into());
+    }
+    Ok(image_checks)
 }
 
 fn package(stage: &Path, key: &str, kind: &str, program: &Program) -> Result<Value> {
@@ -272,14 +296,15 @@ fn package(stage: &Path, key: &str, kind: &str, program: &Program) -> Result<Val
     );
     println!("正在打包并验证 {name}");
     archive::write_zip(&path, &files)?;
-    verify_zip(&path, &files)?;
+    let image_checks = verify_zip(&path, &files)?;
     let bytes = fs::read(&path)?;
     Ok(json!({
         "name": name, "kind": kind, "size": bytes.len(), "sha256": format!("{:x}", Sha256::digest(&bytes)),
         "files": files.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
         "imports": program.imports,
         "crt": if kind.starts_with("static-") { "static" } else { "dynamic" },
-        "checks": { "pe_x64_gui": true, "version": true, "crt": true, "extraction": true, "self_check": true },
+        "checks": { "pe_x64_gui": true, "version": true, "crt": true, "extraction": true, "self_check": true, "image_round_trip": true },
+        "image_capabilities": image_checks,
     }))
 }
 

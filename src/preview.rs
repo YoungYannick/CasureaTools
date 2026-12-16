@@ -10,6 +10,7 @@ use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel};
 use std::path::Path;
 use std::time::Duration;
 
+mod images;
 mod network;
 mod radix;
 mod scroll;
@@ -227,6 +228,25 @@ fn render_initial_pages_and_responsive_states() {
         expected.open_port.protocol = PortProtocol::Udp;
         expected.window_info.top_only = true;
         expected.window_info.hexadecimal = false;
+        expected.image_compress.format = 2;
+        expected.image_compress.quality = 73;
+        expected.image_compress.compression = 2;
+        expected.image_compress.resize = true;
+        expected.image_compress.width = 1024;
+        expected.image_compress.height = 768;
+        expected.image_compress.keep_ratio = false;
+        expected.image_compress.background = 1;
+        expected.image_compress.keep_metadata = true;
+        expected.image_compress.suffix = "_small".into();
+        expected.image_compress.same_directory = false;
+        expected.image_compress.ico_sizes = vec![24, 64, 128];
+        expected.image_compress.custom_sizes = "17, 33".into();
+        expected.image_convert.format = 4;
+        expected.image_convert.quality = 95;
+        expected.image_convert.compression = 0;
+        expected.image_convert.height = 2048;
+        expected.image_convert.ico_sizes = vec![16, 32, 256];
+        expected.image_convert.custom_sizes = "20; 40".into();
 
         crate::tools::sync_preferences(&app, &expected);
         let mut actual = ToolPreferences::default();
@@ -387,6 +407,7 @@ fn render_initial_pages_and_responsive_states() {
     radix::check(&app, &jobs);
     network::check(&app, &jobs);
     network::ports(&app, &jobs);
+    images::check(&app, &jobs);
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));
 }

@@ -89,3 +89,13 @@ icon = "\uE770"
 id = "window_info"
 icon = "\uE8B9"
 related = ["window_info.handle", "window_info.process", "window_info.module"]
+
+[[group]]
+id = "image"
+icon = "\uEB9F"
+[[group.pages]]
+id = "image_compress"
+icon = "\uE740"
+[[group.pages]]
+id = "image_convert"
+icon = "\uE8AB"

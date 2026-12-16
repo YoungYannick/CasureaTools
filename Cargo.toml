@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.4"
+version = "0.0.5"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -17,10 +17,10 @@ required-features = ["desktop"]
 [features]
 default = ["desktop"]
 desktop = [
-    "dep:arboard", "dep:base64", "dep:chrono", "dep:croner", "dep:dunce", "dep:encoding_rs",
+    "dep:arboard", "dep:base64", "dep:chrono", "dep:croner", "dep:dunce", "dep:encoding_rs", "dep:gif",
     "dep:hmac", "dep:html-escape", "dep:icu_locale_core", "dep:image", "dep:md-5", "dep:noyalib",
     "dep:num-bigint", "dep:open", "dep:pulldown-cmark", "dep:rand", "dep:rfd", "dep:serde",
-    "dep:sha1", "dep:similar", "dep:slint", "dep:sysinfo", "dep:tokio", "dep:toml", "dep:uuid",
+    "dep:sha1", "dep:similar", "dep:slint", "dep:sysinfo", "dep:tiff", "dep:tokio", "dep:toml", "dep:uuid",
     "dep:libloading", "dep:windows", "dep:wmi", "dep:slint-build", "dep:winres",
     "dep:httparse", "dep:percent-encoding", "dep:reqwest", "dep:rustls", "dep:rustls-platform-verifier", "dep:tokio-rustls",
 ]
@@ -39,11 +39,12 @@ chrono = { version = "0.4", optional = true }
 croner = { version = "5", optional = true }
 dunce = { version = "1", optional = true }
 encoding_rs = { version = "0.8", optional = true }
+gif = { version = "0.14", optional = true }
 hmac = { version = "0.12", optional = true }
 html-escape = { version = "0.2", optional = true }
 httparse = { version = "1", optional = true }
 icu_locale_core = { version = "2", optional = true, features = ["alloc"] }
-image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
+image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tga", "qoi"] }
 md-5 = { version = "0.10", optional = true }
 noyalib = { version = "=0.0.65", optional = true, default-features = false, features = ["std", "lossless-u64"] }
 num-bigint = { version = "0.4", optional = true }
@@ -60,6 +61,7 @@ sha1 = { version = "0.10", optional = true }
 similar = { version = "2.7", optional = true }
 slint = { version = "=1.19.1", optional = true, default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-software", "unstable-winit-030", "accessibility"] }
 sysinfo = { version = "0.40.5", optional = true, default-features = false, features = ["system"] }
+tiff = { version = "0.11.3", optional = true, default-features = false }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "process", "io-util"] }
 tokio-rustls = { version = "0.26", optional = true, default-features = false }
 toml = { version = "1", optional = true }
