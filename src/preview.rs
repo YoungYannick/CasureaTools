@@ -15,6 +15,8 @@ mod images;
 mod network;
 mod radix;
 mod scroll;
+mod sixth;
+mod strings;
 
 fn language(app: &AppWindow, index: i32) -> String {
     let mut locale = Locale::builtins();
@@ -404,6 +406,17 @@ fn render_initial_pages_and_responsive_states() {
         expected.image_convert.height = 2048;
         expected.image_convert.ico_sizes = vec![16, 32, 256];
         expected.image_convert.custom_sizes = "20; 40".into();
+        expected.gzip.encoding = TextEncoding::Utf16;
+        expected.gzip.level = 9;
+        expected.lorem.kind = 1;
+        expected.lorem.count = 25;
+        expected.lorem.prefix = false;
+        expected.strings.category = 1;
+        expected.strings.operation = 4;
+        expected.strings.scope = 1;
+        expected.strings.ignore_case = false;
+        expected.strings.encoding = TextEncoding::Gb18030;
+        expected.strings.distribution_case = true;
 
         crate::tools::sync_preferences(&app, &expected);
         let mut actual = ToolPreferences::default();
@@ -571,6 +584,8 @@ fn render_initial_pages_and_responsive_states() {
     network::check(&app, &jobs);
     network::ports(&app, &jobs);
     images::check(&app, &jobs);
+    sixth::check(&app, &jobs);
+    strings::check(&app, &jobs);
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));
 }

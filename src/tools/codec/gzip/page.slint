@@ -1,0 +1,112 @@
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { BusyDelay, Debounce, ToolHeader, Tools } from "../../../ui/toolkit.slint";
+import { Button, Label, Select } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+
+export global Gzip {
+    in-out property <bool> reverse;
+    in-out property <int> encoding;
+    in-out property <int> level: 6;
+    in property <string> output;
+    in property <string> error;
+    in property <string> plain-bytes;
+    in property <string> gzip-bytes;
+    in property <string> base64-chars;
+    in property <string> ratio;
+    in property <bool> busy;
+    in property <bool> stale;
+    in property <bool> has-result;
+    in property <int> revision;
+    callback run(string, bool, bool);
+    callback reset();
+    callback cancel();
+}
+
+export component GzipPage inherits Rectangle {
+    in-out property <bool> reverse <=> Gzip.reverse;
+    private property <int> revision: Gzip.revision;
+    private property <string> source: root.reverse ? compressed.text : plain.text;
+    wait := BusyDelay { busy: Gzip.busy && !delay.scheduled; }
+    delay := Debounce { triggered => { root.run(); } }
+    function refresh() {
+        Gzip.run(root.source, root.reverse, true);
+        delay.schedule();
+    }
+    function run() {
+        delay.cancel();
+        Gzip.run(root.source, root.reverse, false);
+    }
+    changed revision => {
+        if root.reverse { plain.text = Gzip.output; }
+        else { compressed.text = Gzip.output; }
+    }
+    VerticalLayout {
+        spacing: 4px;
+        ToolHeader {
+            title: I18n.t("nav.gzip");
+            Select {
+                width: 107px;
+                label: I18n.t("tool.encoding");
+                model: Tools.encodings;
+                current-index: Gzip.encoding;
+                selected(i) => { Gzip.encoding = i; root.refresh(); }
+            }
+            if !root.reverse: Select {
+                width: 70px;
+                label: I18n.t("gzip.level");
+                model: ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+                current-index: Gzip.level - 1;
+                selected(i) => { Gzip.level = i + 1; root.refresh(); }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => {
+                    delay.cancel();
+                    Gzip.reset();
+                    plain.text = "";
+                    compressed.text = "";
+                    root.reverse = false;
+                }
+            }
+            if wait.show: Button {
+                text: I18n.t("tool.stop");
+                clicked => { delay.cancel(); Gzip.cancel(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Tools.pane-gap;
+            plain := Editor {
+                width: Tools.pane-width(root.width);
+                title: I18n.t("codec.plain");
+                slot-id: "gzip";
+                allow-files: false;
+                pending: root.reverse && Gzip.busy;
+                encoding: Gzip.encoding;
+                edited(_) => { root.reverse = false; root.refresh(); }
+            }
+            compressed := Editor {
+                width: Tools.pane-width(root.width);
+                title: "GZip + Base64";
+                slot-id: "gzip-result";
+                allow-files: false;
+                byte-limit: 8388608;
+                pending: !root.reverse && Gzip.busy;
+                edited(_) => { root.reverse = true; root.refresh(); }
+            }
+        }
+        if Gzip.has-result: HorizontalLayout {
+            height: 24px;
+            spacing: 12px;
+            Label { text: I18n.t("gzip.plain_bytes") + " " + Gzip.plain-bytes; }
+            Label { text: I18n.t("gzip.gzip_bytes") + " " + Gzip.gzip-bytes; }
+            Label { text: "Base64 " + Gzip.base64-chars; }
+            Label { text: I18n.t("gzip.ratio") + " " + Gzip.ratio; }
+            Label { text: Gzip.stale ? I18n.t("gzip.stale") : ""; color: Theme.secondary; horizontal-stretch: 1; }
+        }
+        if Gzip.error != "": Label {
+            height: 30px;
+            text: Gzip.error;
+            color: Theme.secondary;
+        }
+    }
+}

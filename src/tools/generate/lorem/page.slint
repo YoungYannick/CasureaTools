@@ -1,0 +1,70 @@
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Button, Check, Field, Select } from "../../../ui/controls.slint";
+import { BusyDelay, ToolHeader } from "../../../ui/toolkit.slint";
+import { Editor } from "../../../ui/editor.slint";
+
+export global Lorem {
+    in-out property <int> kind;
+    in-out property <string> count: "3";
+    in-out property <bool> prefix: true;
+    in property <string> result;
+    in property <string> error;
+    in property <bool> stale;
+    in property <bool> busy;
+    callback generate();
+    callback changed();
+    callback clear();
+    callback cancel();
+}
+
+export component LoremPage inherits Rectangle {
+    private property <int> maximum: Lorem.kind == 0 ? 1000 : Lorem.kind == 1 ? 100000 : 10000;
+    private property <int> minimum: Lorem.kind == 1 && Lorem.prefix ? 5 : 1;
+    wait := BusyDelay { busy: Lorem.busy; }
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.lorem");
+            spacing: 6px;
+            Select {
+                width: 110px;
+                label: I18n.t("lorem.type");
+                model: [I18n.t("lorem.paragraphs"), I18n.t("lorem.words"), I18n.t("lorem.sentences")];
+                current-index: Lorem.kind;
+                selected(index) => { Lorem.kind = index; Lorem.changed(); }
+            }
+            Field {
+                width: 76px;
+                text <=> Lorem.count;
+                placeholder: I18n.t("tool.count") + " (" + root.minimum + "–" + root.maximum + ")";
+                edited(_) => { Lorem.changed(); }
+                accepted(_) => { Lorem.generate(); }
+            }
+            Check {
+                text: I18n.t("lorem.prefix");
+                tip: I18n.t("tool.count") + " " + root.minimum + "–" + root.maximum;
+                checked <=> Lorem.prefix;
+                toggled(_) => { Lorem.changed(); }
+            }
+            Button { text: I18n.t("tool.clear"); clicked => { Lorem.clear(); } }
+            Button {
+                width: 96px;
+                text: I18n.t(wait.show ? "tool.stop" : "tool.generate");
+                primary: true;
+                clicked => { if Lorem.busy { Lorem.cancel(); } else { Lorem.generate(); } }
+            }
+        }
+        Editor {
+            title: I18n.t("generator.results") + (wait.show ? " · " + I18n.t("tool.busy") : "");
+            slot-id: "lorem.result";
+            text: Lorem.result;
+            read-only: true;
+        }
+        if Lorem.error != "" || Lorem.stale: Text {
+            text: Lorem.error != "" ? Lorem.error + (Lorem.stale ? " · " + I18n.t("lorem.stale") : "") : I18n.t("lorem.stale");
+            color: Theme.secondary;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+}

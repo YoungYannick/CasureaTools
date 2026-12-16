@@ -11,7 +11,7 @@ import { AboutMarkdown } from "../pages/about/markdown.slint";
 import { ChangeCell, ChangeTableRow } from "models.slint";
 import { NavGroup } from "models.slint";
 import { Tools } from "toolkit.slint";
-import { EditorBus, EditorLine, EditorMatch } from "editor.slint";
+import { EditorBus, EditorLine, EditorMatch, EditorSnapshot } from "editor.slint";
 import { Transform, TransformPage, TransformAction, TransformOptions, TransformResult } from "transform.slint";
 import { Timestamp, TimestampAction, TimestampPage } from "../tools/convert/timestamp/page.slint";
 import { Radix, RadixPage } from "../tools/convert/radix/page.slint";
@@ -29,8 +29,13 @@ import { WindowInspector, WindowInspectorPage, WindowInfoRow } from "../tools/sy
 import { ImageBatch, ImageSession, ImageOptions, PictureRow } from "../tools/image/page.slint";
 import { ImageCompressPage } from "../tools/image/compress/page.slint";
 import { ImageConvertPage } from "../tools/image/convert/page.slint";
+import { Gzip, GzipPage } from "../tools/codec/gzip/page.slint";
+import { Lorem, LoremPage } from "../tools/generate/lorem/page.slint";
+import { Strings, StringsPage, StringsFrequency } from "../tools/text/strings/page.slint";
+export { Strings, StringsFrequency }
+export { Gzip, Lorem }
 export { Results, NetworkRow, OpenPort, ProxyCheck, AsnCidr }
-export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, Transform, TransformAction, TransformOptions, TransformResult }
+export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, EditorSnapshot, Transform, TransformAction, TransformOptions, TransformResult }
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { WindowInspector, WindowInfoRow }
 export { ImageBatch, ImageSession, ImageOptions, PictureRow }
@@ -191,6 +196,9 @@ export component AppWindow inherits Window {
             WindowInspectorPage { visible: root.page.id == "window_info"; }
             ImageCompressPage { visible: root.page.id == "image_compress"; }
             ImageConvertPage { visible: root.page.id == "image_convert"; }
+            GzipPage { visible: root.page.id == "gzip"; }
+            LoremPage { visible: root.page.id == "lorem"; }
+            StringsPage { visible: root.page.id == "strings"; }
             SettingsPage {
                 visible: root.page.id == "settings";
                 title: I18n.t(root.page.title-key);

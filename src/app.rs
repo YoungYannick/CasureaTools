@@ -159,6 +159,7 @@ fn self_check(paths: &Paths) -> Result<(), Box<dyn std::error::Error>> {
     let _app = AppWindow::new()?;
     let _hardware = collect();
     crate::tools::image::self_check(&paths.work)?;
+    crate::tools::self_check()?;
     Ok(())
 }
 
@@ -911,6 +912,6 @@ mod markdown_tests {
             .into_iter()
             .filter(|line| line.kind == crate::ChangeKind::Rule)
             .count();
-        assert_eq!(rules, 4);
+        assert_eq!(rules, 5);
     }
 }

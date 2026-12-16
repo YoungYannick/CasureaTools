@@ -6,12 +6,17 @@ import { Icons } from "icons.slint";
 
 export struct EditorLine { text: string, styled: styled-text }
 export struct EditorMatch { start: int, end: int }
+export struct EditorSnapshot { text: string, anchor: int, cursor: int }
 
 export global EditorBus {
     in property <int> revision;
     pure callback lines(string, bool, color) -> [EditorLine];
     pure callback find(string, string, int, bool) -> EditorMatch;
-    pure callback allowed(string) -> bool;
+    pure callback allowed(string, int) -> bool;
+    callback record(string, EditorSnapshot);
+    callback observe(string, EditorSnapshot);
+    callback replace(string, EditorSnapshot, int, int, string) -> [EditorSnapshot];
+    callback history(string, EditorSnapshot, bool) -> [EditorSnapshot];
     callback open(string, int);
     callback save(string, string, int);
     callback deliver(string, string);
@@ -39,11 +44,18 @@ export component Editor inherits Surface {
     in property <bool> sensitive;
     in property <bool> pending;
     in property <bool> syntax;
+    in property <bool> allow-files: true;
+    in property <int> byte-limit: 4194304;
+    in property <bool> transactional;
     in property <int> encoding;
+    out property <int> anchor-byte: input.anchor-position-byte-offset;
+    out property <int> cursor-byte: input.cursor-position-byte-offset;
+    out property <bool> composing: input.preedit-text != "";
     in-out property <string> text <=> input.text;
     in-out property <length> scroll-y <=> scroll.content-y;
     callback edited(string);
     callback loaded();
+    callback selection-changed(int, int);
     private property <bool> wrapping: true;
     private property <bool> searching;
     private property <bool> missing;
@@ -69,6 +81,36 @@ export component Editor inherits Surface {
     }
     changed encoding => { EditorBus.invalidate(root.slot-id, root.encoding); }
     changed revision => { if !root.read-only { root.receive(EditorBus.take(root.slot-id)); } }
+    changed anchor-byte => { root.selection-updated(); }
+    changed cursor-byte => { root.selection-updated(); }
+    function snapshot() -> EditorSnapshot {
+        return { text: root.text, anchor: root.anchor-byte, cursor: root.cursor-byte };
+    }
+    function selection-updated() {
+        if root.transactional { EditorBus.observe(root.slot-id, root.snapshot()); }
+        root.selection-changed(root.anchor-byte, root.cursor-byte);
+    }
+    function restore(values: [EditorSnapshot]) {
+        if values.length > 0 {
+            root.text = values[0].text;
+            input.focus();
+            input.set-selection-offsets(values[0].anchor, values[0].cursor);
+            root.edited(root.text);
+            root.selection-updated();
+        }
+    }
+    public function replace(start: int, end: int, replacement: string) {
+        if root.transactional && !root.composing {
+            root.restore(EditorBus.replace(root.slot-id, root.snapshot(), start, end, replacement));
+        }
+    }
+    function travel(redo: bool) {
+        if root.transactional {
+            if !root.composing { root.restore(EditorBus.history(root.slot-id, root.snapshot(), redo)); }
+        } else {
+            if redo { input.redo(); } else { input.undo(); }
+        }
+    }
     function can-use-content() -> bool {
         if root.pending { Tools.notice(I18n.t("tool.busy")); }
         return !root.pending;
@@ -77,6 +119,7 @@ export component Editor inherits Surface {
         if values.length > 0 {
             root.text = values[0];
             input.set-selection-offsets(0, 0);
+            if root.transactional { EditorBus.record(root.slot-id, root.snapshot()); }
             scroll.content-y = 0px;
             scroll.content-x = 0px;
             root.edited(root.text);
@@ -114,6 +157,10 @@ export component Editor inherits Surface {
         KeyBinding { keys: @keys(Control + F); activated => { root.show-find(); } }
         KeyBinding { keys: @keys(F3); activated => { if root.searching { root.find(false); } else { root.show-find(); } } }
         capture-key-pressed(event) => {
+            if root.transactional && input.has-focus && !root.composing && event.modifiers.control {
+                if event.text == "z" || event.text == "Z" { root.travel(event.modifiers.shift); return accept; }
+                if event.text == "y" || event.text == "Y" { root.travel(true); return accept; }
+            }
             if root.pending && input.has-focus && event.modifiers.control &&
                 (event.text == "c" || event.text == "C" || event.text == "x" || event.text == "X" || event.text == Key.Insert) {
                 Tools.notice(I18n.t("tool.busy"));
@@ -139,7 +186,7 @@ export component Editor inherits Surface {
                 spacing: 2px;
                 cross-axis-alignment: center;
                 Label { text: root.title; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
-                if !root.read-only: EditorButton {
+                if !root.read-only && root.allow-files: EditorButton {
                     icon: "\u{e8e5}";
                     label: I18n.t("tool.open");
                     clicked => { EditorBus.open(root.slot-id, root.encoding); }
@@ -161,7 +208,7 @@ export component Editor inherits Surface {
                     enabled: root.text != "";
                     clicked => { if root.can-use-content() { Tools.copy(root.text); } }
                 }
-                if !root.sensitive: EditorButton {
+                if !root.sensitive && root.allow-files: EditorButton {
                     icon: "\u{e792}";
                     label: I18n.t("tool.save");
                     clicked => { if root.can-use-content() { EditorBus.save(root.slot-id, root.text, root.encoding); } }
@@ -211,7 +258,8 @@ export component Editor inherits Surface {
                 selection-background-color: Theme.ink;
                 selection-foreground-color: Theme.canvas;
                 edited => {
-                    if !EditorBus.allowed(self.text) { self.undo(); Tools.notice(I18n.t("tool.limit")); }
+                    if !EditorBus.allowed(self.text, root.byte-limit) { self.undo(); Tools.notice(I18n.t(root.byte-limit > 4194304 ? "gzip.base64_limit" : "tool.limit")); }
+                    if root.transactional { EditorBus.record(root.slot-id, root.snapshot()); }
                     EditorBus.invalidate(root.slot-id, root.encoding);
                     root.edited(self.text);
                 }
@@ -315,11 +363,11 @@ export component Editor inherits Surface {
             }
             if !root.read-only: EditorButton {
                 icon: "\u{e7a7}"; label: I18n.t("editor.undo") + "  Ctrl+Z";
-                clicked => { if root.can-use-content() { input.focus(); input.undo(); } }
+                clicked => { if root.can-use-content() { input.focus(); root.travel(false); } }
             }
             if !root.read-only: EditorButton {
                 icon: "\u{e7a6}"; label: I18n.t("editor.redo") + "  Ctrl+Y";
-                clicked => { if root.can-use-content() { input.focus(); input.redo(); } }
+                clicked => { if root.can-use-content() { input.focus(); root.travel(true); } }
             }
             if root.can-wrap: Check {
                 text: I18n.t("editor.wrap");

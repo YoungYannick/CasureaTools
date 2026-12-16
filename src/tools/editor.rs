@@ -218,7 +218,44 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let bus = app.global::<EditorBus>();
     bus.on_lines(|text, syntax, ink| ModelRc::new(Lines::new(text, syntax.then_some(ink))));
     bus.on_find(|text, needle, offset, back| find(&text, &needle, offset, back));
-    bus.on_allowed(|text| text.len() <= TEXT_LIMIT);
+    bus.on_allowed(|text, limit| text.len() <= limit.clamp(0, 8 * 1024 * 1024) as usize);
+    let histories = Rc::new(RefCell::new(HashMap::<
+        SharedString,
+        super::editor_history::History,
+    >::new()));
+    let records = histories.clone();
+    bus.on_record(move |slot, state| records.borrow_mut().entry(slot).or_default().record(state));
+    let records = histories.clone();
+    bus.on_observe(move |slot, state| records.borrow_mut().entry(slot).or_default().observe(state));
+    let records = histories.clone();
+    let weak = app.as_weak();
+    bus.on_replace(move |slot, state, start, end, replacement| {
+        match records
+            .borrow_mut()
+            .entry(slot)
+            .or_default()
+            .replace(state, start, end, &replacement)
+        {
+            Ok(state) => model(vec![state]),
+            Err(issue) => {
+                if let Some(app) = weak.upgrade() {
+                    issue.show(&app);
+                }
+                model(vec![])
+            }
+        }
+    });
+    bus.on_history(move |slot, state, redo| {
+        model(
+            histories
+                .borrow_mut()
+                .entry(slot)
+                .or_default()
+                .travel(state, redo)
+                .into_iter()
+                .collect(),
+        )
+    });
     let pending = Rc::new(RefCell::new(HashMap::new()));
     let slots = pending.clone();
     let weak = app.as_weak();

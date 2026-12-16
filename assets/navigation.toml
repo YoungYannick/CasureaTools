@@ -47,6 +47,9 @@ icon = "\uE8A5"
 [[group.pages]]
 id = "base64_image"
 icon = "\uEB9F"
+[[group.pages]]
+id = "gzip"
+icon = "\uE8A5"
 
 [[group]]
 id = "generate"
@@ -60,6 +63,9 @@ icon = "\uE8D7"
 [[group.pages]]
 id = "uuid"
 icon = "\uE8EC"
+[[group.pages]]
+id = "lorem"
+icon = "\uE8D2"
 
 [[group]]
 id = "text"
@@ -67,6 +73,9 @@ icon = "\uE8D2"
 [[group.pages]]
 id = "diff"
 icon = "\uE89A"
+[[group.pages]]
+id = "strings"
+icon = "\uE8D2"
 
 [[group]]
 id = "network"

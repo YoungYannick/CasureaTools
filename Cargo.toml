@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.5"
+version = "0.0.6"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -23,6 +23,7 @@ desktop = [
     "dep:sha1", "dep:similar", "dep:slint", "dep:sysinfo", "dep:tiff", "dep:tokio", "dep:toml", "dep:uuid",
     "dep:libloading", "dep:windows", "dep:wmi", "dep:slint-build", "dep:winres",
     "dep:httparse", "dep:percent-encoding", "dep:reqwest", "dep:rustls", "dep:rustls-platform-verifier", "dep:tokio-rustls",
+    "dep:unicode-segmentation",
 ]
 
 [dependencies]
@@ -66,6 +67,7 @@ tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros
 tokio-rustls = { version = "0.26", optional = true, default-features = false }
 toml = { version = "1", optional = true }
 uuid = { version = "1", optional = true, features = ["v4", "v5", "v7"] }
+unicode-segmentation = { version = "=1.14.0", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 libloading = { version = "0.8", optional = true }

@@ -303,7 +303,7 @@ fn package(stage: &Path, key: &str, kind: &str, program: &Program) -> Result<Val
         "files": files.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
         "imports": program.imports,
         "crt": if kind.starts_with("static-") { "static" } else { "dynamic" },
-        "checks": { "pe_x64_gui": true, "version": true, "crt": true, "extraction": true, "self_check": true, "image_round_trip": true },
+        "checks": { "pe_x64_gui": true, "version": true, "crt": true, "extraction": true, "self_check": true, "image_round_trip": true, "strings_unicode": true, "gzip_round_trip": true, "lorem_counts": true },
         "image_capabilities": image_checks,
     }))
 }

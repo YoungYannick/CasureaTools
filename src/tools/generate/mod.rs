@@ -1,4 +1,5 @@
 pub mod hash;
+pub mod lorem;
 pub mod password;
 pub mod uuid;
 

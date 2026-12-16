@@ -1,6 +1,7 @@
 mod codec;
 mod convert;
 mod editor;
+mod editor_history;
 mod generate;
 pub(crate) mod image;
 mod network;
@@ -17,8 +18,9 @@ pub use crate::services::{
     jobs::Jobs,
 };
 use crate::{
-    AppWindow, AsnCidr, Cron, Diff, HashTool, I18n, ImageCodec, OpenPort, Password, ProxyCheck,
-    Radix, Timestamp, TimestampAction, Tools, Transform, UuidTool, WindowInspector,
+    AppWindow, AsnCidr, Cron, Diff, Gzip, HashTool, I18n, ImageCodec, Lorem, OpenPort, Password,
+    ProxyCheck, Radix, Strings, Timestamp, TimestampAction, Tools, Transform, UuidTool,
+    WindowInspector,
 };
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::{
@@ -88,6 +90,13 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<(), Issue> {
     Ok(())
 }
 
+pub(crate) fn self_check() -> Result<(), &'static str> {
+    text::strings::self_check().map_err(|issue| issue.key)?;
+    codec::gzip::self_check().map_err(|issue| issue.key)?;
+    generate::lorem::self_check().map_err(|issue| issue.key)?;
+    Ok(())
+}
+
 pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
     let api = app.global::<Tools>();
     api.set_encodings(model(
@@ -127,8 +136,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
     generate::hash::install(app, jobs);
     generate::password::install(app, jobs);
     generate::uuid::install(app, jobs);
+    generate::lorem::install(app, jobs);
+    codec::gzip::install(app, jobs);
     codec::base64_image::install(app, jobs);
     text::diff::install(app, jobs);
+    text::strings::install(app, jobs);
     network::install(app, jobs);
     system::install(app);
     image::install(app, jobs);
@@ -136,6 +148,20 @@ pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
 }
 
 pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
+    let strings = app.global::<Strings>();
+    strings.set_category(preferences.strings.category as i32);
+    strings.set_operation(preferences.strings.operation as i32);
+    strings.set_scope(preferences.strings.scope as i32);
+    strings.set_ignore_case(preferences.strings.ignore_case);
+    strings.set_encoding(preferences.strings.encoding.index());
+    strings.set_distribution_case(preferences.strings.distribution_case);
+    let gzip = app.global::<Gzip>();
+    gzip.set_encoding(preferences.gzip.encoding.index());
+    gzip.set_level(preferences.gzip.level as i32);
+    let lorem = app.global::<Lorem>();
+    lorem.set_kind(preferences.lorem.kind as i32);
+    lorem.set_count(preferences.lorem.count.to_string().into());
+    lorem.set_prefix(preferences.lorem.prefix);
     let transform = app.global::<Transform>();
     transform.set_document_indent(match preferences.json_yaml.indent {
         4 => 1,
@@ -219,6 +245,55 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
 }
 
 pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
+    let strings = app.global::<Strings>();
+    if (0..=1).contains(&strings.get_category()) {
+        preferences.strings.category = strings.get_category() as u8;
+    }
+    let operation = strings.get_operation();
+    if (0..=if preferences.strings.category == 0 {
+        12
+    } else {
+        4
+    })
+        .contains(&operation)
+    {
+        preferences.strings.operation = operation as u8;
+    }
+    if (0..=1).contains(&strings.get_scope()) {
+        preferences.strings.scope = strings.get_scope() as u8;
+    }
+    preferences.strings.ignore_case = strings.get_ignore_case();
+    preferences.strings.distribution_case = strings.get_distribution_case();
+    if let Some(encoding) = TextEncoding::from_index(strings.get_encoding()) {
+        preferences.strings.encoding = encoding;
+    }
+    let gzip = app.global::<Gzip>();
+    if let Some(encoding) = TextEncoding::from_index(gzip.get_encoding()) {
+        preferences.gzip.encoding = encoding;
+    }
+    if (1..=9).contains(&gzip.get_level()) {
+        preferences.gzip.level = gzip.get_level() as u8;
+    }
+    let lorem = app.global::<Lorem>();
+    if (0..=2).contains(&lorem.get_kind()) {
+        preferences.lorem.kind = lorem.get_kind() as u8;
+    }
+    preferences.lorem.prefix = lorem.get_prefix();
+    let maximum = match preferences.lorem.kind {
+        0 => 1000,
+        1 => 100_000,
+        _ => 10_000,
+    };
+    let minimum = if preferences.lorem.kind == 1 && preferences.lorem.prefix {
+        5
+    } else {
+        1
+    };
+    if let Ok(count) = lorem.get_count().trim().parse::<u32>()
+        && (minimum..=maximum).contains(&count)
+    {
+        preferences.lorem.count = count;
+    }
     let transform = app.global::<Transform>();
     preferences.json_yaml.indent = match transform.get_document_indent() {
         1 => 4,
@@ -380,6 +455,7 @@ impl Drops {
                     return;
                 }
                 let slot = match page.as_str() {
+                    "strings" if !right => "strings.source",
                     "diff" if right => "diff-right",
                     "diff" => "diff-left",
                     "base64_image"

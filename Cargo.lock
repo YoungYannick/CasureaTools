@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "CasureaTools"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -47,6 +47,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "toml 1.2.3+spec-1.1.0",
+ "unicode-segmentation",
  "uuid",
  "windows",
  "winres",

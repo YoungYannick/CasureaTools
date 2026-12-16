@@ -57,6 +57,9 @@ pub struct Sidebar {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ToolPreferences {
+    pub strings: StringsSettings,
+    pub gzip: GzipSettings,
+    pub lorem: LoremSettings,
     pub json_yaml: JsonYamlSettings,
     pub timestamp: TimestampSettings,
     pub radix: RadixSettings,
@@ -74,6 +77,29 @@ pub struct ToolPreferences {
     pub window_info: WindowInfoSettings,
     pub image_compress: ImageSettings,
     pub image_convert: ImageSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StringsSettings {
+    pub category: u8,
+    pub operation: u8,
+    pub scope: u8,
+    pub ignore_case: bool,
+    pub encoding: TextEncoding,
+    pub distribution_case: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GzipSettings {
+    pub encoding: TextEncoding,
+    pub level: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LoremSettings {
+    pub kind: u8,
+    pub count: u32,
+    pub prefix: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -505,6 +531,23 @@ impl Default for Config {
 impl Default for ToolPreferences {
     fn default() -> Self {
         Self {
+            strings: StringsSettings {
+                category: 0,
+                operation: 0,
+                scope: 0,
+                ignore_case: true,
+                encoding: TextEncoding::Utf8,
+                distribution_case: false,
+            },
+            gzip: GzipSettings {
+                encoding: TextEncoding::Utf8,
+                level: 6,
+            },
+            lorem: LoremSettings {
+                kind: 0,
+                count: 3,
+                prefix: true,
+            },
             json_yaml: JsonYamlSettings {
                 indent: 2,
                 compact: false,
@@ -584,6 +627,40 @@ impl ToolPreferences {
     fn validate(&mut self) -> bool {
         let defaults = Self::default();
         let mut invalid = false;
+        if self.strings.category > 1 {
+            self.strings.category = 0;
+            invalid = true;
+        }
+        if self.strings.operation > if self.strings.category == 0 { 12 } else { 4 } {
+            self.strings.operation = 0;
+            invalid = true;
+        }
+        if self.strings.scope > 1 {
+            self.strings.scope = 0;
+            invalid = true;
+        }
+        if !(1..=9).contains(&self.gzip.level) {
+            self.gzip.level = 6;
+            invalid = true;
+        }
+        if self.lorem.kind > 2 {
+            self.lorem.kind = 0;
+            invalid = true;
+        }
+        let maximum = match self.lorem.kind {
+            0 => 1000,
+            1 => 100_000,
+            _ => 10_000,
+        };
+        let minimum = if self.lorem.kind == 1 && self.lorem.prefix {
+            5
+        } else {
+            1
+        };
+        if !(minimum..=maximum).contains(&self.lorem.count) {
+            self.lorem.count = 3.max(minimum);
+            invalid = true;
+        }
         if !matches!(self.json_yaml.indent, 2 | 4 | 8) {
             self.json_yaml.indent = defaults.json_yaml.indent;
             invalid = true;
@@ -736,6 +813,9 @@ impl Config {
                 read!(sidebar => pinned, collapsed);
                 if let Some(tools) = table.get("tools") {
                     if let Some(tools) = tools.as_table() {
+                        read_tool!(tools, strings => category, operation, scope, ignore_case, encoding, distribution_case);
+                        read_tool!(tools, gzip => encoding, level);
+                        read_tool!(tools, lorem => kind, count, prefix);
                         read_tool!(tools, json_yaml => indent, compact);
                         read_tool!(tools, timestamp => zone, offset, millis);
                         read_tool!(tools, radix => from_base, to_base, upper);
@@ -855,6 +935,15 @@ mod tests {
         config.tools.image_convert.ico_sizes = vec![24, 64];
         config.tools.image_convert.custom_sizes = "20,40".into();
         config.tools.image_convert.keep_metadata = true;
+        config.tools.gzip.level = 9;
+        config.tools.gzip.encoding = TextEncoding::Utf16;
+        config.tools.lorem.kind = 1;
+        config.tools.lorem.count = 25;
+        config.tools.lorem.prefix = false;
+        config.tools.strings.category = 1;
+        config.tools.strings.operation = 4;
+        config.tools.strings.scope = 1;
+        config.tools.strings.distribution_case = true;
         config.save(&paths).unwrap();
         let (loaded, warning) = Config::load(&paths).unwrap();
         assert!(warning.is_none());
@@ -882,6 +971,31 @@ mod tests {
         assert_eq!(loaded.tools.uuid.version, UuidVersion::V4);
         assert_eq!(loaded.tools.uuid.count, 8);
         assert_eq!(loaded.tools.proxy.concurrency, 16);
+    }
+
+    #[test]
+    fn sixth_batch_invalid_preferences_fall_back_per_field() {
+        let (_dir, paths) = fixture();
+        fs::write(&paths.config, "[tools.gzip]\nlevel = 10\nencoding = 'utf16'\nreverse = true\n[tools.strings]\ncategory = 1\noperation = 12\nscope = 3\nignore_case = false\n[tools.lorem]\nkind = 1\ncount = 4\nprefix = true\n").unwrap();
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+        assert_eq!(loaded.tools.gzip.level, 6);
+        assert_eq!(loaded.tools.gzip.encoding, TextEncoding::Utf16);
+        assert_eq!(loaded.tools.strings.category, 1);
+        assert_eq!(loaded.tools.strings.operation, 0);
+        assert_eq!(loaded.tools.strings.scope, 0);
+        assert!(!loaded.tools.strings.ignore_case);
+        assert_eq!(loaded.tools.lorem.kind, 1);
+        assert_eq!(loaded.tools.lorem.count, 5);
+        assert!(loaded.tools.lorem.prefix);
+        loaded.save(&paths).unwrap();
+        let saved: toml::Table = fs::read_to_string(&paths.config).unwrap().parse().unwrap();
+        let gzip = saved["tools"]["gzip"].as_table().unwrap();
+        assert!(!gzip.contains_key("reverse"));
+        assert_eq!(gzip.len(), 2);
+        let (restored, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(restored, loaded);
     }
 
     #[test]

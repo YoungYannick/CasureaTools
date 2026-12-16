@@ -1,0 +1,258 @@
+import { ScrollView } from "std-widgets.slint";
+import { Action, Button, Check, Field, Label, Select, Surface } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { BusyDelay, Debounce, Tools, ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct StringsFrequency { content: string, label: string, count: string, share: string }
+
+export global Strings {
+    in-out property <string> source;
+    in property <string> output;
+    in-out property <int> category;
+    in-out property <int> operation;
+    in-out property <int> scope;
+    in-out property <bool> ignore-case: true;
+    in-out property <int> encoding;
+    in-out property <bool> distribution-case;
+    in-out property <int> distribution-kind;
+    in-out property <int> distribution-scope;
+    in-out property <string> filter;
+    in-out property <int> sort-column: 1;
+    in-out property <bool> descending: true;
+    in-out property <int> selected-row: -1;
+    in-out property <int> anchor;
+    in-out property <int> cursor;
+    in property <bool> ready;
+    in property <bool> analysis-ready;
+    in property <bool> busy;
+    in property <string> issue;
+    in property <string> caret-info;
+    in property <string> selection-info;
+    in property <string> range-info;
+    in property <[string]> full-stats;
+    in property <[string]> selection-stats;
+    in property <int> actual-start;
+    in property <int> actual-end;
+    in property <string> replacement;
+    in property <[StringsFrequency]> rows;
+    pure callback byte-length(string) -> int;
+    callback invalidate();
+    callback run();
+    callback render-distribution();
+    callback copy-distribution(bool);
+}
+
+component Distribution inherits Surface {
+    in property <bool> locked;
+    private property <length> row-height: 28px;
+    private property <int> first: max(0, floor(-scroll.content-y / row-height));
+    private property <length> content-column: max(80px, scroll.visible-width - 174px);
+    function sort(column: int) {
+        Strings.descending = Strings.sort-column == column ? !Strings.descending : column != 0;
+        Strings.sort-column = column;
+        Strings.render-distribution();
+        scroll.content-y = 0px;
+    }
+    changed locked => { if !root.locked { scroll.content-y = 0px; } }
+    HorizontalLayout {
+        y: 1px; height: 34px; padding-left: 6px; padding-right: 6px; spacing: 4px; cross-axis-alignment: center;
+        Select {
+            width: 110px; label: I18n.t("strings.distribution");
+            model: [I18n.t("strings.word_distribution"), I18n.t("strings.character_distribution")];
+            current-index: Strings.distribution-kind;
+            selected(index) => { Strings.distribution-kind = index; root.changed-scope(); }
+        }
+        Select {
+            width: 100px; label: I18n.t("strings.scope");
+            model: [I18n.t("strings.full"), I18n.t("strings.selection")];
+            current-index: Strings.distribution-scope;
+            selected(index) => { Strings.distribution-scope = index; root.changed-scope(); }
+        }
+        Field {
+            horizontal-stretch: 1; min-width: 62px; placeholder: I18n.t("editor.find");
+            text <=> Strings.filter;
+            edited(_) => { filtering.schedule(); }
+            accepted(_) => { filtering.cancel(); Strings.render-distribution(); scroll.content-y = 0px; }
+        }
+        Check {
+            text: I18n.t("strings.merge_case"); checked <=> Strings.distribution-case;
+            toggled(_) => { Tools.settings(); root.changed-scope(); }
+        }
+    }
+    callback changed-scope();
+    filtering := Debounce { triggered => { Strings.render-distribution(); scroll.content-y = 0px; } }
+    HorizontalLayout {
+        y: 35px; height: 28px; padding-left: 8px; padding-right: 6px; spacing: 4px; cross-axis-alignment: center;
+        Label { text: I18n.t("strings.entries") + " " + Strings.rows.length; font-size: 12px; color: Theme.secondary; horizontal-stretch: 1; }
+        Button {
+            text: I18n.t("strings.copy_selected"); framed: false; enabled: !root.locked && Strings.selected-row >= 0;
+            clicked => { Strings.copy-distribution(true); }
+        }
+        Button {
+            text: I18n.t("common.copy_all"); framed: false; enabled: !root.locked && Strings.rows.length > 0;
+            clicked => { Strings.copy-distribution(false); }
+        }
+    }
+    HorizontalLayout {
+        y: 63px; height: 28px; padding-left: 8px; padding-right: 8px;
+        for title[column] in [I18n.t("strings.content"), I18n.t("strings.count"), I18n.t("strings.share")]: Action {
+            width: column == 0 ? root.content-column : 80px;
+            label: title;
+            Label {
+                x: 4px; width: parent.width - 8px; font-size: 12px; font-weight: 600;
+                color: Theme.secondary;
+                text: title + (Strings.sort-column == column ? (Strings.descending ? " ↓" : " ↑") : "");
+            }
+            clicked => { root.sort(column); }
+        }
+    }
+    Rectangle { x: 1px; y: 91px; height: 1px; width: parent.width - 2px; background: Theme.divider; }
+    scroll := ScrollView {
+        x: 1px; y: 92px; width: root.width - 2px; height: max(0px, root.height - 94px);
+        content-height: max(self.visible-height, Strings.rows.length * root.row-height);
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+        // 仅创建可见分布行，行数据按需从只读模型取出
+        for i in max(0, min(Strings.rows.length - root.first, ceil(scroll.visible-height / root.row-height) + 1)): row := Action {
+            private property <int> index: root.first + i;
+            private property <StringsFrequency> item: Strings.rows[self.index];
+            y: self.index * root.row-height;
+            width: scroll.visible-width; height: root.row-height;
+            label: self.item.label + "  " + self.item.count + "  " + self.item.share;
+            tip: self.item.label;
+            selected: Strings.selected-row == self.index;
+            enabled: !root.locked;
+            HorizontalLayout {
+                x: 8px; height: parent.height;
+                Label { width: root.content-column; font-size: 13px; text: row.item.label; }
+                Label { width: 80px; font-size: 13px; text: row.item.count; }
+                Label { width: 80px; font-size: 13px; text: row.item.share; }
+            }
+            clicked => { Strings.selected-row = self.index; }
+        }
+    }
+}
+
+export component StringsPage inherits Rectangle {
+    private property <bool> statistics-open;
+    private property <int> locale-revision: I18n.revision;
+    private property <[string]> transforms: [
+        I18n.t("strings.sentence_case"), I18n.t("strings.lowercase"), I18n.t("strings.uppercase"),
+        I18n.t("strings.word_case"), I18n.t("strings.camel_case"), I18n.t("strings.pascal_case"),
+        I18n.t("strings.snake_case"), I18n.t("strings.constant_case"), I18n.t("strings.kebab_case"),
+        I18n.t("strings.toggle_case"), I18n.t("strings.first_case"), I18n.t("strings.alternating"), I18n.t("strings.inverse_alternating")
+    ];
+    private property <[string]> sorts: [
+        I18n.t("strings.ascending"), I18n.t("strings.descending"), I18n.t("strings.last_ascending"),
+        I18n.t("strings.last_descending"), I18n.t("strings.reverse")
+    ];
+    private property <[string]> metrics: [
+        I18n.t("strings.characters"), I18n.t("strings.non_whitespace"), I18n.t("strings.words"),
+        I18n.t("strings.lines"), I18n.t("strings.sentences"), I18n.t("strings.paragraphs"), I18n.t("strings.bytes")
+    ];
+    changed locale-revision => { root.refresh(); }
+    init => { root.refresh(); }
+    function refresh() {
+        Strings.invalidate();
+        delay.schedule();
+    }
+    wait := BusyDelay { busy: Strings.busy; }
+    delay := Debounce { triggered => { if !original.composing { Strings.run(); } else { self.schedule(); } } }
+    VerticalLayout {
+        spacing: 6px;
+        ToolHeader {
+            title: I18n.t("nav.strings");
+            Select {
+                width: 104px; label: I18n.t("diff.encoding"); model: Tools.encodings; current-index: Strings.encoding;
+                selected(index) => { Strings.encoding = index; Tools.settings(); }
+            }
+            Button { text: I18n.t("tool.clear"); clicked => { original.replace(0, Strings.byte-length(Strings.source), ""); } }
+            Button {
+                text: I18n.t("strings.statistics"); selected: root.statistics-open;
+                clicked => { root.statistics-open = !root.statistics-open; }
+            }
+            Button {
+                text: I18n.t("strings.apply"); primary: true;
+                enabled: Strings.ready && !delay.scheduled && !original.composing;
+                clicked => { original.replace(Strings.actual-start, Strings.actual-end, Strings.replacement); }
+            }
+        }
+        HorizontalLayout {
+            height: 32px; spacing: 8px; cross-axis-alignment: center;
+            Select {
+                width: 112px; label: I18n.t("strings.category");
+                model: [I18n.t("strings.transform"), I18n.t("strings.sort")];
+                current-index: Strings.category;
+                selected(index) => { Strings.category = index; Strings.operation = 0; Tools.settings(); root.refresh(); }
+            }
+            Select {
+                width: 188px; label: I18n.t("strings.operation");
+                model: Strings.category == 0 ? root.transforms : root.sorts;
+                current-index: Strings.operation;
+                selected(index) => { Strings.operation = index; Tools.settings(); root.refresh(); }
+            }
+            Select {
+                width: 104px; label: I18n.t("strings.scope");
+                model: [I18n.t("strings.full"), I18n.t("strings.selection")];
+                current-index: Strings.scope;
+                selected(index) => { Strings.scope = index; Tools.settings(); root.refresh(); }
+            }
+            if Strings.category == 1 && Strings.operation != 4: Check {
+                text: I18n.t("diff.ignore_case"); checked <=> Strings.ignore-case;
+                toggled(_) => { Tools.settings(); root.refresh(); }
+            }
+            Label {
+                horizontal-stretch: 1; min-width: 0px; font-size: 12px;
+                color: Theme.secondary;
+                text: wait.show ? I18n.t("tool.busy") : Strings.issue != "" ? Strings.issue : Strings.ready ? Strings.range-info : I18n.t("strings.stale");
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1; spacing: Tools.pane-gap;
+            original := Editor {
+                width: Tools.pane-width(root.width); slot-id: "strings.source"; title: I18n.t("strings.original");
+                text <=> Strings.source; encoding: Strings.encoding; transactional: true;
+                edited(_) => { root.refresh(); }
+                selection-changed(anchor, cursor) => {
+                    Strings.anchor = anchor; Strings.cursor = cursor;
+                    root.refresh();
+                }
+            }
+            Editor {
+                width: Tools.pane-width(root.width); slot-id: "strings.preview"; title: I18n.t("strings.preview");
+                text: Strings.output; encoding: Strings.encoding; read-only: true; pending: !Strings.ready;
+            }
+        }
+        HorizontalLayout {
+            height: 24px; spacing: 12px;
+            Label { text: Strings.caret-info; font-size: 12px; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px; }
+            Label { text: Strings.selection-info; font-size: 12px; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px; }
+        }
+        if root.statistics-open: HorizontalLayout {
+            height: 256px; spacing: 10px;
+            Surface {
+                width: 258px;
+                VerticalLayout {
+                    padding: 8px; spacing: 0px;
+                    HorizontalLayout {
+                        height: 28px;
+                        Label { text: I18n.t("strings.statistics"); font-weight: 600; width: 98px; font-size: 12px; }
+                        Label { text: I18n.t("strings.full"); width: 70px; font-weight: 600; font-size: 12px; }
+                        Label { text: I18n.t("strings.selection"); width: 70px; font-weight: 600; font-size: 12px; }
+                    }
+                    for metric[index] in root.metrics: HorizontalLayout {
+                        height: 28px;
+                        Label { width: 98px; text: metric; font-size: 12px; color: Theme.secondary; }
+                        Label { width: 70px; text: Strings.full-stats[index]; font-size: 12px; }
+                        Label { width: 70px; text: Strings.selection-stats[index]; font-size: 12px; }
+                    }
+                }
+            }
+            Distribution {
+                horizontal-stretch: 1; locked: !Strings.analysis-ready;
+                changed-scope => { root.refresh(); }
+            }
+        }
+    }
+}
