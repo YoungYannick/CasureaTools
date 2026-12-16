@@ -91,7 +91,7 @@ fn invalid_path(path: &Path) -> io::Error {
 }
 
 #[cfg(test)]
-pub(super) fn fixture() -> (tempfile::TempDir, Paths) {
+pub(crate) fn fixture() -> (tempfile::TempDir, Paths) {
     let dir = tempfile::tempdir_in(env::current_exe().unwrap().parent().unwrap()).unwrap();
     let paths = Paths::prepare(dir.path()).unwrap();
     (dir, paths)

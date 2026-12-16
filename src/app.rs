@@ -6,6 +6,7 @@ use crate::services::config::{Config, ConfigWarning, LogLevel, Theme, Window as 
 use crate::services::instance::Instance;
 use crate::services::jobs::Jobs;
 use crate::services::locale::Locale;
+use crate::services::log::Logger;
 use crate::services::path_service::Paths;
 use crate::{AppWindow, ChangeLine, Confirmation, DeviceRow, I18n, ThemeMode};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
@@ -18,6 +19,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 struct State {
     paths: Paths,
+    logger: Logger,
     instance: Instance,
     config: Config,
     locale: Locale,
@@ -30,6 +32,28 @@ struct State {
     geometry_changed: Option<Instant>,
     tool_settings_changed: Option<Instant>,
     last_geometry: Option<WindowConfig>,
+}
+
+impl State {
+    fn log(&self, level: LogLevel, event: &'static str, fields: &[(&'static str, &str)]) {
+        let _ = self.logger.write(level, event, fields);
+    }
+
+    fn persist(&self, next: &Config, section: &'static str) -> std::io::Result<()> {
+        let result = next.save(&self.paths);
+        match &result {
+            Ok(()) => self.log(LogLevel::Debug, "config.saved", &[("section", section)]),
+            Err(error) => self.log(
+                LogLevel::Error,
+                "config.save.failed",
+                &[
+                    ("section", section),
+                    ("error_kind", &format!("{:?}", error.kind())),
+                ],
+            ),
+        }
+        result
+    }
 }
 
 struct RefreshResult {
@@ -53,29 +77,96 @@ const NOTICE_DURATION: Duration = Duration::from_secs(5);
 type SharedState = Rc<RefCell<State>>;
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let paths = Paths::discover()?;
+    let logger = Logger::new(paths.clone(), LogLevel::Info);
     if std::env::args().any(|arg| arg == "--self-check") {
-        return self_check(&paths);
+        let result = self_check(&paths, &logger);
+        let (level, event) = if result.is_ok() {
+            (LogLevel::Info, "application.self_check.completed")
+        } else {
+            (LogLevel::Error, "application.self_check.failed")
+        };
+        let _ = logger.write(level, event, &[]);
+        return result;
     }
 
-    let Some(instance) = Instance::acquire(&paths)? else {
+    let Some(instance) = Instance::acquire(&paths).inspect_err(|error| {
+        let _ = logger.write(
+            LogLevel::Error,
+            "application.instance.failed",
+            &[("error_kind", &format!("{:?}", error.kind()))],
+        );
+    })?
+    else {
         return Ok(());
     };
-    let (mut config, config_warning) = Config::load(&paths)?;
+    let (mut config, config_warning) = Config::load(&paths).inspect_err(|error| {
+        let _ = logger.write(
+            LogLevel::Error,
+            "config.load.failed",
+            &[("error_kind", &format!("{:?}", error.kind()))],
+        );
+    })?;
+    logger.set_level(config.log_level);
+    let started = Instant::now();
+    let _ = logger.write(
+        LogLevel::Info,
+        "application.started",
+        &[
+            ("version", env!("CARGO_PKG_VERSION")),
+            ("channel", env!("CTS_CHANNEL")),
+            ("pid", &std::process::id().to_string()),
+        ],
+    );
+    let _ = logger.write(LogLevel::Debug, "config.loaded", &[]);
+    if let Some(warning) = &config_warning {
+        let reason = match warning {
+            ConfigWarning::Recovered(_) => "config.recovered",
+            ConfigWarning::NewerVersion(_) => "config.newer_version",
+            ConfigWarning::InvalidFields => "config.invalid_fields",
+        };
+        let _ = logger.write(LogLevel::Warn, "config.load.warning", &[("reason", reason)]);
+    }
     let (locale, locale_warnings) = Locale::load(&paths, &config.locale);
+    let _ = logger.write(
+        if locale_warnings.is_empty() {
+            LogLevel::Debug
+        } else {
+            LogLevel::Warn
+        },
+        "locale.loaded",
+        &[("warnings", &locale_warnings.len().to_string())],
+    );
     let selected = locale.code().to_owned();
     let locale_was_missing = !selected.eq_ignore_ascii_case(&config.locale);
     if locale_was_missing {
         config.locale = selected;
-        config.save(&paths)?;
+        config.save(&paths).inspect_err(|error| {
+            let _ = logger.write(
+                LogLevel::Error,
+                "config.save.failed",
+                &[
+                    ("section", "locale_fallback"),
+                    ("error_kind", &format!("{:?}", error.kind())),
+                ],
+            );
+        })?;
     }
     let runtime = Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
         .enable_all()
-        .build()?;
+        .build()
+        .inspect_err(|error| {
+            let _ = logger.write(
+                LogLevel::Error,
+                "application.runtime.failed",
+                &[("error_kind", &format!("{:?}", error.kind()))],
+            );
+        })?;
     let (sender, receiver) = mpsc::unbounded_channel();
     let state = Rc::new(RefCell::new(State {
         paths,
+        logger: logger.clone(),
         instance,
         config,
         locale,
@@ -90,9 +181,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         last_geometry: None,
     }));
 
-    let app = AppWindow::new()?;
+    let app = AppWindow::new().inspect_err(|_| {
+        let _ = logger.write(LogLevel::Error, "application.window.failed", &[]);
+    })?;
     initialize_window(&app, &state);
-    let jobs = Jobs::new(&app, runtime.handle().clone());
+    let jobs = Jobs::new(&app, runtime.handle().clone()).with_logger(logger.clone());
     register_callbacks(
         &app,
         &state,
@@ -129,26 +222,40 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         async move {
             let saved = state.borrow().config.window.clone();
             if let Err(err) = show_window(&app, &saved, jobs).await {
+                state
+                    .borrow()
+                    .log(LogLevel::Error, "application.window.failed", &[]);
                 error.set(Some(err));
                 let _ = slint::quit_event_loop();
                 return;
             }
             request_refresh(&app, &state, handle, sender);
         }
+    })
+    .inspect_err(|_| {
+        let _ = logger.write(LogLevel::Error, "application.event_loop.unavailable", &[]);
     })?;
     let _timer = start_timers(&app, &state, receiver);
     let result = slint::run_event_loop();
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));
-    result?;
+    result.inspect_err(|_| {
+        let _ = logger.write(LogLevel::Error, "application.event_loop.failed", &[]);
+    })?;
     if let Some(error) = startup_error.take() {
         return Err(error.into());
     }
+    let _ = logger.write(
+        LogLevel::Info,
+        "application.stopped",
+        &[("elapsed_ms", &started.elapsed().as_millis().to_string())],
+    );
     Ok(())
 }
 
-fn self_check(paths: &Paths) -> Result<(), Box<dyn std::error::Error>> {
+fn self_check(paths: &Paths, logger: &Logger) -> Result<(), Box<dyn std::error::Error>> {
     let (config, _) = Config::load(paths)?;
+    logger.set_level(config.log_level);
     let (_, issues) = Locale::load(paths, &config.locale);
     if !issues.is_empty() {
         return Err("语言包检查失败".into());
@@ -251,6 +358,14 @@ fn register_callbacks(
             }
         }
     });
+    app.global::<crate::Tools>().on_issue({
+        let shared = shared.clone();
+        move |reason| {
+            shared
+                .borrow()
+                .log(LogLevel::Warn, "tool.issue", &[("reason", reason.as_str())]);
+        }
+    });
     app.global::<crate::Tools>().on_settings({
         let shared = shared.clone();
         move || {
@@ -275,11 +390,17 @@ fn register_callbacks(
             let result = arboard::Clipboard::new()
                 .and_then(|mut clipboard| clipboard.set_text(text.to_string()));
             if let Err(error) = result {
+                shared
+                    .borrow()
+                    .log(LogLevel::Warn, "clipboard.copy.failed", &[]);
                 if let Some(app) = app.upgrade() {
                     let message = shared.borrow().locale.tr("notice.copy_failed");
                     notify(&app, &shared, format!("{message}: {error}"));
                 }
             } else if let Some(app) = app.upgrade() {
+                shared
+                    .borrow()
+                    .log(LogLevel::Debug, "clipboard.copy.completed", &[]);
                 let message = shared.borrow().locale.tr("notice.copied");
                 notify(&app, &shared, message);
             }
@@ -307,12 +428,18 @@ fn register_callbacks(
             };
             match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
                 Ok(()) => {
+                    shared
+                        .borrow()
+                        .log(LogLevel::Debug, "clipboard.copy.completed", &[]);
                     if let Some(app) = app.upgrade() {
                         let message = shared.borrow().locale.tr("notice.copied");
                         notify(&app, &shared, message);
                     }
                 }
                 Err(error) => {
+                    shared
+                        .borrow()
+                        .log(LogLevel::Warn, "clipboard.copy.failed", &[]);
                     if let Some(app) = app.upgrade() {
                         let message = shared.borrow().locale.tr("notice.copy_failed");
                         notify(&app, &shared, format!("{message}: {error}"));
@@ -353,11 +480,16 @@ fn register_callbacks(
         let shared = shared.clone();
         move || {
             let path = shared.borrow().paths.data.clone();
-            if open::that(path).is_err()
-                && let Some(app) = app.upgrade()
-            {
-                let message = shared.borrow().locale.tr("notice.open_failed");
-                notify(&app, &shared, message);
+            if open::that(path).is_err() {
+                shared.borrow().log(LogLevel::Warn, "data.open.failed", &[]);
+                if let Some(app) = app.upgrade() {
+                    let message = shared.borrow().locale.tr("notice.open_failed");
+                    notify(&app, &shared, message);
+                }
+            } else {
+                shared
+                    .borrow()
+                    .log(LogLevel::Debug, "data.open.completed", &[]);
             }
         }
     });
@@ -370,6 +502,7 @@ fn register_callbacks(
                 Confirmation::Reset => reset_preferences(&app, &shared),
                 Confirmation::Exit => {
                     let mut state = shared.borrow_mut();
+                    state.log(LogLevel::Info, "application.exit.confirmed", &[]);
                     state.closing = true;
                     state.generation = state.generation.wrapping_add(1);
                     state.busy = false;
@@ -390,6 +523,11 @@ fn register_callbacks(
                 return slint::CloseRequestResponse::HideWindow;
             };
             if shared.borrow().busy || jobs.busy() {
+                shared.borrow().log(
+                    LogLevel::Debug,
+                    "application.exit.confirmation_requested",
+                    &[],
+                );
                 app.set_dialog(Confirmation::Exit);
                 slint::CloseRequestResponse::KeepWindowShown
             } else {
@@ -455,12 +593,6 @@ fn start_timers(
                             app.set_notice(state.locale.tr("notice.refreshed").into());
                             state.notice_until = Some(Instant::now() + Duration::from_secs(2));
                         }
-                        let _ = crate::services::log::write(
-                            &state.paths,
-                            state.config.log_level,
-                            LogLevel::Info,
-                            "hardware.collection.completed",
-                        );
                     } else {
                         let message = state.locale.tr("notice.collect_failed");
                         app.set_notice(message.into());
@@ -486,7 +618,7 @@ fn start_timers(
                 let mut next = state.config.clone();
                 crate::tools::update_preferences(&app, &mut next.tools);
                 if next.tools != state.config.tools {
-                    if next.save(&state.paths).is_ok() {
+                    if state.persist(&next, "tools").is_ok() {
                         state.config = next;
                     } else {
                         let message = state.locale.tr("notice.save_failed");
@@ -496,6 +628,7 @@ fn start_timers(
                 }
             }
             if state.instance.take_activation().unwrap_or(false) {
+                state.log(LogLevel::Debug, "application.activated", &[]);
                 app.show().ok();
                 app.window().with_winit_window(|window| {
                     window.set_minimized(false);
@@ -525,7 +658,7 @@ fn start_timers(
                     } else {
                         let mut next = state.config.clone();
                         next.window = candidate.clone();
-                        if next.save(&state.paths).is_ok() {
+                        if state.persist(&next, "window").is_ok() {
                             state.config = next;
                             state.geometry_changed = None;
                         } else {
@@ -553,6 +686,11 @@ fn request_refresh(
             return;
         }
         if state.collector_in_flight {
+            state.log(
+                LogLevel::Warn,
+                "hardware.collection.rejected",
+                &[("reason", "still_running")],
+            );
             let message = state.locale.tr("notice.collect_still_running");
             drop(state);
             notify(app, shared, message);
@@ -564,10 +702,30 @@ fn request_refresh(
         state.generation
     };
     app.set_busy(true);
+    let logger = shared.borrow().logger.clone();
+    let _ = logger.write(
+        LogLevel::Debug,
+        "hardware.collection.started",
+        &[("generation", &generation.to_string())],
+    );
     runtime.spawn(async move {
+        let started = Instant::now();
         let mut task = tokio::task::spawn_blocking(collect);
         match tokio::time::timeout(Duration::from_secs(45), &mut task).await {
             Ok(result) => {
+                let (level, event) = if result.is_ok() {
+                    (LogLevel::Info, "hardware.collection.completed")
+                } else {
+                    (LogLevel::Error, "hardware.collection.failed")
+                };
+                let _ = logger.write(
+                    level,
+                    event,
+                    &[
+                        ("elapsed_ms", &started.elapsed().as_millis().to_string()),
+                        ("generation", &generation.to_string()),
+                    ],
+                );
                 let snapshot = result.ok();
                 let _ = sender.send(RefreshResult {
                     generation,
@@ -577,6 +735,14 @@ fn request_refresh(
                 });
             }
             Err(_) => {
+                let _ = logger.write(
+                    LogLevel::Error,
+                    "hardware.collection.timeout",
+                    &[
+                        ("elapsed_ms", &started.elapsed().as_millis().to_string()),
+                        ("generation", &generation.to_string()),
+                    ],
+                );
                 let _ = sender.send(RefreshResult {
                     generation,
                     snapshot: None,
@@ -584,6 +750,11 @@ fn request_refresh(
                     finished: false,
                 });
                 let _ = task.await;
+                let _ = logger.write(
+                    LogLevel::Debug,
+                    "hardware.collection.late_result.discarded",
+                    &[("generation", &generation.to_string())],
+                );
                 let _ = sender.send(RefreshResult {
                     generation,
                     snapshot: None,
@@ -619,11 +790,21 @@ fn save_preferences(app: &AppWindow, shared: &SharedState) {
         next.log_level = level;
     }
     crate::tools::update_preferences(app, &mut next.tools);
-    match next.save(&state.paths) {
+    match state.persist(&next, "preferences") {
         Ok(()) => {
             let theme_changed =
                 (state.config.theme, state.config.pure_black) != (next.theme, next.pure_black);
+            let level_changed = state.config.log_level != next.log_level;
+            state.logger.set_level(next.log_level);
             state.config = next;
+            if level_changed {
+                state.log(
+                    LogLevel::Info,
+                    "log.level.changed",
+                    &[("level", &format!("{:?}", state.config.log_level))],
+                );
+            }
+            state.log(LogLevel::Debug, "preferences.updated", &[]);
             if theme_changed {
                 apply_native_theme(app);
             }
@@ -645,7 +826,7 @@ fn save_tool_preferences(app: &AppWindow, shared: &SharedState) {
     if next.tools == state.config.tools {
         return;
     }
-    if next.save(&state.paths).is_ok() {
+    if state.persist(&next, "tools").is_ok() {
         state.config = next;
     } else {
         let message = state.locale.tr("notice.save_failed");
@@ -683,13 +864,14 @@ fn select_language(app: &AppWindow, shared: &SharedState, index: i32) {
     state.locale.select(index);
     let mut next = state.config.clone();
     next.locale = state.locale.code().to_owned();
-    if next.save(&state.paths).is_err() {
+    if state.persist(&next, "locale").is_err() {
         state.locale.select(old_index);
         let message = state.locale.tr("notice.save_failed");
         app.set_notice(message.into());
         state.notice_until = Some(Instant::now() + NOTICE_DURATION);
     } else {
         state.config = next;
+        state.log(LogLevel::Info, "locale.selected", &[]);
     }
     sync_locale(app, &state);
 }
@@ -702,11 +884,20 @@ fn rescan_locales(app: &AppWindow, shared: &SharedState) {
     if missing {
         let mut next = state.config.clone();
         next.locale = state.locale.code().to_owned();
-        if next.save(&state.paths).is_ok() {
+        if state.persist(&next, "locale_fallback").is_ok() {
             state.config = next;
         }
     }
     sync_locale(app, &state);
+    state.log(
+        if warnings.is_empty() {
+            LogLevel::Info
+        } else {
+            LogLevel::Warn
+        },
+        "locale.scan.completed",
+        &[("warnings", &warnings.len().to_string())],
+    );
     let text = warnings.join("\n");
     let message = if text.is_empty() {
         state.locale.tr("notice.scan_ok")
@@ -753,16 +944,25 @@ fn reset_preferences(app: &AppWindow, shared: &SharedState) {
     next.window.x = geometry.x;
     next.window.y = geometry.y;
     next.window.maximized = geometry.maximized;
-    if next.save(&state.paths).is_err() {
+    if state.persist(&next, "reset").is_err() {
         let message = state.locale.tr("notice.save_failed");
         app.set_notice(message.into());
         state.notice_until = Some(Instant::now() + NOTICE_DURATION);
         return;
     }
     state.config = next;
+    state.logger.set_level(state.config.log_level);
+    state.log(LogLevel::Info, "preferences.reset", &[]);
     state.last_geometry = Some(state.config.window.clone());
     state.geometry_changed = None;
-    let (locale, _) = Locale::load(&state.paths, &state.config.locale);
+    let (locale, warnings) = Locale::load(&state.paths, &state.config.locale);
+    if !warnings.is_empty() {
+        state.log(
+            LogLevel::Warn,
+            "locale.load.warning",
+            &[("warnings", &warnings.len().to_string())],
+        );
+    }
     state.locale = locale;
     sync_preferences(app, &state);
     sync_locale(app, &state);
@@ -849,7 +1049,7 @@ fn save_window(app: &AppWindow, shared: &SharedState) {
     if geometry::differs(&state.config.window, &candidate) {
         let mut next = state.config.clone();
         next.window = candidate;
-        if next.save(&state.paths).is_ok() {
+        if state.persist(&next, "window").is_ok() {
             state.config = next;
         }
     }
@@ -893,6 +1093,59 @@ fn changelog() -> Vec<ChangeLine> {
 
 fn parse_changelog(markdown: &str) -> Vec<ChangeLine> {
     crate::about::parse(markdown)
+}
+
+#[cfg(test)]
+pub(crate) fn verify_logging_preferences() {
+    use crate::services::path_service::fixture;
+    use std::fs;
+
+    let (_dir, paths) = fixture();
+    let logger = Logger::new(paths.clone(), LogLevel::Info);
+    let state = Rc::new(RefCell::new(State {
+        instance: Instance::acquire(&paths).unwrap().unwrap(),
+        paths: paths.clone(),
+        logger: logger.clone(),
+        config: Config::default(),
+        locale: Locale::builtins(),
+        snapshot: None,
+        generation: 0,
+        collector_in_flight: false,
+        busy: false,
+        closing: false,
+        notice_until: None,
+        geometry_changed: None,
+        tool_settings_changed: None,
+        last_geometry: None,
+    }));
+    let app = AppWindow::new().unwrap();
+    initialize_window(&app, &state);
+    app.set_log_level(3);
+    save_preferences(&app, &state);
+    assert!(logger.enabled(LogLevel::Debug));
+    assert_eq!(Config::load(&paths).unwrap().0.log_level, LogLevel::Debug);
+    app.set_log_level(1);
+    save_preferences(&app, &state);
+    assert!(!logger.enabled(LogLevel::Info));
+    assert!(logger.enabled(LogLevel::Warn));
+    // 保存失败时保留旧级别，并让设置控件退回实际生效值
+    fs::remove_file(&paths.config).unwrap();
+    fs::create_dir(&paths.config).unwrap();
+    app.set_log_level(3);
+    save_preferences(&app, &state);
+    assert_eq!(app.get_log_level(), 1);
+    assert_eq!(state.borrow().config.log_level, LogLevel::Warn);
+    assert!(!logger.enabled(LogLevel::Debug));
+    fs::remove_dir(&paths.config).unwrap();
+    reset_preferences(&app, &state);
+    assert_eq!(app.get_log_level(), 2);
+    assert!(logger.enabled(LogLevel::Info));
+    assert!(!logger.enabled(LogLevel::Debug));
+    let log = fs::read_to_string(paths.logs.join(concat!(env!("CARGO_PKG_NAME"), ".log"))).unwrap();
+    assert!(log.contains("log.level.changed"));
+    assert!(log.contains("config.save.failed"));
+    assert!(log.contains("preferences.reset"));
+    assert!(!log.contains(paths.root.to_str().unwrap()));
 }
 
 #[cfg(test)]

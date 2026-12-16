@@ -218,16 +218,17 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
         2,
         "倒序后右键结束进程应传递选中行的原始标识"
     );
-    click(app, 1218., 654.);
+    let bottom_action_y = window.size().to_logical(window.scale_factor()).height - 39.;
+    click(app, 1218., bottom_action_y);
     snapshot(app, "ports-confirm-button");
     key(app, Key::Escape);
     click(app, 956., 450.);
     assert_eq!(confirmed.get(), -1, "Esc 应关闭确认框");
-    click(app, 1218., 654.);
+    click(app, 1218., bottom_action_y);
     click(app, 875., 450.);
     click(app, 956., 450.);
     assert_eq!(confirmed.get(), -1, "取消后不能再确认");
-    click(app, 1218., 654.);
+    click(app, 1218., bottom_action_y);
     click(app, 956., 450.);
     assert_eq!(confirmed.replace(-1), 2, "底部按钮应提交同一行");
 
@@ -241,14 +242,15 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
                 .push((format, ids.iter().collect::<Vec<_>>()))
         }
     });
+    let export_action_y = window.size().to_logical(window.scale_factor()).height - 254.;
     open_menu();
     click(app, 709., 322.);
     snapshot(app, "ports-export-selected");
-    click(app, 950., 450.);
+    click(app, 950., export_action_y);
     assert_eq!(exports.take(), [(1, vec![2])]);
     click(app, 1225., 102.);
     snapshot(app, "ports-export");
-    click(app, 950., 450.);
+    click(app, 950., export_action_y);
     assert_eq!(exports.take(), [(1, vec![])]);
     language(app, 1);
     app.window().set_size(slint::LogicalSize::new(960., 600.));

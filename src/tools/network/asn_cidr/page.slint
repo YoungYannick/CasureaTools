@@ -3,7 +3,6 @@ import { Action, Button, Check, Field, Label, Panel, Surface } from "../../../ui
 import { Editor } from "../../../ui/editor.slint";
 import { Theme, I18n } from "../../../ui/theme.slint";
 import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
-import { RunLog } from "../results.slint";
 
 export global AsnCidr {
     in-out property <string> input;
@@ -178,6 +177,5 @@ export component AsnPage inherits Rectangle {
             Output { width: Tools.pane-width(root.width); }
             Output { width: Tools.pane-width(root.width); v6: true; }
         }
-        RunLog { status: AsnCidr.status; }
     }
 }

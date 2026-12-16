@@ -1,7 +1,7 @@
 pub mod codec;
 mod files;
 
-use crate::services::config::{ImageSettings, ToolPreferences};
+use crate::services::config::{ImageSettings, LogLevel, ToolPreferences};
 use crate::services::jobs::Jobs;
 use crate::tools::{Issue, model, read, tr};
 use crate::{AppWindow, ImageBatch, ImageOptions, ImageSession, PictureRow};
@@ -859,6 +859,11 @@ fn process(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
         Ok(Some(i)) => i,
         Ok(None) => return,
         Err(e) => {
+            jobs.log(
+                LogLevel::Warn,
+                "image.process.rejected",
+                &[("tool", IDS[index]), ("reason", e.key())],
+            );
             let mut s = shared.lock().unwrap();
             s.message = Some(e);
             present(app, index, &s);
@@ -883,6 +888,7 @@ fn process(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
         s.generation
     };
     let worker = shared.clone();
+    let reporter = jobs.clone();
     jobs.run_with_timeout(
         &job(index, "process"),
         Duration::from_secs(1800),
@@ -947,6 +953,30 @@ fn process(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
             for r in &mut s.records {
                 r.processing = false;
             }
+            if result.is_ok() {
+                let mut reasons: Vec<_> = s
+                    .records
+                    .iter()
+                    .filter_map(|record| record.error.as_ref().map(Issue::key))
+                    .collect();
+                let failed = reasons.len();
+                reasons.sort_unstable();
+                reasons.dedup();
+                reporter.log(
+                    if failed > 0 {
+                        LogLevel::Warn
+                    } else {
+                        LogLevel::Info
+                    },
+                    "image.process.summary",
+                    &[
+                        ("tool", IDS[index]),
+                        ("total", &s.records.len().to_string()),
+                        ("failed", &failed.to_string()),
+                        ("reasons", &reasons.join(",")),
+                    ],
+                );
+            }
             s.message = Some(match result {
                 Ok(()) => Issue::new("image.done"),
                 Err(e) => e,
@@ -992,6 +1022,11 @@ fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
         Ok(Some(i)) => i,
         Ok(None) => return,
         Err(e) => {
+            jobs.log(
+                LogLevel::Warn,
+                "image.save.rejected",
+                &[("tool", IDS[index]), ("reason", e.key())],
+            );
             let mut s = shared.lock().unwrap();
             s.message = Some(e);
             present(app, index, &s);

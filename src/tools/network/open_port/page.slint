@@ -2,7 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Button, Field, Label, Select, Surface } from "../../../ui/controls.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
-import { NetworkRow, ResultTable, RunLog } from "../results.slint";
+import { NetworkRow, ResultTable } from "../results.slint";
 
 export global OpenPort {
     in-out property <string> filter;
@@ -81,7 +81,6 @@ export component PortPage inherits Rectangle {
                 clicked => { root.prompt(table.current); }
             }
         }
-        RunLog { status: root.status; }
     }
     confirm := PopupWindow {
         x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;

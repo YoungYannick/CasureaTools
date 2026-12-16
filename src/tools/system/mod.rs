@@ -1,7 +1,7 @@
 mod window_info;
 
-use crate::AppWindow;
+use crate::{AppWindow, tools::Jobs};
 
-pub(super) fn install(app: &AppWindow) {
-    window_info::install(app);
+pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
+    window_info::install(app, jobs);
 }

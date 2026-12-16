@@ -1,3 +1,4 @@
+use super::{config::LogLevel, log::Logger};
 use crate::{AppWindow, tools::Issue};
 use slint::{ComponentHandle, Weak};
 use std::{
@@ -7,19 +8,26 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{runtime::Handle, sync::Semaphore};
 
 type Receiver = dyn Fn(&AppWindow, Vec<PathBuf>) + Send + Sync;
 
 #[derive(Clone)]
+struct Running {
+    cancelled: Arc<AtomicBool>,
+    started: Instant,
+}
+
+#[derive(Clone)]
 pub struct Jobs {
     runtime: Handle,
     app: Weak<AppWindow>,
     queue: Arc<Semaphore>,
-    active: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    active: Arc<Mutex<HashMap<String, Running>>>,
     files: Arc<Mutex<HashMap<&'static str, Arc<Receiver>>>>,
+    logger: Option<Logger>,
 }
 
 #[derive(Clone)]
@@ -55,6 +63,18 @@ impl Jobs {
             queue: Arc::new(Semaphore::new(16)),
             active: Default::default(),
             files: Default::default(),
+            logger: None,
+        }
+    }
+
+    pub fn with_logger(mut self, logger: Logger) -> Self {
+        self.logger = Some(logger);
+        self
+    }
+
+    pub fn log(&self, level: LogLevel, event: &'static str, fields: &[(&'static str, &str)]) {
+        if let Some(logger) = &self.logger {
+            let _ = logger.write(level, event, fields);
         }
     }
 
@@ -63,16 +83,44 @@ impl Jobs {
     }
 
     pub fn cancel(&self, id: &str) {
-        if let Some(token) = self.active.lock().unwrap().remove(id) {
-            token.store(true, Ordering::Release);
+        self.stop(id, "cancelled");
+    }
+
+    fn stop(&self, id: &str, reason: &'static str) {
+        let running = self.active.lock().unwrap().remove(id);
+        if let Some(running) = running {
+            running.cancelled.store(true, Ordering::Release);
+            let level = if reason == "superseded" {
+                LogLevel::Debug
+            } else {
+                completion_level(id)
+            };
+            self.log(
+                level,
+                "task.cancelled",
+                &[
+                    ("task", id),
+                    ("reason", reason),
+                    (
+                        "elapsed_ms",
+                        &running.started.elapsed().as_millis().to_string(),
+                    ),
+                ],
+            );
         }
     }
 
     pub fn shutdown(&self) {
         self.queue.close();
         self.files.lock().unwrap().clear();
-        for (_, token) in self.active.lock().unwrap().drain() {
-            token.store(true, Ordering::Release);
+        let running = std::mem::take(&mut *self.active.lock().unwrap());
+        for (id, task) in running {
+            task.cancelled.store(true, Ordering::Release);
+            self.log(
+                LogLevel::Debug,
+                "task.cancelled",
+                &[("task", &id), ("reason", "shutdown")],
+            );
         }
     }
 
@@ -86,6 +134,18 @@ impl Jobs {
 
     pub fn dispatch(&self, app: &AppWindow, id: &str, paths: Vec<PathBuf>) -> bool {
         let receiver = self.files.lock().unwrap().get(id).cloned();
+        self.log(
+            LogLevel::Debug,
+            "files.dispatched",
+            &[
+                ("tool", id),
+                ("count", &paths.len().to_string()),
+                (
+                    "accepted",
+                    if receiver.is_some() { "true" } else { "false" },
+                ),
+            ],
+        );
         if let Some(f) = receiver {
             f(app, paths);
             true
@@ -110,46 +170,304 @@ impl Jobs {
         work: impl FnOnce(Token) -> Result<T, Issue> + Send + 'static,
         done: impl FnOnce(&AppWindow, Result<T, Issue>) + Send + 'static,
     ) {
-        self.cancel(id);
+        self.stop(id, "superseded");
         let id = id.to_owned();
+        let started = Instant::now();
         let cancelled = Arc::new(AtomicBool::new(false));
         let token = Token {
             cancelled: cancelled.clone(),
             app: self.app.clone(),
         };
-        self.active
-            .lock()
-            .unwrap()
-            .insert(id.clone(), cancelled.clone());
+        self.active.lock().unwrap().insert(
+            id.clone(),
+            Running {
+                cancelled: cancelled.clone(),
+                started,
+            },
+        );
         let active = self.active.clone();
         let app = self.app.clone();
         let permit = self.queue.clone().try_acquire_owned();
+        let logger = self.logger.clone();
+        self.log(
+            LogLevel::Debug,
+            "task.started",
+            &[
+                ("task", &id),
+                ("timeout_ms", &timeout.as_millis().to_string()),
+            ],
+        );
         self.runtime.spawn(async move {
-            let result = if let Ok(permit) = permit {
+            let (result, failure) = if let Ok(permit) = permit {
                 let task = tokio::task::spawn_blocking(move || {
                     let _permit = permit;
                     token.check()?;
                     work(token)
                 });
                 match tokio::time::timeout(timeout, task).await {
-                    Ok(Ok(result)) => result,
-                    Ok(Err(_)) => Err(Issue::new("tool.failed")),
-                    Err(_) => Err(Issue::new("tool.timeout")),
+                    Ok(Ok(result)) => (result, None),
+                    Ok(Err(_)) => (Err(Issue::new("tool.failed")), Some("task.panicked")),
+                    Err(_) => (Err(Issue::new("tool.timeout")), Some("task.timed_out")),
                 }
             } else {
-                Err(Issue::new("tool.queue"))
+                (Err(Issue::new("tool.queue")), Some("task.rejected"))
             };
+            // 基础设施失败在工作线程立即落盘，窗口退出后不依赖 UI 回调交付。
+            if failure.is_some()
+                && let Some(logger) = &logger
+            {
+                log_result(
+                    logger,
+                    &id,
+                    started.elapsed(),
+                    &result,
+                    failure,
+                    cancelled.load(Ordering::Acquire),
+                );
+            }
             // 只允许当前代任务交付结果，已取消的任务即使完成也不能覆盖后续输入
             let _ = app.upgrade_in_event_loop(move |app| {
                 let mut running = active.lock().unwrap();
-                if !running.get(&id).is_some_and(|v| Arc::ptr_eq(v, &cancelled)) {
+                let current = running
+                    .get(&id)
+                    .is_some_and(|v| Arc::ptr_eq(&v.cancelled, &cancelled));
+                if !current {
+                    drop(running);
+                    if failure.is_none()
+                        && let Some(logger) = &logger
+                    {
+                        log_result(logger, &id, started.elapsed(), &result, failure, true);
+                    }
                     return;
                 }
                 running.remove(&id);
                 cancelled.store(true, Ordering::Release);
                 drop(running);
+                if failure.is_none()
+                    && let Some(logger) = &logger
+                {
+                    log_result(logger, &id, started.elapsed(), &result, failure, false);
+                }
                 done(&app, result);
             });
         });
     }
+}
+
+// 自动跟随键入的计算只写 Debug，显式生成、检测、导入和导出完成写 Info
+fn completion_level(id: &str) -> LogLevel {
+    if matches!(
+        id,
+        "json_yaml"
+            | "html"
+            | "url"
+            | "base64_text"
+            | "base64_image"
+            | "gzip"
+            | "radix"
+            | "cron"
+            | "strings"
+            | "strings.distribution"
+            | "hash"
+    ) || id.ends_with(".preview")
+    {
+        LogLevel::Debug
+    } else {
+        LogLevel::Info
+    }
+}
+
+fn log_result<T>(
+    logger: &Logger,
+    id: &str,
+    elapsed: Duration,
+    result: &Result<T, Issue>,
+    failure: Option<&'static str>,
+    cancelled: bool,
+) {
+    let (level, event, reason) = if failure == Some("task.panicked") {
+        (LogLevel::Error, "task.panicked", "tool.failed")
+    } else if cancelled {
+        (LogLevel::Debug, "task.discarded", "tool.cancelled")
+    } else if let Some(event) = failure {
+        (
+            if event == "task.rejected" {
+                LogLevel::Warn
+            } else {
+                LogLevel::Error
+            },
+            event,
+            result.as_ref().err().map(Issue::key).unwrap_or(""),
+        )
+    } else {
+        match result {
+            Ok(_) => (completion_level(id), "task.completed", ""),
+            Err(issue) if issue.key() == "tool.cancelled" => {
+                (completion_level(id), "task.cancelled", issue.key())
+            }
+            Err(issue) => (
+                if completion_level(id) != LogLevel::Debug
+                    || matches!(
+                        issue.key(),
+                        "tool.read"
+                            | "tool.write"
+                            | "picture.corrupt"
+                            | "picture.unsupported"
+                            | "picture.dimensions"
+                            | "picture.large"
+                    )
+                {
+                    LogLevel::Warn
+                } else {
+                    LogLevel::Debug
+                },
+                "task.failed",
+                issue.key(),
+            ),
+        }
+    };
+    let _ = logger.write(
+        level,
+        event,
+        &[
+            ("task", id),
+            ("elapsed_ms", &elapsed.as_millis().to_string()),
+            ("reason", reason),
+        ],
+    );
+}
+
+#[cfg(test)]
+pub(crate) fn verify_logging_lifecycle(app: &AppWindow, runtime: &Handle) {
+    use crate::services::path_service::fixture;
+    use std::{fs, thread};
+
+    fn settle(jobs: &Jobs) {
+        let start = Instant::now();
+        while jobs.busy() {
+            assert!(start.elapsed() < Duration::from_secs(3), "日志任务回归超时");
+            thread::sleep(Duration::from_millis(2));
+            slint::quit_event_loop().unwrap();
+            slint::run_event_loop_until_quit().unwrap();
+        }
+    }
+
+    let (_dir, paths) = fixture();
+    let logger = Logger::new(paths.clone(), LogLevel::Debug);
+    let jobs = Jobs::new(app, runtime.clone()).with_logger(logger.clone());
+    let completed = Arc::new(Mutex::new(Vec::new()));
+    let done = |id: &'static str| {
+        let completed = completed.clone();
+        move |_: &AppWindow, result: Result<(), Issue>| {
+            completed
+                .lock()
+                .unwrap()
+                .push((id, result.err().map(|e| e.key())));
+        }
+    };
+    jobs.run("logging.success", |_| Ok(()), done("success"));
+    settle(&jobs);
+    jobs.run(
+        "logging.failure",
+        |_| Err(Issue::new("tool.read").with("path", "private-input-must-stay-secret")),
+        done("failure"),
+    );
+    settle(&jobs);
+    jobs.run(
+        "logging.panic",
+        |_| panic!("panic-payload-must-stay-secret"),
+        done("panic"),
+    );
+    settle(&jobs);
+    jobs.run_with_timeout(
+        "logging.timeout",
+        Duration::from_millis(5),
+        |token| loop {
+            token.check()?;
+            thread::sleep(Duration::from_millis(1));
+        },
+        done("timeout"),
+    );
+    settle(&jobs);
+    let mut rejected = jobs.clone();
+    rejected.queue = Arc::new(Semaphore::new(0));
+    rejected.run("logging.queue", |_| Ok(()), done("queue"));
+    settle(&rejected);
+    jobs.run("gzip", |_| Ok(()), done("automatic"));
+    settle(&jobs);
+    jobs.run(
+        "logging.cancel",
+        |token| loop {
+            token.check()?;
+            thread::sleep(Duration::from_millis(1));
+        },
+        |_, _: Result<(), Issue>| panic!("已取消任务不得交付结果"),
+    );
+    jobs.cancel("logging.cancel");
+    jobs.run(
+        "logging.superseded",
+        |token| loop {
+            token.check()?;
+            thread::sleep(Duration::from_millis(1));
+        },
+        |_, _: Result<(), Issue>| panic!("被替代任务不得交付结果"),
+    );
+    jobs.run("logging.superseded", |_| Ok(()), done("replacement"));
+    settle(&jobs);
+    jobs.on_files("logging.files", |_, paths| assert_eq!(paths.len(), 1));
+    assert!(jobs.dispatch(
+        app,
+        "logging.files",
+        vec![PathBuf::from("private-path-must-stay-secret")]
+    ));
+    assert!(!jobs.dispatch(app, "logging.missing", vec![]));
+    jobs.run(
+        "logging.shutdown",
+        |token| loop {
+            token.check()?;
+            thread::sleep(Duration::from_millis(1));
+        },
+        |_, _: Result<(), Issue>| panic!("关闭任务不得交付结果"),
+    );
+    jobs.shutdown();
+    let path = paths.logs.join("CasureaTools.log");
+    let wait = Instant::now();
+    let text = loop {
+        let text = fs::read_to_string(&path).unwrap();
+        if text.matches("task.discarded").count() >= 3 {
+            break text;
+        }
+        assert!(
+            wait.elapsed() < Duration::from_secs(3),
+            "取消任务没有写入丢弃事件"
+        );
+        thread::sleep(Duration::from_millis(2));
+        slint::quit_event_loop().unwrap();
+        slint::run_event_loop_until_quit().unwrap();
+    };
+    let completed = completed.lock().unwrap();
+    assert_eq!(completed.len(), 7);
+    assert!(completed.contains(&("success", None)));
+    assert!(completed.contains(&("failure", Some("tool.read"))));
+    assert!(completed.contains(&("panic", Some("tool.failed"))));
+    assert!(completed.contains(&("timeout", Some("tool.timeout"))));
+    assert!(completed.contains(&("queue", Some("tool.queue"))));
+    assert!(text.contains("[Info] task.completed task=\"logging.success\""));
+    assert!(text.contains("[Warn] task.failed task=\"logging.failure\""));
+    assert!(text.contains("[Error] task.panicked task=\"logging.panic\""));
+    assert!(text.contains("[Error] task.timed_out task=\"logging.timeout\""));
+    assert!(text.contains("[Warn] task.rejected task=\"logging.queue\""));
+    assert!(text.contains("[Debug] task.completed task=\"gzip\""));
+    assert!(text.contains("[Info] task.cancelled task=\"logging.cancel\""));
+    assert!(
+        text.contains(
+            "[Debug] files.dispatched tool=\"logging.files\" count=\"1\" accepted=\"true\""
+        )
+    );
+    assert!(text.contains("reason=\"superseded\""));
+    assert!(text.contains("reason=\"shutdown\""));
+    assert!(!text.contains("must-stay-secret"));
+    // 后台已完成，排空被取消任务的回调，避免影响后续离屏交互
+    slint::quit_event_loop().unwrap();
+    slint::run_event_loop_until_quit().unwrap();
 }

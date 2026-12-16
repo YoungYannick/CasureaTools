@@ -156,15 +156,6 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
                 .collect(),
         )
     });
-    api.on_history(|old, status| {
-        let now = chrono::Local::now().format("%H:%M:%S");
-        let mut next = format!("{now}    {status}");
-        for line in old.lines().take(39) {
-            next.push('\n');
-            next.push_str(line);
-        }
-        next.into()
-    });
     let weak = app.as_weak();
     let jobs = jobs.clone();
     api.on_output(move |headers, rows, ids, hidden, header, col, format| {

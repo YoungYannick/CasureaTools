@@ -328,7 +328,14 @@ fn render_initial_pages_and_responsive_states() {
         .enable_all()
         .build()
         .unwrap();
-    let jobs = crate::tools::Jobs::new(&app, runtime.handle().clone());
+    crate::services::jobs::verify_logging_lifecycle(&app, runtime.handle());
+    crate::app::verify_logging_preferences();
+    let (_log_dir, log_paths) = crate::services::path_service::fixture();
+    let logger = crate::services::log::Logger::new(
+        log_paths.clone(),
+        crate::services::config::LogLevel::Debug,
+    );
+    let jobs = crate::tools::Jobs::new(&app, runtime.handle().clone()).with_logger(logger);
     crate::tools::install(
         &app,
         &jobs,
@@ -587,6 +594,15 @@ fn render_initial_pages_and_responsive_states() {
     radix::check(&app, &jobs);
     network::check(&app, &jobs);
     network::ports(&app, &jobs);
+    let log = std::fs::read_to_string(log_paths.logs.join("CasureaTools.log")).unwrap();
+    assert!(log.contains("proxy.parse.completed"));
+    assert!(log.contains("proxy.batch.completed"));
+    assert!(log.contains("total=\"2\" completed=\"2\" ok=\"0\" failed=\"2\""));
+    assert!(log.contains("reasons=\"proxy.auth\""));
+    assert!(log.contains("[Warn] asn.summary"));
+    assert!(!log.contains("proxy.test"));
+    assert!(!log.contains("sample"));
+    assert!(!log.contains("demo"));
     images::check(&app, &jobs);
     sixth::check(&app, &jobs);
     ssh::check(&app, &jobs);

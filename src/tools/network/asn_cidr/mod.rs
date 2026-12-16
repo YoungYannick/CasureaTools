@@ -6,6 +6,7 @@ mod tests;
 
 use crate::{
     AppWindow, AsnCidr, EditorBus, Tools,
+    services::config::LogLevel,
     tools::{Issue, Jobs, editor, save, tr},
 };
 use routes::{Summary, analyze};
@@ -28,7 +29,7 @@ fn present(ui: &AsnCidr<'_>, summary: Summary, status: &str) {
     ui.set_status_key(status.into());
 }
 
-fn finish(app: &AppWindow, result: Result<Summary, Issue>) {
+fn finish(app: &AppWindow, jobs: &Jobs, result: Result<Summary, Issue>) {
     let ui = app.global::<AsnCidr>();
     match result {
         Ok(summary) => {
@@ -39,9 +40,32 @@ fn finish(app: &AppWindow, result: Result<Summary, Issue>) {
                 (false, true) => "asn.partial",
                 (false, false) => "asn.done",
             };
+            jobs.log(
+                if summary.invalid > 0 {
+                    LogLevel::Warn
+                } else {
+                    LogLevel::Info
+                },
+                "asn.summary",
+                &[
+                    ("status", key),
+                    ("ipv4", &summary.count_v4.to_string()),
+                    ("ipv6", &summary.count_v6.to_string()),
+                    ("output_ipv4", &summary.count_out.to_string()),
+                    ("invalid", &summary.invalid.to_string()),
+                    ("first_invalid", &summary.first_invalid.to_string()),
+                ],
+            );
             present(&ui, summary, key);
         }
-        Err(error) => present(&ui, Summary::default(), error.key),
+        Err(error) => {
+            jobs.log(
+                LogLevel::Warn,
+                "asn.summary.failed",
+                &[("reason", error.key)],
+            );
+            present(&ui, Summary::default(), error.key);
+        }
     }
 }
 
@@ -61,6 +85,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         let asn = ui.get_asn().to_string();
         let large = ui.get_large();
         let state = state.clone();
+        let logger = worker.clone();
         ui.set_busy(true);
         worker.run(
             JOB,
@@ -80,7 +105,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
                         Err(issue)
                     }
                 };
-                finish(app, report);
+                finish(app, &logger, report);
             },
         );
     });
@@ -109,6 +134,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             return;
         }
         ui.set_busy(true);
+        let logger = queue.clone();
         queue.run(
             JOB,
             move |token| {
@@ -119,7 +145,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
                 }
                 analyze(&input, &asn, large, || token.check())
             },
-            finish,
+            move |app, result| finish(app, &logger, result),
         );
     });
     let weak = app.as_weak();

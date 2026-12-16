@@ -1,7 +1,8 @@
 use crate::{
     AppWindow, WindowInfoRow, WindowInspector,
     platform::{PickResult, WindowInfo, WindowPicker, inspect_window},
-    tools::{model, tr},
+    services::config::LogLevel,
+    tools::{Jobs, model, tr},
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model};
@@ -150,7 +151,7 @@ fn copy_all(app: &AppWindow) {
     }
 }
 
-pub(super) fn install(app: &AppWindow) {
+pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let ui = app.global::<WindowInspector>();
     set_rows(&ui, empty());
     ui.set_picking(false);
@@ -166,6 +167,7 @@ pub(super) fn install(app: &AppWindow) {
     }));
     let weak = app.as_weak();
     let state = shared.clone();
+    let logger = jobs.clone();
     ui.on_pick(move || {
         let Some(app) = weak.upgrade() else { return };
         let mut state = state.borrow_mut();
@@ -177,11 +179,17 @@ pub(super) fn install(app: &AppWindow) {
             .with_winit_window(WindowPicker::start)
             .and_then(Result::ok);
         if let Some(picker) = picker {
+            logger.log(LogLevel::Info, "window_info.pick.started", &[]);
             state.picker = Some(picker);
             let ui = app.global::<WindowInspector>();
             ui.set_picking(true);
             ui.set_message("window_info.picking".into());
         } else {
+            logger.log(
+                LogLevel::Warn,
+                "window_info.pick.failed",
+                &[("reason", "window_info.capture")],
+            );
             app.global::<WindowInspector>()
                 .set_message("window_info.capture".into());
         }
@@ -195,6 +203,7 @@ pub(super) fn install(app: &AppWindow) {
 
     let weak = app.as_weak();
     let state = shared.clone();
+    let logger = jobs.clone();
     shared.borrow().timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(50),
@@ -208,6 +217,7 @@ pub(super) fn install(app: &AppWindow) {
                 match picker.poll(top_only) {
                     PickResult::Picking => {}
                     PickResult::Cancelled => {
+                        logger.log(LogLevel::Info, "window_info.pick.cancelled", &[]);
                         state.picker = None;
                         let ui = app.global::<WindowInspector>();
                         ui.set_picking(false);
@@ -221,10 +231,23 @@ pub(super) fn install(app: &AppWindow) {
                         ui.set_picking(false);
                         match inspect_window(handle, hexadecimal) {
                             Ok(info) => {
+                                logger.log(LogLevel::Info, "window_info.pick.completed", &[]);
+                                if let Some(reason) = info.message {
+                                    logger.log(
+                                        LogLevel::Warn,
+                                        "window_info.inspect.partial",
+                                        &[("reason", reason)],
+                                    );
+                                }
                                 state.last_info = Some(info.clone());
                                 present(&app, info);
                             }
                             Err(message) => {
+                                logger.log(
+                                    LogLevel::Warn,
+                                    "window_info.pick.failed",
+                                    &[("reason", message)],
+                                );
                                 state.selected = None;
                                 state.last_info = None;
                                 clear(&app, message);
@@ -232,6 +255,11 @@ pub(super) fn install(app: &AppWindow) {
                         }
                     }
                     PickResult::Finished(None) => {
+                        logger.log(
+                            LogLevel::Warn,
+                            "window_info.pick.failed",
+                            &[("reason", "window_info.no_target")],
+                        );
                         state.picker = None;
                         let ui = app.global::<WindowInspector>();
                         ui.set_picking(false);
@@ -250,11 +278,26 @@ pub(super) fn install(app: &AppWindow) {
             match inspect_window(handle, hexadecimal) {
                 Ok(info) => {
                     if state.last_info.as_ref() != Some(&info) {
+                        if let Some(reason) = info.message
+                            && state.last_info.as_ref().and_then(|last| last.message)
+                                != Some(reason)
+                        {
+                            logger.log(
+                                LogLevel::Warn,
+                                "window_info.inspect.partial",
+                                &[("reason", reason)],
+                            );
+                        }
                         state.last_info = Some(info.clone());
                         present(&app, info);
                     }
                 }
                 Err(message) => {
+                    logger.log(
+                        LogLevel::Warn,
+                        "window_info.inspect.failed",
+                        &[("reason", message)],
+                    );
                     state.selected = None;
                     state.last_info = None;
                     clear(&app, message);

@@ -1,5 +1,6 @@
 mod digest;
 
+use crate::services::config::LogLevel;
 use crate::tools::{Issue, Jobs, encode, model, tr};
 use crate::{AppWindow, DigestRow, EditorBus, HashTool, Tools};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -58,10 +59,19 @@ impl Source {
 
 type Paths = Arc<Mutex<Vec<PathBuf>>>;
 
-fn set_files(app: &AppWindow, paths: &Paths, selected: Vec<PathBuf>) {
+fn set_files(app: &AppWindow, jobs: &Jobs, paths: &Paths, selected: Vec<PathBuf>) {
     let ui = app.global::<HashTool>();
     ui.invoke_reset();
     if selected.len() > MAX_FILES {
+        jobs.log(
+            LogLevel::Warn,
+            "hash.files.rejected",
+            &[
+                ("reason", "hash.too_many"),
+                ("count", &selected.len().to_string()),
+                ("limit", &MAX_FILES.to_string()),
+            ],
+        );
         ui.set_error(Issue::new("hash.too_many").with("max", MAX_FILES).text(app));
         return;
     }
@@ -136,14 +146,18 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let ui = app.global::<HashTool>();
     let paths = Paths::default();
     let dropped = paths.clone();
-    jobs.on_files(JOB, move |app, files| set_files(app, &dropped, files));
+    let drop_jobs = jobs.clone();
+    jobs.on_files(JOB, move |app, files| {
+        set_files(app, &drop_jobs, &dropped, files)
+    });
     let selected = paths.clone();
+    let pick_jobs = jobs.clone();
     let weak = app.as_weak();
     ui.on_pick(move || {
         if let Some(app) = weak.upgrade()
             && let Some(files) = rfd::FileDialog::new().pick_files()
         {
-            set_files(&app, &selected, files);
+            set_files(&app, &pick_jobs, &selected, files);
         }
     });
     ui.set_algorithms(model(ALGORITHMS.into_iter().map(Into::into).collect()));
@@ -206,13 +220,15 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         };
         let ui = app.global::<HashTool>();
         ui.invoke_prepare();
-        let source = if ui.get_file_mode() {
+        let file_mode = ui.get_file_mode();
+        let source = if file_mode {
             Source::Files(paths.lock().unwrap().clone())
         } else {
             Source::Text(ui.get_text().into(), ui.get_encoding())
         };
         let key = ui.get_hmac().then(|| ui.get_key().to_string());
         ui.set_busy(true);
+        let logger = jobs.clone();
         jobs.run(
             JOB,
             move |token| {
@@ -229,13 +245,31 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                     Ok(())
                 })
             },
-            |app, result| {
+            move |app, result| {
                 let ui = app.global::<HashTool>();
                 ui.set_busy(false);
                 ui.set_pending(false);
                 ui.set_error(Default::default());
                 match result {
-                    Ok(digests) => present(app, digests),
+                    Ok(digests) => {
+                        if file_mode {
+                            let failed = digests.iter().filter(|value| value.is_none()).count();
+                            logger.log(
+                                if failed == 0 {
+                                    LogLevel::Info
+                                } else {
+                                    LogLevel::Warn
+                                },
+                                "hash.files.completed",
+                                &[
+                                    ("total", &digests.len().to_string()),
+                                    ("failed", &failed.to_string()),
+                                    ("reason", if failed == 0 { "" } else { "hash.read_error" }),
+                                ],
+                            );
+                        }
+                        present(app, digests);
+                    }
                     Err(error) => {
                         ui.set_rows(Default::default());
                         ui.set_failures(0);

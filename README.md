@@ -272,7 +272,7 @@ CasureaTools/
 │   │   │   │   └── page.slint      代理检测页面
 │   │   │   ├── mod.rs              网络工具注册
 │   │   │   ├── results.rs          结果排序、查找、复制与导出
-│   │   │   └── results.slint       共用结果表、右键菜单和运行记录
+│   │   │   └── results.slint       共用结果表和右键菜单
 │   │   ├── system/
 │   │   │   ├── window_info/
 │   │   │   │   ├── mod.rs          窗口选取、定时刷新、复制与状态展示

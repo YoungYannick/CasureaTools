@@ -7,12 +7,12 @@ use self::{
 };
 use crate::{
     AppWindow, EditorBus, NetworkRow, ProxyCheck, Tools,
-    services::jobs::Token,
+    services::{config::LogLevel, jobs::Token},
     tools::{Issue, Jobs, editor, model},
 };
 use slint::{ComponentHandle, Model};
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -99,8 +99,95 @@ impl Record {
 #[derive(Default)]
 struct State {
     records: Vec<Record>,
+    targets: Vec<usize>,
     completed: i32,
     failed: i32,
+}
+
+fn reason_key(reason: &str) -> &'static str {
+    match reason.trim_start_matches('@') {
+        "proxy.format" => "proxy.format",
+        "proxy.credentials_format" => "proxy.credentials_format",
+        "proxy.long" => "proxy.long",
+        "proxy.auth" => "proxy.auth",
+        "proxy.timeout" => "proxy.timeout",
+        "proxy.dns" => "proxy.dns",
+        "proxy.tls" => "proxy.tls",
+        "proxy.refused" => "proxy.refused",
+        "proxy.connect" => "proxy.connect",
+        "proxy.client" => "proxy.client",
+        _ => "proxy.request",
+    }
+}
+
+fn reasons<'a>(values: impl Iterator<Item = &'a str>) -> String {
+    values
+        .filter(|reason| !reason.is_empty())
+        .map(reason_key)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn log_parse(jobs: &Jobs, records: &[Record]) {
+    let invalid = records
+        .iter()
+        .filter(|record| record.entry.endpoint.is_err())
+        .count();
+    let first = records
+        .iter()
+        .find(|record| record.entry.endpoint.is_err())
+        .map_or(0, |record| record.entry.line);
+    let causes = reasons(
+        records
+            .iter()
+            .filter_map(|record| record.entry.endpoint.as_ref().err().copied()),
+    );
+    jobs.log(
+        if invalid > 0 {
+            LogLevel::Warn
+        } else {
+            LogLevel::Info
+        },
+        "proxy.parse.completed",
+        &[
+            ("total", &records.len().to_string()),
+            ("valid", &(records.len() - invalid).to_string()),
+            ("invalid", &invalid.to_string()),
+            ("first_invalid", &first.to_string()),
+            ("reasons", &causes),
+        ],
+    );
+}
+
+fn log_batch(jobs: &Jobs, state: &State, status: &str) {
+    let causes = reasons(state.targets.iter().filter_map(|&id| {
+        state.records[id]
+            .result
+            .as_ref()
+            .map(|result| result.reason.as_str())
+    }));
+    jobs.log(
+        if state.failed > 0 || !matches!(status, "net.done" | "tool.cancelled") {
+            LogLevel::Warn
+        } else {
+            LogLevel::Info
+        },
+        "proxy.batch.completed",
+        &[
+            ("status", status),
+            ("total", &state.targets.len().to_string()),
+            ("completed", &state.completed.to_string()),
+            ("ok", &(state.completed - state.failed).to_string()),
+            ("failed", &state.failed.to_string()),
+            (
+                "pending",
+                &(state.targets.len() - state.completed as usize).to_string(),
+            ),
+            ("reasons", &causes),
+        ],
+    );
 }
 
 fn rows_and_counts(records: &[Record]) -> (Vec<NetworkRow>, i32, i32, i32) {
@@ -213,7 +300,11 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         worker.cancel(JOB);
         let ui = app.global::<ProxyCheck>();
         ui.set_busy(false);
-        present(&app, &stored.lock().unwrap());
+        let state = stored.lock().unwrap();
+        present(&app, &state);
+        if !state.targets.is_empty() {
+            log_batch(&worker, &state, "tool.cancelled");
+        }
         ui.set_message("tool.cancelled".into());
     });
     let weak = app.as_weak();
@@ -227,6 +318,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         ui.set_busy(true);
         ui.set_message("proxy.parsing".into());
         let stored = stored.clone();
+        let logger = worker.clone();
         worker.run(
             JOB,
             move |token| config::parse(&text, || token.check()),
@@ -243,6 +335,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
                                 result: None,
                             })
                             .collect::<Vec<_>>();
+                        log_parse(&logger, &records);
                         let mut state = stored.lock().unwrap();
                         state.records = records;
                         present(app, &state);
@@ -268,6 +361,11 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             return;
         }
         let Ok(limit @ 1..=256) = ui.get_concurrency().trim().parse::<usize>() else {
+            worker.log(
+                LogLevel::Warn,
+                "proxy.check.rejected",
+                &[("reason", "proxy.concurrency_error")],
+            );
             ui.set_message("proxy.concurrency_error".into());
             return;
         };
@@ -289,6 +387,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         }
         current.completed = 0;
         current.failed = 0;
+        current.targets = targets.iter().map(|(id, _)| *id).collect();
         ui.set_total(targets.len() as i32);
         present(&app, &current);
         drop(current);
@@ -296,6 +395,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         ui.set_message("proxy.checking".into());
         let work = stored.clone();
         let results = stored.clone();
+        let logger = worker.clone();
         let rounds = targets.len().div_ceil(limit) as u32;
         let budget =
             (check::TIMEOUT * 4 + Duration::from_secs(5)) * rounds + Duration::from_secs(30);
@@ -316,6 +416,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
                     Ok(()) if current.failed == current.completed => "proxy.all_failed",
                     Ok(()) => "proxy.partial",
                 };
+                log_batch(&logger, &current, message);
                 ui.set_message(message.into());
             },
         );
@@ -325,6 +426,24 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_reasons_are_deduplicated_and_never_echo_arbitrary_text() {
+        assert_eq!(
+            reasons(
+                [
+                    "@proxy.auth",
+                    "HTTP 503",
+                    "@proxy.auth",
+                    "http://name:secret@host.test:8080",
+                    "@proxy.timeout",
+                    ""
+                ]
+                .into_iter()
+            ),
+            "proxy.auth,proxy.request,proxy.timeout",
+        );
+    }
 
     #[test]
     fn result_row_exposes_proxy_credentials_and_split_address() {

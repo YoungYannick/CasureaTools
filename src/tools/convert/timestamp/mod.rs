@@ -1,4 +1,6 @@
-use crate::{AppWindow, Timestamp, TimestampAction, Tools, tools::Jobs};
+use crate::{
+    AppWindow, Timestamp, TimestampAction, Tools, services::config::LogLevel, tools::Jobs,
+};
 use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, Offset, TimeZone, Timelike, Utc};
 use slint::ComponentHandle;
 use std::cell::Cell;
@@ -116,11 +118,12 @@ fn render(ui: &Timestamp<'_>, source: Source) -> Result<Source, &'static str> {
     Ok(Source::Instant(instant))
 }
 
-pub fn install(app: &AppWindow, _jobs: &Jobs) {
+pub fn install(app: &AppWindow, jobs: &Jobs) {
     let ui = app.global::<Timestamp>();
     let weak = app.as_weak();
     // 保存完整时刻，避免切回秒或临时输入不完整时差时丢失毫秒
     let last = Cell::new(Source::Empty);
+    let logger = jobs.clone();
     ui.on_update(move |action| {
         let Some(app) = weak.upgrade() else { return };
         app.global::<Tools>().invoke_settings();
@@ -133,6 +136,35 @@ pub fn install(app: &AppWindow, _jobs: &Jobs) {
             TimestampAction::Clear => Source::Empty,
         };
         let result = render(&ui, source);
+        logger.log(
+            if action == TimestampAction::Now {
+                LogLevel::Info
+            } else {
+                LogLevel::Debug
+            },
+            "timestamp.updated",
+            &[
+                (
+                    "action",
+                    match action {
+                        TimestampAction::Stamp => "stamp",
+                        TimestampAction::Date => "date",
+                        TimestampAction::Options => "options",
+                        TimestampAction::Now => "now",
+                        TimestampAction::Clear => "clear",
+                    },
+                ),
+                (
+                    "status",
+                    match result {
+                        Ok(Source::Empty) => "empty",
+                        Ok(_) => "completed",
+                        Err(_) => "invalid",
+                    },
+                ),
+                ("reason", result.err().unwrap_or_default()),
+            ],
+        );
         last.set(result.unwrap_or(source));
         ui.set_issue(result.err().unwrap_or_default().into());
         if !matches!(result, Ok(Source::Instant(_))) {

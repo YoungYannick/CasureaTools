@@ -39,6 +39,9 @@ impl Issue {
     pub fn new(key: &'static str) -> Self {
         Self { key, args: vec![] }
     }
+    pub(crate) fn key(&self) -> &'static str {
+        self.key
+    }
     pub fn with(mut self, name: &'static str, value: impl ToString) -> Self {
         self.args.push((name, value.to_string()));
         self
@@ -51,6 +54,7 @@ impl Issue {
         s.into()
     }
     fn show(self, app: &AppWindow) {
+        app.global::<Tools>().invoke_issue(self.key.into());
         app.global::<Tools>().invoke_notice(self.text(app));
     }
 }
@@ -144,7 +148,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
     text::diff::install(app, jobs);
     text::strings::install(app, jobs);
     network::install(app, jobs);
-    system::install(app);
+    system::install(app, jobs);
     image::install(app, jobs);
     sync_preferences(app, preferences);
 }

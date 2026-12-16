@@ -1,4 +1,4 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { Action, Button, Check, Field, Label, Select, Surface } from "../../ui/controls.slint";
 import { Tools, Debounce } from "../../ui/toolkit.slint";
@@ -16,32 +16,7 @@ export global Results {
     pure callback column-widths([float], float) -> [float];
     pure callback toggle([int], int) -> [int];
     pure callback range([NetworkRow], int, int) -> [int];
-    callback history(string, string) -> string;
     callback output([string], [NetworkRow], [int], [int], bool, int, int);
-}
-
-export component RunLog inherits Rectangle {
-    in property <string> status;
-    private property <string> log;
-    private property <bool> expanded;
-    changed status => { if root.status != "" { root.log = Results.history(root.log, root.status); } }
-    height: root.expanded ? 100px : 30px;
-    Action {
-        x: 0; y: 0; height: 30px; width: heading.preferred-width + 18px;
-        label: I18n.t("net.history");
-        heading := Label { text: (root.expanded ? "−   " : "+   ") + parent.label; color: Theme.secondary; font-size: 13px; }
-        clicked => { root.expanded = !root.expanded; }
-    }
-    if root.expanded: panel := ScrollView {
-        y: 30px; height: 70px;
-        content-width: self.visible-width;
-        content-height: lines.preferred-height;
-        horizontal-scrollbar-policy: always-off;
-        lines := Text {
-            x: 10px; y: 0; width: panel.visible-width - 20px;
-            text: root.log; color: Theme.secondary; font-size: 13px; wrap: word-wrap;
-        }
-    }
 }
 
 component MenuItem inherits Action {

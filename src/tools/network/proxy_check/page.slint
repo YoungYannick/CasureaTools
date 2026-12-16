@@ -2,7 +2,7 @@ import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Button, Field, Label } from "../../../ui/controls.slint";
 import { Editor } from "../../../ui/editor.slint";
-import { ResultTable, NetworkRow, RunLog } from "../results.slint";
+import { ResultTable, NetworkRow } from "../results.slint";
 
 export global ProxyCheck {
     in-out property <string> text;
@@ -100,6 +100,5 @@ export component ProxyPage inherits Rectangle {
             widths: [50, 76, 138, 58, 94, 94, 82, 112, 112, 200];
             empty: I18n.t("proxy.empty");
         }
-        RunLog { status: root.status; }
     }
 }

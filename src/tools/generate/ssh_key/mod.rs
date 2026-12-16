@@ -3,6 +3,7 @@ mod core;
 mod files;
 
 use self::core::{Algorithm, KeyPair};
+use crate::services::config::LogLevel;
 use crate::tools::{Issue, Jobs};
 use crate::{AppWindow, SshKey, Tools};
 use slint::ComponentHandle;
@@ -211,6 +212,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         let (algorithm, passphrase) = match options {
             Ok(options) => options,
             Err(issue) => {
+                worker.log(
+                    LogLevel::Warn,
+                    "ssh.generate.rejected",
+                    &[("reason", issue.key())],
+                );
                 ui.set_error(issue.text(&app));
                 return;
             }

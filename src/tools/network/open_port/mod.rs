@@ -2,6 +2,7 @@ use super::Jobs;
 use crate::{
     AppWindow, NetworkRow, OpenPort, Tools,
     platform::{self, LocalPort, TerminateError},
+    services::config::LogLevel,
     tools::{Issue, model, tr},
 };
 use slint::ComponentHandle;
@@ -84,6 +85,7 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
     let ports = match filter {
         Ok(ports) => ports,
         Err(e) => {
+            jobs.log(LogLevel::Warn, "port.scan.rejected", &[("reason", e.key)]);
             api.set_message(e.key.into());
             return;
         }
@@ -98,14 +100,28 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
         }
         .into(),
     );
+    let logger = jobs.clone();
+    let termination_log = jobs.clone();
     jobs.run(
         TASK,
         move |token| {
-            let outcome = target.map(|owner| match platform::terminate_owner(&owner) {
-                Ok(()) => "port.closed",
-                Err(TerminateError::Changed) => "port.changed",
-                Err(TerminateError::Denied) => "port.denied",
-                Err(TerminateError::Failed) => "port.failed",
+            let outcome = target.map(|owner| {
+                let key = match platform::terminate_owner(&owner) {
+                    Ok(()) => "port.closed",
+                    Err(TerminateError::Changed) => "port.changed",
+                    Err(TerminateError::Denied) => "port.denied",
+                    Err(TerminateError::Failed) => "port.failed",
+                };
+                termination_log.log(
+                    if key == "port.closed" {
+                        LogLevel::Info
+                    } else {
+                        LogLevel::Warn
+                    },
+                    "port.termination.completed",
+                    &[("status", key)],
+                );
+                key
             });
             token.check()?;
             let snapshot = platform::local_ports().map(|(mut rows, partial)| {
@@ -136,22 +152,46 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
                 app.global::<Tools>().invoke_notice(tr(app, key));
             }
             let Ok((ports, partial)) = snapshot else {
+                logger.log(
+                    LogLevel::Warn,
+                    "port.scan.failed",
+                    &[("reason", "port.read")],
+                );
                 api.set_message("port.read".into());
                 return;
             };
             let tcp = ports.iter().filter(|p| !p.udp).count();
+            let status = if partial {
+                "port.partial"
+            } else if ports.is_empty() {
+                "port.none"
+            } else {
+                "net.done"
+            };
+            logger.log(
+                if partial {
+                    LogLevel::Warn
+                } else {
+                    LogLevel::Info
+                },
+                "port.scan.completed",
+                &[
+                    ("status", status),
+                    ("tcp", &tcp.to_string()),
+                    ("udp", &(ports.len() - tcp).to_string()),
+                    (
+                        "protocol",
+                        match protocol {
+                            1 => "TCP",
+                            2 => "UDP",
+                            _ => "TCP+UDP",
+                        },
+                    ),
+                ],
+            );
             api.set_tcp(tcp as i32);
             api.set_udp((ports.len() - tcp) as i32);
-            api.set_message(
-                if partial {
-                    "port.partial"
-                } else if ports.is_empty() {
-                    "port.none"
-                } else {
-                    "net.done"
-                }
-                .into(),
-            );
+            api.set_message(status.into());
             api.set_rows(model(
                 ports.iter().enumerate().map(|(id, p)| row(id, p)).collect(),
             ));
