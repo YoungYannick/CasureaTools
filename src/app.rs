@@ -912,6 +912,11 @@ mod markdown_tests {
             .into_iter()
             .filter(|line| line.kind == crate::ChangeKind::Rule)
             .count();
-        assert_eq!(rules, 5);
+        let expected = super::CHANGELOG
+            .lines()
+            .filter(|line| *line == "---")
+            .count();
+        assert!(expected > 0);
+        assert_eq!(rules, expected);
     }
 }

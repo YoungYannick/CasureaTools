@@ -1,0 +1,227 @@
+import { ScrollView } from "std-widgets.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Button, Check, Field, Label, Panel, Select } from "../../../ui/controls.slint";
+import { BusyDelay, ToolHeader, Tools } from "../../../ui/toolkit.slint";
+
+export global SshKey {
+    in-out property <int> algorithm;
+    in-out property <int> curve;
+    in-out property <int> bits: 1;
+    in-out property <string> comment;
+    in-out property <string> passphrase;
+    in-out property <string> confirmation;
+    in-out property <bool> passphrase-shown;
+    in-out property <bool> private-shown;
+    in property <bool> busy;
+    in property <bool> has-result;
+    in property <bool> stale;
+    in property <string> public-key;
+    in property <string> private-key;
+    in property <string> error;
+    callback changed();
+    callback generate();
+    callback cancel();
+    callback clear();
+    callback copy-private();
+    callback reveal-private();
+    callback export-public();
+    callback export-private();
+    callback export-archive();
+}
+
+component KeyResult inherits Panel {
+    in property <string> value;
+    in property <bool> secret;
+    in property <bool> available;
+    in property <bool> shown;
+    callback copy();
+    callback export();
+    callback reveal();
+    horizontal-stretch: 1;
+    min-width: 0px;
+    changed value => { scroll.content-y = 0px; }
+    HorizontalLayout {
+        y: -34px;
+        height: 30px;
+        alignment: end;
+        padding-right: 6px;
+        spacing: 4px;
+        if root.secret: Button {
+            text: I18n.t(root.shown ? "ssh.hide" : "ssh.show");
+            framed: false;
+            enabled: root.available;
+            clicked => { root.reveal(); }
+        }
+        Button {
+            text: I18n.t("common.copy");
+            framed: false;
+            enabled: root.available;
+            clicked => { root.copy(); }
+        }
+        Button {
+            text: I18n.t("ssh.export_key");
+            framed: false;
+            enabled: root.available;
+            clicked => { root.export(); }
+        }
+    }
+    scroll := ScrollView {
+        // Panel 将子项放在标题下方，尺寸显式扣除标题与边框
+        x: 0px;
+        y: 0px;
+        width: max(0px, root.width - 2px);
+        height: max(0px, root.height - 39px);
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+        content-height: max(self.visible-height, value.preferred-height + 24px);
+        value := TextInput {
+            x: 12px;
+            y: 12px;
+            width: max(0px, scroll.visible-width - 24px);
+            height: max(0px, scroll.content-height - 24px);
+            text: !root.available ? "" : root.secret && !root.shown ? "••••••••••••••••" : root.value;
+            accessible-label: root.title;
+            read-only: true;
+            single-line: false;
+            vertical-alignment: top;
+            wrap: char-wrap;
+            page-height: scroll.visible-height;
+            font-family: "Consolas";
+            font-size: Theme.type-value;
+            color: Theme.ink;
+            selection-background-color: Theme.ink;
+            selection-foreground-color: Theme.canvas;
+        }
+    }
+}
+
+export component SshKeyPage inherits Rectangle {
+    wait := BusyDelay { busy: SshKey.busy; }
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.ssh_key");
+            Button {
+                text: I18n.t("ssh.export_archive");
+                enabled: SshKey.has-result;
+                clicked => { SshKey.export-archive(); }
+            }
+            Button { text: I18n.t("tool.clear"); clicked => { SshKey.clear(); } }
+            Button {
+                width: 96px;
+                text: I18n.t(wait.show ? "tool.stop" : "tool.generate");
+                primary: true;
+                clicked => { if SshKey.busy { SshKey.cancel(); } else { SshKey.generate(); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Panel {
+                title: I18n.t("generator.options");
+                width: clamp(root.width * 0.32, 274px, 302px);
+                options := ScrollView {
+                    content-width: self.visible-width;
+                    horizontal-scrollbar-policy: always-off;
+                    content-height: settings.preferred-height;
+                    settings := VerticalLayout {
+                        width: options.visible-width;
+                        height: self.preferred-height;
+                        padding: 14px;
+                        spacing: 12px;
+                        alignment: start;
+                        VerticalLayout {
+                            spacing: 4px;
+                            Label { height: 22px; text: I18n.t("ssh.algorithm"); }
+                            Select {
+                                label: I18n.t("ssh.algorithm");
+                                model: ["Ed25519", "ECDSA", "RSA"];
+                                current-index: SshKey.algorithm;
+                                selected(index) => {
+                                    SshKey.algorithm = index;
+                                    SshKey.changed();
+                                    Tools.settings();
+                                }
+                            }
+                        }
+                        if SshKey.algorithm != 0: VerticalLayout {
+                            spacing: 4px;
+                            Label { height: 22px; text: I18n.t(SshKey.algorithm == 1 ? "ssh.curve" : "ssh.bits"); }
+                            Select {
+                                label: I18n.t(SshKey.algorithm == 1 ? "ssh.curve" : "ssh.bits");
+                                model: SshKey.algorithm == 1 ? ["NIST P-256", "NIST P-384", "NIST P-521"] : ["2048", "3072", "4096"];
+                                current-index: SshKey.algorithm == 1 ? SshKey.curve : SshKey.bits;
+                                selected(index) => {
+                                    if SshKey.algorithm == 1 { SshKey.curve = index; }
+                                    else { SshKey.bits = index; }
+                                    SshKey.changed();
+                                    Tools.settings();
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Label { height: 22px; text: I18n.t("ssh.comment_label"); }
+                            Field {
+                                text <=> SshKey.comment;
+                                placeholder: I18n.t("ssh.comment_label");
+                                edited(_) => { SshKey.changed(); }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.outline; }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Label { height: 22px; text: I18n.t("ssh.passphrase"); }
+                            Field {
+                                text <=> SshKey.passphrase;
+                                placeholder: I18n.t("ssh.optional");
+                                secret: !SshKey.passphrase-shown;
+                                edited(_) => { SshKey.changed(); }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Label { height: 22px; text: I18n.t("ssh.confirmation"); }
+                            Field {
+                                text <=> SshKey.confirmation;
+                                placeholder: I18n.t("ssh.confirmation");
+                                secret: !SshKey.passphrase-shown;
+                                edited(_) => { SshKey.changed(); }
+                            }
+                            Check { text: I18n.t("ssh.show_passphrase"); checked <=> SshKey.passphrase-shown; }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                KeyResult {
+                    title: I18n.t("ssh.public_key");
+                    height: root.width < 800px ? 128px : clamp(root.height * 0.25, 128px, 164px);
+                    value: SshKey.public-key;
+                    available: SshKey.has-result;
+                    copy => { Tools.copy(SshKey.public-key); }
+                    export => { SshKey.export-public(); }
+                }
+                KeyResult {
+                    title: I18n.t("ssh.private_key");
+                    vertical-stretch: 1;
+                    value: SshKey.private-key;
+                    available: SshKey.has-result;
+                    secret: true;
+                    shown: SshKey.private-shown;
+                    copy => { SshKey.copy-private(); }
+                    export => { SshKey.export-private(); }
+                    reveal => { SshKey.private-shown = !SshKey.private-shown; SshKey.reveal-private(); }
+                }
+            }
+        }
+        if SshKey.error != "" || SshKey.stale || wait.show: Text {
+            text: SshKey.error != "" ? SshKey.error + (SshKey.stale ? " · " + I18n.t("ssh.stale") : "")
+                : wait.show ? I18n.t("tool.busy") : I18n.t("ssh.stale");
+            color: Theme.secondary;
+            font-size: Theme.type-body;
+            wrap: word-wrap;
+        }
+    }
+}

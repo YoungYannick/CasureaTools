@@ -1,6 +1,7 @@
 pub mod hash;
 pub mod lorem;
 pub mod password;
+pub mod ssh_key;
 pub mod uuid;
 
 use crate::tools::Issue;

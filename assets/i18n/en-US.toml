@@ -4,6 +4,7 @@ name = "English"
 schema_version = 1
 
 [nav]
+ssh_key = "SSH keys"
 strings = "String processing"
 lorem = "Lorem ipsum"
 gzip = "Text GZip"
@@ -632,6 +633,33 @@ invalid_data = "GZip data near byte {pos} is corrupt, truncated or has trailing 
 text_limit = "Text or decompressed output exceeds 4 MiB of UTF-8, shorten the text and retry"
 base64_limit = "Base64 exceeds 8 MiB, shorten the text and retry"
 level_invalid = "Invalid compression level, select 1–9 and retry"
+
+[ssh]
+algorithm = "Algorithm"
+algorithms = "Ed25519 ECDSA RSA"
+curve = "Curve"
+bits = "Key size"
+comment_label = "Comment"
+passphrase = "Private key passphrase"
+optional = "Leave empty for no encryption"
+confirmation = "Confirm passphrase"
+show_passphrase = "Show passphrase"
+public_key = "Public key"
+private_key = "Private key"
+show = "Show"
+hide = "Hide"
+export_key = "Export"
+export_archive = "Export ZIP"
+stale = "Showing the previous result, generate again"
+mismatch = "Private key passphrases differ, enter them again"
+passphrase_limit = "Private key passphrase exceeds 1,024 bytes, shorten it and try again"
+comment = "Remove line breaks and null characters from the comment and limit it to 1,024 bytes"
+random = "System secure random source is unavailable, try again later"
+generate = "Key generation failed, check the parameters and try again"
+no_result = "Generate a key first"
+export = "Key export failed, check destination permissions and free space then try again"
+exists = "The destination already exists, choose another file name"
+saved = "Key exported"
 
 [lorem]
 type = "Type"

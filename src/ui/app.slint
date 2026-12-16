@@ -31,9 +31,11 @@ import { ImageCompressPage } from "../tools/image/compress/page.slint";
 import { ImageConvertPage } from "../tools/image/convert/page.slint";
 import { Gzip, GzipPage } from "../tools/codec/gzip/page.slint";
 import { Lorem, LoremPage } from "../tools/generate/lorem/page.slint";
+import { SshKey, SshKeyPage } from "../tools/generate/ssh_key/page.slint";
 import { Strings, StringsPage, StringsFrequency } from "../tools/text/strings/page.slint";
 export { Strings, StringsFrequency }
 export { Gzip, Lorem }
+export { SshKey }
 export { Results, NetworkRow, OpenPort, ProxyCheck, AsnCidr }
 export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, EditorSnapshot, Transform, TransformAction, TransformOptions, TransformResult }
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
@@ -198,6 +200,7 @@ export component AppWindow inherits Window {
             ImageConvertPage { visible: root.page.id == "image_convert"; }
             GzipPage { visible: root.page.id == "gzip"; }
             LoremPage { visible: root.page.id == "lorem"; }
+            SshKeyPage { visible: root.page.id == "ssh_key"; }
             StringsPage { visible: root.page.id == "strings"; }
             SettingsPage {
                 visible: root.page.id == "settings";

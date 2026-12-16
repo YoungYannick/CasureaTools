@@ -66,6 +66,10 @@ icon = "\uE8EC"
 [[group.pages]]
 id = "lorem"
 icon = "\uE8D2"
+[[group.pages]]
+id = "ssh_key"
+icon = "\uE8D7"
+related = ["ssh.private_key", "ssh.export_archive", "ssh.algorithms"]
 
 [[group]]
 id = "text"

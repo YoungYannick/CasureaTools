@@ -5,6 +5,7 @@ name = "简体中文"
 schema_version = 1
 
 [nav]
+ssh_key = "SSH 密钥"
 strings = "字符串处理"
 lorem = "乱数假文"
 gzip = "文本 GZip"
@@ -633,6 +634,33 @@ invalid_data = "GZip 第 {pos} 字节附近的数据损坏、截断或带有尾�
 text_limit = "原文或解压结果超过 4 MiB UTF-8，请缩短文本后重试"
 base64_limit = "Base64 超过 8 MiB，请缩短文本后重试"
 level_invalid = "压缩等级无效，请选择 1–9 后重试"
+
+[ssh]
+algorithm = "算法"
+algorithms = "Ed25519 ECDSA RSA"
+curve = "曲线"
+bits = "位数"
+comment_label = "注释"
+passphrase = "私钥口令"
+optional = "留空则不加密"
+confirmation = "确认口令"
+show_passphrase = "显示口令"
+public_key = "公钥"
+private_key = "私钥"
+show = "显示"
+hide = "隐藏"
+export_key = "导出"
+export_archive = "导出 ZIP"
+stale = "当前显示上次结果，请重新生成"
+mismatch = "两次私钥口令不一致，请重新确认"
+passphrase_limit = "私钥口令超过 1,024 字节，请缩短后重试"
+comment = "注释无效，请移除换行和空字符，并限制在 1,024 字节内"
+random = "系统安全随机源不可用，请稍后重试"
+generate = "密钥生成失败，请检查参数后重试"
+no_result = "尚无密钥，请先生成"
+export = "密钥导出失败，请检查目标权限和可用空间后重试"
+exists = "目标文件已存在，请选择其他文件名"
+saved = "密钥已导出"
 
 [lorem]
 type = "类型"

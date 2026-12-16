@@ -10,8 +10,8 @@ mod text;
 mod transform;
 
 use crate::services::config::{
-    Base64Alphabet, HashOutput, PortProtocol, TextEncoding, TimestampZone, ToolPreferences,
-    UrlMode, UuidVersion,
+    Base64Alphabet, HashOutput, PortProtocol, SshAlgorithm, TextEncoding, TimestampZone,
+    ToolPreferences, UrlMode, UuidVersion,
 };
 pub use crate::services::{
     encoding::{decode, encode},
@@ -19,7 +19,7 @@ pub use crate::services::{
 };
 use crate::{
     AppWindow, AsnCidr, Cron, Diff, Gzip, HashTool, I18n, ImageCodec, Lorem, OpenPort, Password,
-    ProxyCheck, Radix, Strings, Timestamp, TimestampAction, Tools, Transform, UuidTool,
+    ProxyCheck, Radix, SshKey, Strings, Timestamp, TimestampAction, Tools, Transform, UuidTool,
     WindowInspector,
 };
 use slint::{ComponentHandle, ModelRc, SharedString};
@@ -94,6 +94,7 @@ pub(crate) fn self_check() -> Result<(), &'static str> {
     text::strings::self_check().map_err(|issue| issue.key)?;
     codec::gzip::self_check().map_err(|issue| issue.key)?;
     generate::lorem::self_check().map_err(|issue| issue.key)?;
+    generate::ssh_key::self_check().map_err(|issue| issue.key)?;
     Ok(())
 }
 
@@ -137,6 +138,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
     generate::password::install(app, jobs);
     generate::uuid::install(app, jobs);
     generate::lorem::install(app, jobs);
+    generate::ssh_key::install(app, jobs);
     codec::gzip::install(app, jobs);
     codec::base64_image::install(app, jobs);
     text::diff::install(app, jobs);
@@ -162,6 +164,14 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
     lorem.set_kind(preferences.lorem.kind as i32);
     lorem.set_count(preferences.lorem.count.to_string().into());
     lorem.set_prefix(preferences.lorem.prefix);
+    let ssh = app.global::<SshKey>();
+    ssh.set_algorithm(preferences.ssh_key.algorithm.index());
+    ssh.set_curve(preferences.ssh_key.curve as i32);
+    ssh.set_bits(match preferences.ssh_key.bits {
+        2048 => 0,
+        4096 => 2,
+        _ => 1,
+    });
     let transform = app.global::<Transform>();
     transform.set_document_indent(match preferences.json_yaml.indent {
         4 => 1,
@@ -293,6 +303,16 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
         && (minimum..=maximum).contains(&count)
     {
         preferences.lorem.count = count;
+    }
+    let ssh = app.global::<SshKey>();
+    if let Some(algorithm) = SshAlgorithm::from_index(ssh.get_algorithm()) {
+        preferences.ssh_key.algorithm = algorithm;
+    }
+    if (0..=2).contains(&ssh.get_curve()) {
+        preferences.ssh_key.curve = ssh.get_curve() as u8;
+    }
+    if let Some(bits) = [2048, 3072, 4096].get(ssh.get_bits() as usize) {
+        preferences.ssh_key.bits = *bits;
     }
     let transform = app.global::<Transform>();
     preferences.json_yaml.indent = match transform.get_document_indent() {

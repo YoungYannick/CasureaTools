@@ -16,6 +16,7 @@ mod network;
 mod radix;
 mod scroll;
 mod sixth;
+mod ssh;
 mod strings;
 
 fn language(app: &AppWindow, index: i32) -> String {
@@ -335,8 +336,8 @@ fn render_initial_pages_and_responsive_states() {
     );
     {
         use crate::services::config::{
-            Base64Alphabet, HashOutput, PortProtocol, TextEncoding, TimestampZone, ToolPreferences,
-            UrlMode, UuidVersion,
+            Base64Alphabet, HashOutput, PortProtocol, SshAlgorithm, TextEncoding, TimestampZone,
+            ToolPreferences, UrlMode, UuidVersion,
         };
 
         let mut expected = ToolPreferences::default();
@@ -411,6 +412,9 @@ fn render_initial_pages_and_responsive_states() {
         expected.lorem.kind = 1;
         expected.lorem.count = 25;
         expected.lorem.prefix = false;
+        expected.ssh_key.algorithm = SshAlgorithm::Rsa;
+        expected.ssh_key.curve = 2;
+        expected.ssh_key.bits = 4096;
         expected.strings.category = 1;
         expected.strings.operation = 4;
         expected.strings.scope = 1;
@@ -585,6 +589,7 @@ fn render_initial_pages_and_responsive_states() {
     network::ports(&app, &jobs);
     images::check(&app, &jobs);
     sixth::check(&app, &jobs);
+    ssh::check(&app, &jobs);
     strings::check(&app, &jobs);
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));

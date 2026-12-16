@@ -60,6 +60,7 @@ pub struct ToolPreferences {
     pub strings: StringsSettings,
     pub gzip: GzipSettings,
     pub lorem: LoremSettings,
+    pub ssh_key: SshKeySettings,
     pub json_yaml: JsonYamlSettings,
     pub timestamp: TimestampSettings,
     pub radix: RadixSettings,
@@ -100,6 +101,41 @@ pub struct LoremSettings {
     pub kind: u8,
     pub count: u32,
     pub prefix: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SshKeySettings {
+    pub algorithm: SshAlgorithm,
+    pub curve: u8,
+    pub bits: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SshAlgorithm {
+    #[default]
+    Ed25519,
+    Ecdsa,
+    Rsa,
+}
+
+impl SshAlgorithm {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Ed25519 => 0,
+            Self::Ecdsa => 1,
+            Self::Rsa => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Ed25519),
+            1 => Some(Self::Ecdsa),
+            2 => Some(Self::Rsa),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -548,6 +584,11 @@ impl Default for ToolPreferences {
                 count: 3,
                 prefix: true,
             },
+            ssh_key: SshKeySettings {
+                algorithm: SshAlgorithm::Ed25519,
+                curve: 0,
+                bits: 3072,
+            },
             json_yaml: JsonYamlSettings {
                 indent: 2,
                 compact: false,
@@ -659,6 +700,14 @@ impl ToolPreferences {
         };
         if !(minimum..=maximum).contains(&self.lorem.count) {
             self.lorem.count = 3.max(minimum);
+            invalid = true;
+        }
+        if self.ssh_key.curve > 2 {
+            self.ssh_key.curve = defaults.ssh_key.curve;
+            invalid = true;
+        }
+        if !matches!(self.ssh_key.bits, 2048 | 3072 | 4096) {
+            self.ssh_key.bits = defaults.ssh_key.bits;
             invalid = true;
         }
         if !matches!(self.json_yaml.indent, 2 | 4 | 8) {
@@ -816,6 +865,7 @@ impl Config {
                         read_tool!(tools, strings => category, operation, scope, ignore_case, encoding, distribution_case);
                         read_tool!(tools, gzip => encoding, level);
                         read_tool!(tools, lorem => kind, count, prefix);
+                        read_tool!(tools, ssh_key => algorithm, curve, bits);
                         read_tool!(tools, json_yaml => indent, compact);
                         read_tool!(tools, timestamp => zone, offset, millis);
                         read_tool!(tools, radix => from_base, to_base, upper);
@@ -940,6 +990,9 @@ mod tests {
         config.tools.lorem.kind = 1;
         config.tools.lorem.count = 25;
         config.tools.lorem.prefix = false;
+        config.tools.ssh_key.algorithm = SshAlgorithm::Rsa;
+        config.tools.ssh_key.curve = 2;
+        config.tools.ssh_key.bits = 4096;
         config.tools.strings.category = 1;
         config.tools.strings.operation = 4;
         config.tools.strings.scope = 1;
@@ -996,6 +1049,125 @@ mod tests {
         let (restored, warning) = Config::load(&paths).unwrap();
         assert!(warning.is_none());
         assert_eq!(restored, loaded);
+    }
+
+    #[test]
+    fn ssh_preferences_save_only_algorithm_and_independent_parameters() {
+        let (_dir, paths) = fixture();
+        fs::write(
+            &paths.config,
+            r#"[tools.ssh_key]
+algorithm = 'ecdsa'
+curve = 2
+bits = 4096
+comment = 'unpersisted comment fixture'
+public_key = 'unpersisted public fixture'
+private_key = 'unpersisted private fixture'
+passphrase = 'unpersisted passphrase fixture'
+confirmation = 'unpersisted confirmation fixture'
+private_shown = true
+passphrase_shown = true
+"#,
+        )
+        .unwrap();
+        let (mut config, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(
+            config.tools.ssh_key,
+            SshKeySettings {
+                algorithm: SshAlgorithm::Ecdsa,
+                curve: 2,
+                bits: 4096,
+            }
+        );
+        for (algorithm, name) in [
+            (SshAlgorithm::Ed25519, "ed25519"),
+            (SshAlgorithm::Ecdsa, "ecdsa"),
+            (SshAlgorithm::Rsa, "rsa"),
+        ] {
+            config.tools.ssh_key.algorithm = algorithm;
+            config.save(&paths).unwrap();
+            let text = fs::read_to_string(&paths.config).unwrap();
+            assert!(!text.contains("unpersisted"));
+            let saved: toml::Table = text.parse().unwrap();
+            let ssh = saved["tools"]["ssh_key"].as_table().unwrap();
+            assert_eq!(ssh.len(), 3);
+            assert_eq!(ssh["algorithm"].as_str(), Some(name));
+            assert_eq!(ssh["curve"].as_integer(), Some(2));
+            assert_eq!(ssh["bits"].as_integer(), Some(4096));
+            let (loaded, warning) = Config::load(&paths).unwrap();
+            assert!(warning.is_none());
+            assert_eq!(loaded, config);
+        }
+    }
+
+    #[test]
+    fn ssh_preferences_recover_only_the_invalid_fields() {
+        let (_dir, paths) = fixture();
+        for (fields, algorithm, curve, bits) in [
+            (
+                "algorithm = 'other'\ncurve = 2\nbits = 4096",
+                SshAlgorithm::Ed25519,
+                2,
+                4096,
+            ),
+            (
+                "algorithm = 'rsa'\ncurve = 3\nbits = 2048",
+                SshAlgorithm::Rsa,
+                0,
+                2048,
+            ),
+            (
+                "algorithm = 'ecdsa'\ncurve = 1\nbits = 1024",
+                SshAlgorithm::Ecdsa,
+                1,
+                3072,
+            ),
+            (
+                "algorithm = 'rsa'\ncurve = 'bad'\nbits = 4096",
+                SshAlgorithm::Rsa,
+                0,
+                4096,
+            ),
+            (
+                "algorithm = 2\ncurve = 1\nbits = 'bad'",
+                SshAlgorithm::Ed25519,
+                1,
+                3072,
+            ),
+            (
+                "algorithm = 'ecdsa'\ncurve = -1\nbits = -2048",
+                SshAlgorithm::Ecdsa,
+                0,
+                3072,
+            ),
+        ] {
+            fs::write(&paths.config, format!("[tools.ssh_key]\n{fields}\n")).unwrap();
+            let (loaded, warning) = Config::load(&paths).unwrap();
+            assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+            assert_eq!(
+                loaded.tools.ssh_key,
+                SshKeySettings {
+                    algorithm,
+                    curve,
+                    bits
+                }
+            );
+            loaded.save(&paths).unwrap();
+            let (restored, warning) = Config::load(&paths).unwrap();
+            assert!(warning.is_none());
+            assert_eq!(restored, loaded);
+        }
+    }
+
+    #[test]
+    fn configs_without_ssh_preferences_keep_existing_tools_and_ssh_defaults() {
+        let (_dir, paths) = fixture();
+        fs::write(&paths.config, "[tools.gzip]\nlevel = 9\n").unwrap();
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(loaded.tools.gzip.level, 9);
+        assert_eq!(loaded.tools.ssh_key, ToolPreferences::default().ssh_key);
     }
 
     #[test]

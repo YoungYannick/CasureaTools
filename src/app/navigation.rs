@@ -162,6 +162,10 @@ mod tests {
             ("clq", "home"),
             ("gy", "about"),
             ("changelog", "about"),
+            ("SSH", "ssh_key"),
+            ("Ed25519", "ssh_key"),
+            ("ECDSA", "ssh_key"),
+            ("RSA", "ssh_key"),
         ] {
             assert_eq!(index.search(query)[0].id, expected, "{query}");
         }
