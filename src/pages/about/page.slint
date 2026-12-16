@@ -1,7 +1,8 @@
-import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { AboutSlint } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { Label, Surface, Panel } from "../../ui/controls.slint";
-import { ChangeLine, ChangeKind } from "../../ui/models.slint";
+import { ChangeLine } from "../../ui/models.slint";
+import { MarkdownView } from "markdown.slint";
 
 export component AboutPage inherits Rectangle {
     in property <string> title;
@@ -64,25 +65,7 @@ export component AboutPage inherits Rectangle {
         Panel {
             title: I18n.t("about.changelog");
             vertical-stretch: 1;
-            scroll := ScrollView {
-                content-width: self.visible-width;
-                content-height: log.preferred-height;
-                horizontal-scrollbar-policy: always-off;
-                log := VerticalLayout {
-                    width: scroll.visible-width;
-                    height: self.preferred-height;
-                    padding: 18px;
-                    spacing: 10px;
-                    alignment: start;
-                    for line in root.changelog: Text {
-                        text: (line.kind == ChangeKind.bullet ? "•   " : "") + line.text;
-                        color: line.kind == ChangeKind.version || line.kind == ChangeKind.heading ? Theme.ink : Theme.body;
-                        font-size: line.kind == ChangeKind.version ? Theme.type-heading : Theme.type-body;
-                        font-weight: line.kind == ChangeKind.version || line.kind == ChangeKind.heading ? Theme.weight-strong : 400;
-                        wrap: word-wrap;
-                    }
-                }
-            }
+            MarkdownView { blocks: root.changelog; }
         }
         Rectangle {
             height: attribution.min-height;

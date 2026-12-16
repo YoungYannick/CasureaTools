@@ -7,6 +7,8 @@ import { SearchOverlay } from "search.slint";
 import { HomePage } from "../pages/home/page.slint";
 import { SettingsPage } from "../pages/settings/page.slint";
 import { AboutPage } from "../pages/about/page.slint";
+import { AboutMarkdown } from "../pages/about/markdown.slint";
+import { ChangeCell, ChangeTableRow } from "models.slint";
 import { NavGroup } from "models.slint";
 import { Tools } from "toolkit.slint";
 import { EditorBus, EditorLine, EditorMatch } from "editor.slint";
@@ -32,6 +34,7 @@ export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, Transform, Transfo
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { WindowInspector, WindowInfoRow }
 export { ImageBatch, ImageSession, ImageOptions, PictureRow }
+export { AboutMarkdown, ChangeCell, ChangeTableRow }
 export { I18n, Theme, DeviceRow, ChangeLine, NavPage, ThemeMode, Confirmation, ChangeKind }
 
 export component AppWindow inherits Window {

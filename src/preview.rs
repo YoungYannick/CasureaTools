@@ -10,6 +10,7 @@ use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel};
 use std::path::Path;
 use std::time::Duration;
 
+mod about;
 mod images;
 mod network;
 mod radix;
@@ -483,6 +484,7 @@ fn render_initial_pages_and_responsive_states() {
     go(&app, "about");
     app.window().request_redraw();
     snapshot(&app, "about-black");
+    about::check(&app);
 
     app.set_theme(ThemeMode::Light);
     go(&app, "home");

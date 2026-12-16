@@ -1,5 +1,7 @@
 #![cfg(feature = "desktop")]
 
+#[path = "pages/about/mod.rs"]
+mod about;
 mod app;
 #[path = "pages/home/model.rs"]
 mod home;

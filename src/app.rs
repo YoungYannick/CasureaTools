@@ -7,8 +7,7 @@ use crate::services::instance::Instance;
 use crate::services::jobs::Jobs;
 use crate::services::locale::Locale;
 use crate::services::path_service::Paths;
-use crate::{AppWindow, ChangeKind, ChangeLine, Confirmation, DeviceRow, I18n, ThemeMode};
-use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
+use crate::{AppWindow, ChangeLine, Confirmation, DeviceRow, I18n, ThemeMode};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::cell::{Cell, RefCell};
@@ -172,6 +171,7 @@ pub(crate) fn initialize_resources(app: &AppWindow) {
     app.set_version(env!("CTS_VERSION").into());
     app.set_build_id(env!("CTS_BUILD").into());
     app.set_changelog(model(changelog()));
+    crate::about::install(app);
     app.set_placeholders(model(DeviceRow::placeholders()));
     navigation::install(app);
 }
@@ -887,43 +887,30 @@ fn format_uptime(seconds: u64, locale: &Locale) -> String {
 }
 
 fn changelog() -> Vec<ChangeLine> {
-    let mut lines = Vec::new();
-    let mut kind = ChangeKind::Body;
-    let mut text = String::new();
-    let mut push = |kind: ChangeKind, text: &mut String| {
-        let value = text.trim();
-        if !value.is_empty() {
-            lines.push(ChangeLine {
-                kind,
-                text: value.to_owned().into(),
-            });
-        }
-        text.clear();
-    };
-    for event in Parser::new(CHANGELOG) {
-        match event {
-            Event::Start(Tag::Heading { level, .. }) => {
-                kind = if level == HeadingLevel::H1 {
-                    ChangeKind::Version
-                } else {
-                    ChangeKind::Heading
-                }
-            }
-            Event::End(TagEnd::Heading(_)) => {
-                push(kind, &mut text);
-                kind = ChangeKind::Body;
-            }
-            Event::Start(Tag::Item) => kind = ChangeKind::Bullet,
-            Event::End(TagEnd::Item) => {
-                push(kind, &mut text);
-                kind = ChangeKind::Body;
-            }
-            Event::End(TagEnd::Paragraph) => push(kind, &mut text),
-            Event::Text(value) | Event::Code(value) => text.push_str(&value),
-            Event::SoftBreak | Event::HardBreak => text.push(' '),
-            _ => {}
-        }
+    parse_changelog(CHANGELOG)
+}
+
+fn parse_changelog(markdown: &str) -> Vec<ChangeLine> {
+    crate::about::parse(markdown)
+}
+
+#[cfg(test)]
+mod markdown_tests {
+    #[test]
+    fn thematic_break_is_not_discarded() {
+        assert!(
+            pulldown_cmark::Parser::new("---\n")
+                .any(|event| matches!(event, pulldown_cmark::Event::Rule))
+        );
+        assert_eq!(super::parse_changelog("---\n").len(), 1);
     }
-    push(kind, &mut text);
-    lines
+
+    #[test]
+    fn embedded_changelog_keeps_every_version_separator() {
+        let rules = super::changelog()
+            .into_iter()
+            .filter(|line| line.kind == crate::ChangeKind::Rule)
+            .count();
+        assert_eq!(rules, 4);
+    }
 }

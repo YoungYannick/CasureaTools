@@ -38,6 +38,59 @@ fn embed_locales() {
 }
 
 #[cfg(feature = "desktop")]
+fn embed_about_images() {
+    fn collect(directory: &std::path::Path, files: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(directory).expect("无法读取关于页资源目录") {
+            let entry = entry.expect("无法枚举关于页图片");
+            // 资源只从源码目录内的普通文件收集，不跟随链接
+            let kind = entry.file_type().expect("无法读取关于页资源类型");
+            let path = entry.path();
+            if kind.is_dir() {
+                collect(&path, files);
+            } else if kind.is_file()
+                && path.extension().is_some_and(|extension| {
+                    matches!(
+                        extension.to_string_lossy().to_ascii_lowercase().as_str(),
+                        "png"
+                            | "jpg"
+                            | "jpeg"
+                            | "webp"
+                            | "gif"
+                            | "bmp"
+                            | "ico"
+                            | "tif"
+                            | "tiff"
+                            | "tga"
+                            | "qoi"
+                            | "svg"
+                    )
+                })
+            {
+                files.push(path);
+            }
+        }
+    }
+    let directory = PathBuf::from("assets/about");
+    println!("cargo:rerun-if-changed={}", directory.display());
+    let mut files = Vec::new();
+    collect(&directory, &mut files);
+    files.sort();
+    let mut sources = String::from("&[\n");
+    for path in files {
+        let name = path
+            .strip_prefix(&directory)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let path = fs::canonicalize(path).expect("无法定位关于页图片");
+        sources.push_str(&format!("({name:?}, include_bytes!({path:?}) as &[u8]),\n"));
+    }
+    sources.push(']');
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("缺少构建输出目录"));
+    fs::write(out.join("about_images.rs"), sources).expect("无法写入关于页图片清单");
+}
+
+#[cfg(feature = "desktop")]
 fn input(key: &str) -> String {
     println!("cargo:rerun-if-env-changed={key}");
     let value = std::env::var(key).unwrap_or_default();
@@ -58,6 +111,7 @@ fn main() {
 #[cfg(feature = "desktop")]
 fn main() {
     embed_locales();
+    embed_about_images();
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         // Slint debug 构建会生成较大的初始化栈帧，Windows 默认 1 MiB 无法容纳
         println!("cargo:rustc-link-arg-bins=/STACK:8388608,1048576");

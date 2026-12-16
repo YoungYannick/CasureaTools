@@ -115,19 +115,19 @@ GitHub Actions 仅在推送正式版本标签时启动发布流程。标签采�
 
 ## 项目结构
 
-| 目录                                                            | 职责                                  |
-|---------------------------------------------------------------|-------------------------------------|
-| [src/main.rs](src/main.rs) 和 [src/lib.rs](src/lib.rs)         | 桌面程序入口与静态、动态便携包共用的程序库               |
-| [src/app.rs](src/app.rs) 和 [src/app](src/app)                 | 窗口生命周期、界面回调、后台任务、窗口位置与页面导航          |
-| [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、布局和主题                      |
-| [src/tools](src/tools)                                        | 工具页面、处理逻辑和公共编辑器                     |
-| [src/services](src/services)                                  | 配置、语言、搜索、编码、后台任务、日志与单实例管理           |
-| [src/platform](src/platform)                                  | 系统接口与设备信息采集                         |
-| [src/preview](src/preview) 和 [src/preview.rs](src/preview.rs) | 离屏界面渲染、交互检查与页面截图测试                  |
-| [tests](tests)                                                | 进程级启动自检和跨模块回归测试                     |
-| [assets](assets)                                              | 图标、语言包、导航清单和版本日志                    |
-| [build.rs](build.rs)                                          | Slint 界面、词典、Windows 资源和 MSVC 主线程栈配置 |
-| [src/bin/package](src/bin/package) 和 [.github](.github)       | 本地打包、产物校验与正式发布                      |
+| 目录                                                            | 职责                                        |
+|---------------------------------------------------------------|-------------------------------------------|
+| [src/main.rs](src/main.rs) 和 [src/lib.rs](src/lib.rs)         | 桌面程序入口与静态、动态便携包共用的程序库                     |
+| [src/app.rs](src/app.rs) 和 [src/app](src/app)                 | 窗口生命周期、界面回调、后台任务、窗口位置与页面导航                |
+| [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、布局和主题                            |
+| [src/tools](src/tools)                                        | 工具页面、处理逻辑和公共编辑器                           |
+| [src/services](src/services)                                  | 配置、语言、搜索、编码、后台任务、日志与单实例管理                 |
+| [src/platform](src/platform)                                  | 系统接口与设备信息采集                               |
+| [src/preview](src/preview) 和 [src/preview.rs](src/preview.rs) | 离屏界面渲染、交互检查与页面截图测试                        |
+| [tests](tests)                                                | 进程级启动自检和跨模块回归测试                           |
+| [assets](assets)                                              | 图标、语言包、导航清单和版本日志                          |
+| [build.rs](build.rs)                                          | Slint 界面、词典、关于页图片、Windows 资源与 MSVC 主线程栈配置 |
+| [src/bin/package](src/bin/package) 和 [.github](.github)       | 本地打包、产物校验与正式发布                            |
 
 <details>
 <summary>展开完整源码目录</summary>
@@ -166,6 +166,9 @@ CasureaTools/
 │   │   └── pe.rs                   可执行文件、版本资源和依赖检查
 │   ├── pages/
 │   │   ├── about/
+│   │   │   ├── markdown.rs         Markdown 解析与原生排版数据
+│   │   │   ├── markdown.slint      Markdown 区块、表格与链接交互
+│   │   │   ├── mod.rs              内嵌图片加载与链接跳转
 │   │   │   └── page.slint          关于页
 │   │   ├── home/
 │   │   │   ├── model.rs            硬件行模型、复制规则和占位布局
@@ -292,6 +295,7 @@ CasureaTools/
 │   │   └── transform.slint         双栏转换页面
 │   ├── preview.rs                  离屏界面与交互测试
 │   ├── preview/                    离屏测试的辅助场景
+│   │   ├── about.rs                Markdown 内容、滚动与布局检查
 │   │   ├── images.rs               图片批处理、保存重试、ICO 图层和布局检查
 │   │   ├── network.rs              网络工具页面和结果列表交互检查
 │   │   ├── radix.rs                进制转换交互与复制检查
@@ -300,7 +304,7 @@ CasureaTools/
 │   └── version.rs                  正式版本号校验
 ├── tests/
 │   └── startup.rs                  Windows 主线程启动回归测试
-├── build.rs                        编译界面和资源，配置 Windows 主线程栈
+├── build.rs                        编译界面、词典与关于页图片，配置 Windows 主线程栈
 ├── Cargo.lock                      依赖版本锁定
 ├── Cargo.toml                      工程定义和依赖
 ├── README.md                       使用和开发说明
