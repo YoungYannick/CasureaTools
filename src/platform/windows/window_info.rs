@@ -34,7 +34,6 @@ use windows::Win32::{
 use windows::core::{Owned, PWSTR};
 
 pub(crate) struct WindowPicker {
-    own: HWND,
     highlight: Option<(HWND, RECT)>,
 }
 
@@ -54,10 +53,7 @@ impl WindowPicker {
         unsafe {
             SetCapture(own);
         }
-        Ok(Self {
-            own,
-            highlight: None,
-        })
+        Ok(Self { highlight: None })
     }
 
     pub fn poll(&mut self, top_only: bool) -> PickResult {
@@ -65,7 +61,7 @@ impl WindowPicker {
             self.cancel();
             return PickResult::Cancelled;
         }
-        let target = cursor_target(self.own, top_only);
+        let target = cursor_target(top_only);
         self.highlight(target);
         if key_down(VK_LBUTTON) {
             return PickResult::Picking;
@@ -284,11 +280,10 @@ fn key_down(key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bo
     unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
 }
 
-fn cursor_target(own: HWND, top_only: bool) -> Option<HWND> {
+fn cursor_target(top_only: bool) -> Option<HWND> {
     let mut point = POINT::default();
     unsafe { GetCursorPos(&mut point) }.ok()?;
-    let hwnd = resolve_ancestor(unsafe { WindowFromPoint(point) }, top_only)?;
-    normalize_target(hwnd, own, top_only)
+    normalize_target(unsafe { WindowFromPoint(point) }, top_only)
 }
 
 fn resolve_ancestor(mut hwnd: HWND, top_only: bool) -> Option<HWND> {
@@ -301,16 +296,13 @@ fn resolve_ancestor(mut hwnd: HWND, top_only: bool) -> Option<HWND> {
     (!hwnd.0.is_null() && unsafe { IsWindow(Some(hwnd)) }.as_bool()).then_some(hwnd)
 }
 
-fn normalize_target(hwnd: HWND, own: HWND, top_only: bool) -> Option<HWND> {
+fn normalize_target(hwnd: HWND, top_only: bool) -> Option<HWND> {
     let hwnd = resolve_ancestor(hwnd, top_only)?;
-    if hwnd == own {
-        return None;
-    }
     let mut process_id = 0;
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut process_id));
     }
-    (process_id != 0 && process_id != std::process::id()).then_some(hwnd)
+    (process_id != 0).then_some(hwnd)
 }
 
 fn window_rect(hwnd: HWND) -> Option<(HWND, RECT)> {
@@ -544,9 +536,15 @@ mod tests {
         assert_eq!(child_decimal.window_id, "42");
         assert_eq!(resolve_ancestor(child, false), Some(child));
         assert_eq!(resolve_ancestor(child, true), Some(parent));
+        assert_eq!(normalize_target(parent, false), Some(parent));
+        assert_eq!(normalize_target(parent, true), Some(parent));
+        assert_eq!(normalize_target(child, false), Some(child));
+        assert_eq!(normalize_target(child, true), Some(parent));
+        assert_eq!(normalize_target(HWND::default(), false), None);
         unsafe {
             let _ = DestroyWindow(child);
         }
+        assert_eq!(normalize_target(child, false), None);
         assert!(matches!(
             inspect_window(child.0 as usize, true),
             Err("window_info.destroyed")
