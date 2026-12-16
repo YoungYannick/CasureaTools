@@ -1,14 +1,15 @@
 import { ScrollView } from "std-widgets.slint";
 import { NavPage, NavGroup } from "models.slint";
-import { Icons, Icon } from "icons.slint";
+import { Icons, Icon, Chevron } from "icons.slint";
 import { Action, IconButton, Label, Surface } from "controls.slint";
 import { I18n, Theme } from "theme.slint";
 
 // 侧栏伸缩时只改变右侧空间，所有图标始终对齐收起后的中心线
 global SidebarMetrics {
-    out property <length> expanded-width: 220px;
+    out property <length> expanded-width: 236px;
     out property <length> collapsed-width: 56px;
     out property <length> inset: 8px;
+    out property <length> scroll-gutter: 12px;
     out property <length> icon-column: collapsed-width - 2 * inset;
 }
 
@@ -33,7 +34,7 @@ export component NavItem inherits Action {
         width: 17px;
         height: 17px;
         text: root.icon;
-        color: root.framed ? Theme.secondary : Theme.ink;
+        color: root.selected || root.hovered || root.focused ? Theme.ink : Theme.secondary;
         accessible-role: none;
     }
     caption := Label {
@@ -42,8 +43,9 @@ export component NavItem inherits Action {
         x: SidebarMetrics.icon-column + root.indent;
         width: max(0px, parent.width - self.x - 10px - trailing.width);
         text: root.label;
-        color: root.framed ? Theme.secondary : Theme.ink;
-        font-weight: root.selected || root.emphasized ? 600 : 400;
+        color: root.selected || root.hovered || root.focused ? Theme.ink
+            : root.emphasized || root.indented ? Theme.body : Theme.secondary;
+        font-weight: root.selected ? Theme.weight-strong : 400;
         accessible-role: none;
     }
     trailing := Label {
@@ -51,8 +53,8 @@ export component NavItem inherits Action {
         opacity: clamp((parent.width - 136px) / 40px, 0, 1);
         x: parent.width - self.width - 10px;
         text: root.suffix;
-        font-size: 12px;
-        color: Theme.secondary;
+        font-size: Theme.type-caption;
+        color: Theme.muted;
         accessible-role: none;
     }
 }
@@ -102,13 +104,11 @@ component Category inherits Rectangle {
         selected: root.active && !root.showing;
         accessible-expandable: true;
         accessible-expanded: root.showing || menu.is-open;
-        Icon {
+        Chevron {
             visible: parent.width >= 120px;
             x: parent.width - 26px;
-            text: Icons.down;
+            angle: root.showing ? 0deg : -90deg;
             color: Theme.secondary;
-            transform-rotation: root.showing ? 0deg : -90deg;
-            animate transform-rotation { duration: Theme.sidebar-duration; easing: ease-out; }
         }
         clicked => {
             if root.collapsed {
@@ -163,6 +163,9 @@ component Category inherits Rectangle {
             }
             Surface {
                 width: parent.width; height: parent.height;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: Theme.shadow;
                 for item[index] in root.group.pages: NavItem {
                     x: 6px; y: 6px + index * root.row-height;
                     width: parent.width - 12px;
@@ -187,6 +190,7 @@ export component Sidebar inherits Rectangle {
     callback open-search();
     callback navigate(NavPage);
     callback preferences();
+    private property <length> scroll-gutter: clamp(self.width - SidebarMetrics.collapsed-width, 0px, SidebarMetrics.scroll-gutter);
     width: collapsed ? SidebarMetrics.collapsed-width : SidebarMetrics.expanded-width;
     background: Theme.sidebar;
     animate width { duration: Theme.sidebar-duration; easing: ease-in-out; }
@@ -194,7 +198,7 @@ export component Sidebar inherits Rectangle {
     Rectangle {
         x: parent.width - 1px;
         width: 1px;
-        background: Theme.outline;
+        background: Theme.divider;
     }
     VerticalLayout {
         padding-left: SidebarMetrics.inset;
@@ -225,7 +229,9 @@ export component Sidebar inherits Rectangle {
             horizontal-scrollbar-policy: always-off;
             content-height: categories.preferred-height;
             categories := VerticalLayout {
-                width: scroll.visible-width;
+                // 为滚动条保留独立空间，伸缩时保留完整的图标列
+                x: 0px;
+                width: max(0px, scroll.visible-width - root.scroll-gutter);
                 height: self.preferred-height;
                 spacing: 4px;
                 for category in root.groups: Category {
@@ -240,7 +246,7 @@ export component Sidebar inherits Rectangle {
                 }
             }
         }
-        Rectangle { height: 1px; background: Theme.outline; }
+        Rectangle { height: 1px; background: Theme.divider; }
         for item in root.footer-pages: NavItem {
             icon: item.icon;
             label: I18n.t(item.title-key);

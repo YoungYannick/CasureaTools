@@ -9,16 +9,49 @@ export global Icons {
     out property <string> copy: "\u{e8c8}";
     out property <string> pick: "\u{e7c9}";
     out property <string> close: "\u{e711}";
-    out property <string> down: "\u{e70d}";
 }
 
 export component Icon inherits Text {
     font-family: "Segoe MDL2 Assets";
-    font-size: self.text == Icons.down || self.text == Icons.close ? 10px : 15px;
+    font-size: self.text == Icons.close ? 10px : 15px;
     width: 18px;
     height: 18px;
     color: Theme.ink;
     horizontal-alignment: center;
     vertical-alignment: center;
     accessible-role: none;
+}
+
+// 直接旋转路径坐标，让软件渲染后端也能连续绘制中间角度
+export component Chevron inherits Path {
+    in property <angle> angle;
+    in property <color> color: Theme.secondary;
+    in property <duration> duration: Theme.sidebar-duration;
+    private property <angle> rotation: root.angle;
+    private property <float> cosine: cos(self.rotation);
+    private property <float> sine: sin(self.rotation);
+    private property <float> center-x: self.width / 2px;
+    private property <float> center-y: self.height / 2px;
+    width: 18px;
+    height: 18px;
+    fit: preserve;
+    fill: transparent;
+    stroke: self.color;
+    stroke-width: 1.2px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    accessible-role: none;
+    animate rotation { duration: root.duration; easing: ease-in-out; }
+    MoveTo {
+        x: root.center-x - 3.5 * root.cosine + 1.75 * root.sine;
+        y: root.center-y - 3.5 * root.sine - 1.75 * root.cosine;
+    }
+    LineTo {
+        x: root.center-x - 1.75 * root.sine;
+        y: root.center-y + 1.75 * root.cosine;
+    }
+    LineTo {
+        x: root.center-x + 3.5 * root.cosine + 1.75 * root.sine;
+        y: root.center-y + 3.5 * root.sine - 1.75 * root.cosine;
+    }
 }

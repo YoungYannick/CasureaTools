@@ -124,6 +124,7 @@ component Digests inherits Panel {
                 digest := Text {
                     horizontal-stretch: 1;
                     font-family: "Consolas";
+                    font-size: Theme.type-value;
                     text: row.hex == "" ? I18n.t("hash.read_error") : HashTool.value(row);
                     color: Theme.ink;
                     wrap: char-wrap;

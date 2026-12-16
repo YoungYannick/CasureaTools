@@ -29,8 +29,8 @@ component Summary inherits Action {
         width: parent.width - 30px;
         height: 22px;
         text: root.title;
-        font-size: 13px;
-        color: Theme.secondary;
+        font-size: Theme.type-body;
+        color: Theme.muted;
     }
     if root.loading: Skeleton {
         opacity: root.pulse;
@@ -45,13 +45,14 @@ component Summary inherits Action {
         width: parent.width - 30px;
         height: 32px;
         text: root.value == "" ? "…" : root.value;
-        font-weight: 600;
-        font-size: parent.width < 260px ? 17px : 20px;
+        font-weight: Theme.weight-strong;
+        font-size: parent.width < 260px ? 18px : 20px;
     }
 }
 
 component Cell inherits Action {
     in property <string> value;
+    in property <bool> main-value;
     label: value;
     tip: value;
     enabled: value != "—" && value != "" && value != "…";
@@ -59,6 +60,8 @@ component Cell inherits Action {
         x: 6px;
         width: parent.width - 12px;
         text: root.value;
+        font-size: root.main-value ? Theme.type-value : Theme.type-body;
+        color: root.main-value ? Theme.body : Theme.secondary;
         accessible-role: none;
     }
 }
@@ -91,13 +94,14 @@ component Record inherits Rectangle {
         width: 17px;
         height: 17px;
         text: root.device.icon;
-        color: Theme.secondary;
+        color: Theme.muted;
         accessible-role: none;
     }
     if group-start: Label {
         x: 41px;
         width: root.offset - self.x;
         text: root.category;
+        font-size: Theme.type-body;
         color: Theme.secondary;
         Tooltip { Text { text: root.category; color: Theme.ink; } }
     }
@@ -122,6 +126,7 @@ component Record inherits Rectangle {
              : column == 1 && root.last == "" ? 2 * root.unit : root.unit;
         height: 32px;
         value: column == 0 ? root.device.first : column == 1 ? root.device.second : root.last;
+        main-value: column == 0;
         visible: !root.loading && self.value != "";
         clicked => { root.copy(self.value); }
         right-clicked => { root.copy-device(); }

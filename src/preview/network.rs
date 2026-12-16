@@ -166,6 +166,10 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "ports-list");
     // 拖宽首列，核对第二列的表头和首行内容是否一起右移
     let window = app.window();
+    // 从当前工作区推导位置，避免侧栏宽度变化后拖到错误的列
+    let content_left =
+        2. * app.get_split_x() - window.size().to_logical(window.scale_factor()).width + 16.;
+    let sample_x = (content_left + 84.) as usize;
     let status = |x: usize| {
         window.request_redraw();
         let image = window.take_snapshot().unwrap();
@@ -178,19 +182,22 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
             .copied()
             .collect::<Vec<_>>()
     };
-    let before = status(320);
+    let before = status(sample_x);
     let button = PointerEventButton::Left;
-    let position = slint::LogicalPosition::new(314., 143.);
+    let position = slint::LogicalPosition::new(content_left + 78., 143.);
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    let position = slint::LogicalPosition::new(394., 143.);
+    let position = slint::LogicalPosition::new(content_left + 158., 143.);
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
     snapshot(app, "ports-resized");
-    assert!(before != status(320), "分隔线拖动后首列应变宽");
-    assert!(before == status(400), "列标题和数据应同步右移 80 像素");
-    click(app, 263., 143.);
-    click(app, 263., 143.);
+    assert!(before != status(sample_x), "分隔线拖动后首列应变宽");
+    assert!(
+        before == status(sample_x + 80),
+        "列标题和数据应同步右移 80 像素"
+    );
+    click(app, content_left + 27., 143.);
+    click(app, content_left + 27., 143.);
     snapshot(app, "ports-sorted");
     let open_menu = || {
         let position = slint::LogicalPosition::new(658., 177.);

@@ -168,7 +168,7 @@ export component Editor inherits Surface {
                 }
             }
         }
-        Rectangle { y: 37px; width: parent.width - 2px; height: 1px; background: Theme.outline; }
+        Rectangle { y: 37px; width: parent.width - 2px; height: 1px; background: Theme.divider; }
         search := HorizontalLayout {
             visible: root.searching;
             y: 41px;
@@ -260,7 +260,7 @@ export component Editor inherits Surface {
                         text: i + 1;
                         font-family: "Consolas";
                         font-size: 13px;
-                        color: Theme.secondary;
+                        color: Theme.muted;
                         horizontal-alignment: right;
                     }
                     if root.highlight: SyntaxLine {
@@ -281,7 +281,7 @@ export component Editor inherits Surface {
                         text: root.first + i + 1;
                         font-family: "Consolas";
                         font-size: 13px;
-                        color: Theme.secondary;
+                        color: Theme.muted;
                         horizontal-alignment: right;
                     }
                     if root.highlight: Rectangle {
@@ -308,8 +308,8 @@ export component Editor inherits Surface {
             cross-axis-alignment: center;
             Label {
                 text: root.text.character-count + " " + I18n.t("editor.characters");
-                color: Theme.secondary;
-                font-size: 13px;
+                color: Theme.muted;
+                font-size: Theme.type-caption;
                 horizontal-stretch: 1;
                 min-width: 0px;
             }

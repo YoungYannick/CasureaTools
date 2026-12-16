@@ -11,6 +11,12 @@ export global I18n {
 }
 
 export global Theme {
+    // 按内容职责统一字号，代码和长数值保留各自的等宽排版
+    out property <length> type-caption: 12px;
+    out property <length> type-body: 13px;
+    out property <length> type-value: 14px;
+    out property <length> type-heading: 16px;
+    out property <int> weight-strong: 600;
     out property <duration> sidebar-duration: 180ms;
     out property <duration> page-duration: 170ms;
     out property <duration> search-duration: 160ms;
@@ -23,13 +29,16 @@ export global Theme {
     out property <color> card: !dark ? #fcfcfc : pure-black ? #090909 : #222222;
     out property <color> hover: !dark ? #f0f0f0 : pure-black ? #151515 : #2b2b2b;
     out property <color> selected: !dark ? #e7e7e7 : pure-black ? #242424 : #393939;
-    out property <color> ink: !dark ? #181818 : pure-black ? #f4f4f4 : #f2f2f2;
-    out property <color> secondary: dark ? #bdbdbd : #555555;
+    out property <color> ink: dark ? #ededed : #202020;
+    out property <color> body: dark ? #d6d6d6 : #353535;
+    out property <color> secondary: dark ? #b3b3b3 : #626262;
+    out property <color> muted: dark ? #acacac : #686868;
     out property <color> disabled: !dark ? #858585 : pure-black ? #757575 : #888888;
     out property <color> divider: !dark ? #eaeaea : pure-black ? #202020 : #313131;
-    out property <color> outline: !dark ? #d8d8d8 : pure-black ? #3c3c3c : #484848;
+    out property <color> outline: !dark ? #dcdcdc : pure-black ? #343434 : #414141;
     out property <color> control: !dark ? #898989 : pure-black ? #666666 : #777777;
     out property <color> ring: dark ? #acacac : #5c5c5c;
     out property <color> skeleton: !dark ? #e9e9e9 : pure-black ? #222222 : #353535;
     out property <color> overlay: dark ? #000000a6 : #00000054;
+    out property <color> shadow: dark ? #00000060 : #00000018;
 }

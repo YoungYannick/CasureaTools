@@ -93,7 +93,7 @@ info = "信息"
 debug = "调试"
 
 [about]
-description = "查看电脑配置，处理文本、数据和文件的便携工具箱"
+description = "多功能便携工具箱，将日常工具收于一处，界面简洁，解压即用，配置与数据随程序走"
 changelog = "版本日志"
 local = "本地构建"
 dev = "开发版"

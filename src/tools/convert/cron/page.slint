@@ -102,14 +102,14 @@ component Preview inherits Panel {
         width: parent.width - 24px; height: 48px;
         HorizontalLayout {
             spacing: 8px;
-            Label { width: 86px; text: occurrence.date; font-family: "Consolas"; }
+            Label { width: 86px; text: occurrence.date; font-family: "Consolas"; font-size: Theme.type-value; }
             Label {
                 horizontal-stretch: 1;
                 color: Theme.secondary;
                 horizontal-alignment: center;
                 text: I18n.t(["cron.mon", "cron.tue", "cron.wed", "cron.thu", "cron.fri", "cron.sat", "cron.sun"][occurrence.weekday]);
             }
-            Label { width: 68px; text: occurrence.time; font-family: "Consolas"; horizontal-alignment: right; }
+            Label { width: 68px; text: occurrence.time; font-family: "Consolas"; font-size: Theme.type-value; horizontal-alignment: right; }
         }
         if index < Cron.times.length - 1: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
     }

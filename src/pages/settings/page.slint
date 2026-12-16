@@ -47,7 +47,7 @@ export component SettingsPage inherits Rectangle {
         HorizontalLayout {
             height: 42px;
             cross-axis-alignment: center;
-            Label { text: root.title; font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+            Label { text: root.title; font-size: Theme.type-heading; font-weight: Theme.weight-strong; color: Theme.ink; horizontal-stretch: 1; }
             Button { text: I18n.t("settings.reset"); clicked => { root.reset(); } }
         }
         Rectangle { height: 4px; }

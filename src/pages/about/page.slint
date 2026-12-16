@@ -11,13 +11,15 @@ export component AboutPage inherits Rectangle {
     in property <string> build-id;
     in property <[ChangeLine]> changelog;
     VerticalLayout {
-        Label { text: root.title; font-size: 16px; font-weight: 600; height: 42px; }
+        Label { text: root.title; font-size: Theme.type-heading; font-weight: Theme.weight-strong; height: 42px; }
         Rectangle { height: 4px; }
         Surface {
-            height: 118px;
+            height: max(118px, details.preferred-height + 14px);
             HorizontalLayout {
                 padding-left: 16px;
                 padding-right: 16px;
+                padding-top: 7px;
+                padding-bottom: 7px;
                 spacing: 18px;
                 Image {
                     width: 104px;
@@ -28,22 +30,31 @@ export component AboutPage inherits Rectangle {
                     colorize: Theme.ink;
                     accessible-role: none;
                 }
-                VerticalLayout {
+                details := VerticalLayout {
                     spacing: 6px;
                     alignment: center;
+                    min-width: 0px;
+                    horizontal-stretch: 1;
                     HorizontalLayout {
                         spacing: 18px;
                         height: 30px;
-                        Label { text: root.product-name; font-size: 20px; font-weight: 600; }
+                        Label { text: root.product-name; font-size: 20px; font-weight: Theme.weight-strong; }
                         Label { text: root.version; color: Theme.secondary; horizontal-stretch: 1; Tooltip { text: @markdown("\{root.version}"); } }
-                        Label { text: root.channel; color: Theme.secondary; font-size: 13px; }
+                        Label { text: root.channel; color: Theme.muted; font-size: Theme.type-body; }
                     }
-                    Label { text: I18n.t("about.description"); height: 24px; Tooltip { text: @markdown("\{I18n.t("about.description")}"); } }
+                    Label {
+                        text: I18n.t("about.description");
+                        height: self.preferred-height;
+                        wrap: word-wrap;
+                        overflow: clip;
+                        font-size: Theme.type-body;
+                        color: Theme.secondary;
+                    }
                     if root.build-id != "": Label {
                         text: root.build-id;
-                        color: Theme.secondary;
+                        color: Theme.muted;
                         height: 20px;
-                        font-size: 13px;
+                        font-size: Theme.type-caption;
                         Tooltip { text: @markdown("\{root.build-id}"); }
                     }
                 }
@@ -65,9 +76,9 @@ export component AboutPage inherits Rectangle {
                     alignment: start;
                     for line in root.changelog: Text {
                         text: (line.kind == ChangeKind.bullet ? "•   " : "") + line.text;
-                        color: line.kind == ChangeKind.version || line.kind == ChangeKind.heading ? Theme.ink : Theme.secondary;
-                        font-size: line.kind == ChangeKind.version ? 16px : 14px;
-                        font-weight: line.kind == ChangeKind.version || line.kind == ChangeKind.heading ? 600 : 400;
+                        color: line.kind == ChangeKind.version || line.kind == ChangeKind.heading ? Theme.ink : Theme.body;
+                        font-size: line.kind == ChangeKind.version ? Theme.type-heading : Theme.type-body;
+                        font-weight: line.kind == ChangeKind.version || line.kind == ChangeKind.heading ? Theme.weight-strong : 400;
                         wrap: word-wrap;
                     }
                 }

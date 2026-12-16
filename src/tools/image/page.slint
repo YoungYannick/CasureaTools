@@ -79,14 +79,14 @@ export global ImageBatch {
 }
 
 component OptionLabel inherits Label {
-    font-size: 13px;
+    font-size: Theme.type-body;
     color: Theme.secondary;
     height: 22px;
 }
 
 component OptionHeading inherits Label {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: Theme.type-body;
+    font-weight: Theme.weight-strong;
     height: 30px;
 }
 
@@ -125,8 +125,8 @@ component PreviewImage inherits Rectangle {
         width: parent.width;
         height: 26px;
         text: root.title;
-        font-size: 12px;
-        color: Theme.secondary;
+        font-size: Theme.type-caption;
+        color: Theme.muted;
     }
 }
 
@@ -142,10 +142,10 @@ component FileQueue inherits Rectangle {
             padding-left: 9px;
             padding-right: 38px;
             spacing: 8px;
-            Label { text: I18n.t("image.file"); font-size: 12px; color: Theme.secondary; horizontal-stretch: 1; }
-            Label { width: 126px; text: I18n.t("image.size"); font-size: 12px; color: Theme.secondary; horizontal-alignment: right; }
+            Label { text: I18n.t("image.file"); font-size: Theme.type-caption; color: Theme.muted; horizontal-stretch: 1; }
+            Label { width: 126px; text: I18n.t("image.size"); font-size: Theme.type-caption; color: Theme.muted; horizontal-alignment: right; }
         }
-        Rectangle { height: 1px; background: Theme.outline; }
+        Rectangle { height: 1px; background: Theme.divider; }
         queue := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
@@ -174,14 +174,14 @@ component FileQueue inherits Rectangle {
                         spacing: 0px;
                         HorizontalLayout {
                             spacing: 8px;
-                            Label { text: row.name; font-size: 13px; min-width: 0px; horizontal-stretch: 1; }
-                            Label { width: 126px; text: row.original-size + (row.result-size == "" ? "" : "  →  " + row.result-size); horizontal-alignment: right; font-size: 11px; }
+                            Label { text: row.name; font-size: Theme.type-body; color: Theme.body; min-width: 0px; horizontal-stretch: 1; }
+                            Label { width: 126px; text: row.original-size + (row.result-size == "" ? "" : "  →  " + row.result-size); horizontal-alignment: right; font-size: Theme.type-caption; color: Theme.body; }
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            Label { text: row.details + (row.output == "" ? "" : "  ·  " + row.output); font-size: 11px; color: Theme.secondary; min-width: 0px; horizontal-stretch: 1; }
-                            Label { text: row.status; width: min(170px, max(110px, (queue.visible-width - 50px) * 0.36)); horizontal-stretch: 0; font-size: 11px; color: Theme.secondary; }
-                            if row.change != "": Label { text: row.change; max-width: 72px; horizontal-alignment: right; font-size: 11px; color: Theme.secondary; }
+                            Label { text: row.details + (row.output == "" ? "" : "  ·  " + row.output); font-size: Theme.type-caption; color: Theme.muted; min-width: 0px; horizontal-stretch: 1; }
+                            Label { text: row.status; width: min(170px, max(110px, (queue.visible-width - 50px) * 0.36)); horizontal-stretch: 0; font-size: Theme.type-caption; color: Theme.body; }
+                            if row.change != "": Label { text: row.change; max-width: 72px; horizontal-alignment: right; font-size: Theme.type-caption; color: Theme.body; }
                         }
                     }
                 }
@@ -192,7 +192,7 @@ component FileQueue inherits Rectangle {
                     enabled: !root.session.busy && !root.session.importing && !root.session.saving;
                     clicked => { ImageBatch.remove(root.page-index, index); }
                 }
-                Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.outline; }
+                Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.divider; }
             }
         }
     }
@@ -200,7 +200,7 @@ component FileQueue inherits Rectangle {
         width: max(0px, parent.width - 28px);
         text: root.session.importing ? I18n.t("tool.busy") : I18n.t("image.empty");
         color: Theme.secondary;
-        font-size: 13px;
+        font-size: Theme.type-body;
         horizontal-alignment: center;
     }
 }
@@ -218,7 +218,7 @@ component ImageParameters inherits Rectangle {
     private property <bool> opaque: root.converting && root.option.format == 0;
     function changed() { ImageBatch.settings(); Tools.settings(); }
     clip: true;
-    Rectangle { x: 0px; y: 0px; width: 1px; height: parent.height; background: Theme.outline; }
+    Rectangle { x: 0px; y: 0px; width: 1px; height: parent.height; background: Theme.divider; }
     scroll := ScrollView {
         opacity: root.locked ? 0.6 : 1;
         x: 12px;
@@ -259,7 +259,7 @@ component ImageParameters inherits Rectangle {
             }
             if !root.converting || root.option.format == 2: OptionLabel { text: I18n.t("image.webp_lossless"); }
             if root.gif: Text {
-                text: I18n.t("image.gif_note"); color: Theme.secondary; font-size: 12px; wrap: word-wrap;
+                text: I18n.t("image.gif_note"); color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap;
             }
             if root.ico: VerticalLayout {
                 spacing: 3px;
@@ -333,7 +333,7 @@ component ImageParameters inherits Rectangle {
                 toggled(value) => { ImageBatch.options[root.page-index].keep-metadata = value; root.changed(); }
             }
             if root.session.metadata-note != "": Text {
-                text: root.session.metadata-note; color: Theme.secondary; font-size: 12px; wrap: word-wrap;
+                text: root.session.metadata-note; color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap;
             }
             OptionHeading { text: I18n.t("image.output"); }
             Check {
@@ -400,10 +400,10 @@ export component ImageBatchPage inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1; min-width: 0px; spacing: 8px;
                 FileQueue { page-index: root.page-index; height: clamp((root.height - 94px) * 0.43, 156px, 270px); }
-                Rectangle { height: 1px; background: Theme.outline; }
+                Rectangle { height: 1px; background: Theme.divider; }
                 HorizontalLayout {
                     height: 32px; spacing: 8px;
-                    Label { text: root.session.details; font-size: 12px; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px; }
+                    Label { text: root.session.details; font-size: Theme.type-caption; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px; }
                     if root.session.source-format == 4 && root.session.layers.length > 0: Select {
                         width: 124px; label: I18n.t("image.layer"); model: root.session.layers; current-index: root.session.layer;
                         selected(index) => { ImageBatch.layer(root.page-index, index); }
@@ -428,7 +428,7 @@ export component ImageBatchPage inherits Rectangle {
             ImageParameters { page-index: root.page-index; width: root.panel-width; }
         }
         Rectangle {
-            height: 2px; background: Theme.outline;
+            height: 2px; background: Theme.divider;
             Rectangle { x: 0px; y: 0px; height: parent.height; width: root.session.total > 0 ? parent.width * clamp(1.0 * root.session.completed / root.session.total, 0.0, 1.0) : 0px; background: Theme.ink; }
         }
         HorizontalLayout {
@@ -436,8 +436,8 @@ export component ImageBatchPage inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1; spacing: 2px; padding-top: 5px; padding-bottom: 5px;
                 Label {
-                    text: root.session.message; font-size: 12px; min-width: 0px;
-                    color: Theme.secondary;
+                    text: root.session.message; font-size: Theme.type-caption; min-width: 0px;
+                    color: Theme.body;
                     if root.session.message != "": Tooltip {
                         Rectangle {
                             width: min(600px, full-message.preferred-width + 20px);
@@ -445,14 +445,14 @@ export component ImageBatchPage inherits Rectangle {
                             background: Theme.card; border-color: Theme.control; border-width: 1px; border-radius: 4px;
                             full-message := Text {
                                 width: max(0px, parent.width - 20px);
-                                text: root.session.message; color: Theme.ink; font-size: 13px; wrap: word-wrap;
+                                text: root.session.message; color: Theme.ink; font-size: Theme.type-body; wrap: word-wrap;
                             }
                         }
                     }
                 }
                 Label {
                     text: I18n.t("image.process_counts") + "  " + root.session.completed + " / " + root.session.total + "    " + I18n.t("image.success") + " " + root.session.success + "    " + I18n.t("image.failed") + " " + root.session.failed + "    " + I18n.t("image.skipped") + " " + root.session.skipped;
-                    font-size: 11px; color: Theme.secondary; min-width: 0px;
+                    font-size: Theme.type-caption; color: Theme.secondary; min-width: 0px;
                 }
             }
             Button {

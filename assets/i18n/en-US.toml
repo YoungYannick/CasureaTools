@@ -92,7 +92,7 @@ info = "Info"
 debug = "Debug"
 
 [about]
-description = "A portable toolkit for checking hardware and working with text, data and files"
+description = "A multipurpose portable toolbox that brings everyday tools together, keeps the interface simple, runs without installation, and keeps settings and data alongside the app"
 changelog = "Changelog"
 local = "Local build"
 dev = "Development"

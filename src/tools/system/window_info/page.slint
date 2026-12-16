@@ -41,6 +41,7 @@ component InfoRow inherits Rectangle {
         text: root.item.value == "" ? "—" : root.item.value;
         color: root.item.value == "" ? Theme.disabled : Theme.ink;
         font-family: "Consolas";
+        font-size: Theme.type-value;
         wrap: root.multiline ? char-wrap : no-wrap;
         overflow: root.multiline ? clip : elide;
         vertical-alignment: center;
