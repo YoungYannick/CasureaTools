@@ -47,9 +47,6 @@ function releaseNotes(ctx, env, version, previous, git) {
   return [
     `**来源** \`${ctx.ref}\``, `**版本** \`${version}\``, `**提交** \`${ctx.sha}\``,
     `[构建 ${ctx.runNumber}](${run}) · ${env.BUILT_AT}`,
-    '提供硬件摘要、工具搜索、格式转换、编解码、生成和文本对比，支持中英文界面',
-    'Windows x64 提供静态和动态便携版。动态便携版随包提供 VC 运行库 DLL，依赖系统 UCRT',
-    'CI 已通过格式检查、Clippy、自动测试和两个便携包的解压启动自检，桌面实测另行记录',
     '### 提交记录', changes || '没有新增提交',
   ].join('\n\n')
 }
