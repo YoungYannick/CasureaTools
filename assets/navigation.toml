@@ -1,6 +1,7 @@
 # 按侧栏顺序登记已交付页面，首个主导航项为启动页
 # 标识对应 nav 下的名称
 # 图标使用系统 Segoe MDL2 Assets 字形，related 引用其他可检索的词条
+# 优先选择小尺寸下清晰且含义直接的图形，语义相同时可复用
 [[main]]
 id = "home"
 icon = "\uE80F"
@@ -23,7 +24,7 @@ id = "json_yaml"
 icon = "\uE943"
 [[group.pages]]
 id = "timestamp"
-icon = "\uE916"
+icon = "\uE823"
 [[group.pages]]
 id = "radix"
 icon = "\uE8EF"
@@ -33,36 +34,36 @@ icon = "\uE787"
 
 [[group]]
 id = "codec"
-icon = "\uE943"
+icon = "\uE8AB"
 [[group.pages]]
 id = "html"
 icon = "\uE943"
 [[group.pages]]
 id = "url"
-icon = "\uE774"
+icon = "\uE71B"
 [[group.pages]]
 id = "base64_text"
 icon = "\uE8A5"
 [[group.pages]]
 id = "base64_image"
-icon = "\uE8B9"
+icon = "\uEB9F"
 
 [[group]]
 id = "generate"
-icon = "\uE8FB"
+icon = "\uE710"
 [[group.pages]]
 id = "hash"
 icon = "\uE928"
 [[group.pages]]
 id = "password"
-icon = "\uE72E"
+icon = "\uE8D7"
 [[group.pages]]
 id = "uuid"
-icon = "\uE928"
+icon = "\uE8EC"
 
 [[group]]
 id = "text"
-icon = "\uE8A5"
+icon = "\uE8D2"
 [[group.pages]]
 id = "diff"
 icon = "\uE89A"
@@ -72,10 +73,10 @@ id = "network"
 icon = "\uE774"
 [[group.pages]]
 id = "proxy_check"
-icon = "\uE9D9"
+icon = "\uE703"
 [[group.pages]]
 id = "asn_cidr"
-icon = "\uE909"
+icon = "\uE968"
 [[group.pages]]
 id = "open_port"
 icon = "\uE839"
@@ -86,5 +87,5 @@ id = "system"
 icon = "\uE770"
 [[group.pages]]
 id = "window_info"
-icon = "\uE78B"
+icon = "\uE8B9"
 related = ["window_info.handle", "window_info.process", "window_info.module"]
