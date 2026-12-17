@@ -1,5 +1,12 @@
 name: 构建 Windows x64
-description: 运行检查、打包、逐包解压并启动自检
+description: 按任务运行检查或构建两种便携包并自检
+inputs:
+  task:
+    description: checks 运行检查，package 构建便携包
+    default: package
+  channel:
+    description: local 构建开发包，release 构建正式标签包
+    default: release
 outputs:
   attempt:
     description: 生成本组产物的运行尝试序号
@@ -10,24 +17,52 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: 校验构建参数
+      shell: pwsh
+      env:
+        BUILD_TASK: ${{ inputs.task }}
+        BUILD_CHANNEL: ${{ inputs.channel }}
+      run: |
+        if ($env:BUILD_TASK -notin @('checks', 'package')) { throw '未知构建任务' }
+        if ($env:BUILD_CHANNEL -notin @('local', 'release')) { throw '未知构建渠道' }
     - name: 锁定 Rust 工具链
       shell: pwsh
       run: |
         rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         'RUSTUP_TOOLCHAIN=1.100.1' >> $env:GITHUB_ENV
-    - name: 检查格式、编译警告与测试
+    - name: 缓存 Cargo 依赖与编译产物
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: windows-2025-${{ inputs.task }}
+        # 同时覆盖检查产物和 target/portable 中的共享 Release 依赖
+        workspaces: . -> target
+        cache-targets: true
+        cache-workspace-crates: false
+        cache-bin: false
+        save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    - name: 检查格式
+      if: inputs.task == 'checks'
       shell: pwsh
-      run: |
-        $PSNativeCommandUseErrorActionPreference = $true
-        cargo fmt --all --check
-        cargo clippy --locked --all-targets -- -D warnings
-        cargo test --locked
-        node --test .github/actions/publish/publish.test.cjs
+      run: cargo fmt --all --check
+    - name: Clippy 严格检查
+      if: inputs.task == 'checks'
+      shell: pwsh
+      run: cargo clippy --locked --all-targets -- -D warnings
+    - name: Rust 测试
+      if: inputs.task == 'checks'
+      shell: pwsh
+      run: cargo test --locked
+    - name: 发布流程模拟测试
+      if: inputs.task == 'checks'
+      shell: pwsh
+      run: node --test .github/actions/publish/publish.test.cjs
     - name: 生成静态和动态便携包并验证
       id: pack
+      if: inputs.task == 'package'
       shell: pwsh
       env:
+        BUILD_CHANNEL: ${{ inputs.channel }}
         APP_COMMIT: ${{ github.sha }}
         APP_REF: ${{ github.ref }}
         APP_RUN_ID: ${{ github.run_id }}
@@ -35,12 +70,18 @@ runs:
         APP_RUN_NUMBER: ${{ github.run_number }}
       run: |
         $PSNativeCommandUseErrorActionPreference = $true
-        cargo run --locked --no-default-features --bin package -- release $env:GITHUB_REF_NAME
-        $version = $env:GITHUB_REF_NAME -replace '^[vV]', ''
+        if ($env:BUILD_CHANNEL -eq 'release') {
+          cargo run --locked --no-default-features --bin package -- release $env:GITHUB_REF_NAME
+          $version = $env:GITHUB_REF_NAME -replace '^[vV]', ''
+        } else {
+          cargo run --locked --no-default-features --bin package -- local
+          $version = 'local'
+        }
         "version=$version" >> $env:GITHUB_OUTPUT
         "attempt=$env:APP_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
         "built_at=$([DateTime]::UtcNow.ToString('u'))" >> $env:GITHUB_OUTPUT
     - uses: actions/upload-artifact@v7
+      if: inputs.task == 'package'
       with:
         name: windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
         path: |

@@ -10,6 +10,20 @@ permissions:
   contents: read
 
 jobs:
+  checks:
+    if: github.event.deleted != true
+    runs-on: windows-2025
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/build
+        with:
+          task: checks
+
   build:
     if: github.event.deleted != true
     runs-on: windows-2025
@@ -25,9 +39,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/build
         id: build
+        with:
+          task: package
 
   publish:
-    needs: build
+    needs: [checks, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

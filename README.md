@@ -111,7 +111,9 @@ cargo run --locked --no-default-features --bin package -- local
 
 `--no-default-features` 用于单独编译打包工具。工具会构建并检查静态、动态两种便携包，通过后将 ZIP、构建清单和校验文件输出到 `dist/`
 
-GitHub Actions 仅在推送正式版本标签时启动发布流程。标签采用 `年.月.日.序号` 格式，可带 `v` 或 `V` 前缀，例如 `v2026.12.14.1`
+默认分支的源码、资源或构建配置更新时，GitHub Actions 自动并行检查并构建两种便携包，也可手动运行「检查与缓存预热」，开发包上传为工作流产物
+
+正式发布仅由版本标签触发，复用默认分支的 Cargo 依赖缓存，检查与两包自检全部通过后发布，标签格式为 `年.月.日.序号`，支持 `v` / `V` 前缀，例如 `v2026.12.14.1`
 
 ## 项目结构
 
@@ -136,12 +138,13 @@ GitHub Actions 仅在推送正式版本标签时启动发布流程。标签采�
 CasureaTools/
 ├── .github/
 │   ├── actions/
-│   │   ├── build/action.yml        Windows 构建、检查和打包
+│   │   ├── build/action.yml        Windows 检查、缓存与便携包构建
 │   │   └── publish/
 │   │       ├── action.yml          发布入口
 │   │       ├── publish.cjs         校验产物并发布正式版本
 │   │       └── publish.test.cjs    发布流程模拟测试
 │   └── workflows/
+│       ├── ci.yml                  默认分支检查、开发包与缓存预热
 │       └── release.yml             正式标签工作流
 ├── assets/
 │   ├── about/
