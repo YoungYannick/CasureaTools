@@ -15,6 +15,7 @@ export global OpenPort {
     in property <int> udp;
     callback run();
     callback confirm(int);
+    callback clear();
 }
 
 export component PortPage inherits Rectangle {
@@ -23,6 +24,7 @@ export component PortPage inherits Rectangle {
     private property <bool> dirty;
     private property <[string]> selected: table.current >= 0 && table.current < OpenPort.rows.length ? OpenPort.rows[table.current].cells : [];
     function run() { root.dirty = false; OpenPort.run(); }
+    function clear() { root.dirty = false; OpenPort.clear(); }
     function prompt(id: int) {
         if table.can-close && id == table.current {
             root.pending = id;
@@ -50,6 +52,11 @@ export component PortPage inherits Rectangle {
                 primary: true; enabled: !OpenPort.closing;
                 text: I18n.t(OpenPort.busy ? (OpenPort.closing ? "tool.busy" : "tool.stop") : root.dirty || OpenPort.message == "" ? "port.scan" : "common.refresh");
                 clicked => { root.run(); }
+            }
+            Button {
+                text: I18n.t(OpenPort.busy ? "common.cancel" : "tool.clear");
+                enabled: (OpenPort.busy && !OpenPort.closing) || OpenPort.rows.length > 0 || OpenPort.message != "";
+                clicked => { root.clear(); }
             }
         }
         HorizontalLayout {

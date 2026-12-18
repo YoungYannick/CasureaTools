@@ -204,6 +204,29 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let weak = app.as_weak();
     let state = shared.clone();
     let logger = jobs.clone();
+    ui.on_cancel_or_clear(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let mut state = state.borrow_mut();
+        let ui = app.global::<WindowInspector>();
+        if let Some(mut picker) = state.picker.take() {
+            picker.cancel();
+            logger.log(LogLevel::Info, "window_info.pick.cancelled", &[]);
+            ui.set_picking(false);
+            ui.set_message("".into());
+            return;
+        }
+        let was_refreshing = state.selected.take().is_some();
+        state.last_info = None;
+        state.last_refresh = Instant::now();
+        if was_refreshing {
+            logger.log(LogLevel::Info, "window_info.inspect.cleared", &[]);
+        }
+        clear(&app, "");
+    });
+
+    let weak = app.as_weak();
+    let state = shared.clone();
+    let logger = jobs.clone();
     shared.borrow().timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(50),

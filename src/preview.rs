@@ -821,6 +821,18 @@ fn render_tools(app: &AppWindow, variant: &str) {
                 inspector.set_has_selection(true);
             }
             snapshot(app, &name);
+            if window_info {
+                let inspector = app.global::<crate::WindowInspector>();
+                inspector.invoke_cancel_or_clear();
+                assert!(!inspector.get_has_selection());
+                assert_eq!(inspector.get_message(), "");
+                assert!(
+                    inspector
+                        .get_window_rows()
+                        .iter()
+                        .all(|row| row.value.is_empty())
+                );
+            }
         }
     }
 }

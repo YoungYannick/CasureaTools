@@ -912,7 +912,7 @@ impl Config {
                 let mut backup = tempfile::Builder::new()
                     .prefix("config-")
                     .suffix(".toml.bak")
-                    .tempfile_in(&paths.root)?;
+                    .tempfile_in(&paths.data)?;
                 backup.write_all(&original)?;
                 backup.as_file().sync_all()?;
                 let (_, name) = backup.keep().map_err(|e| e.error)?;
@@ -947,7 +947,7 @@ impl Config {
     fn write(&self, paths: &Paths) -> io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
         paths.check_file(&paths.config)?;
-        let mut staging = tempfile::NamedTempFile::new_in(&paths.root)?;
+        let mut staging = tempfile::NamedTempFile::new_in(&paths.data)?;
         staging.write_all(text.as_bytes())?;
         staging.as_file().sync_all()?;
         staging.persist(&paths.config).map_err(|e| e.error)?;
@@ -1001,6 +1001,19 @@ mod tests {
         let (loaded, warning) = Config::load(&paths).unwrap();
         assert!(warning.is_none());
         assert_eq!(loaded, config);
+    }
+
+    #[test]
+    fn config_lives_under_data_and_does_not_migrate_root_file() {
+        let (_dir, paths) = fixture();
+        let legacy = paths.root.join("config.toml");
+        fs::write(&legacy, "locale = 'en-US'\n").unwrap();
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(paths.config, paths.data.join("config.toml"));
+        assert!(paths.config.is_file());
+        assert_eq!(loaded.locale, default_locale());
+        assert_eq!(fs::read_to_string(legacy).unwrap(), "locale = 'en-US'\n");
     }
 
     #[test]

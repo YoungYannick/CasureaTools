@@ -20,6 +20,7 @@ export global WindowInspector {
     in property <[WindowInfoRow]> module-rows;
     callback pick();
     callback copy-all();
+    callback cancel-or-clear();
 }
 
 component InfoRow inherits Rectangle {
@@ -97,6 +98,11 @@ export component WindowInspectorPage inherits Rectangle {
                 text: I18n.t("window_info.copy_all");
                 enabled: WindowInspector.has-selection;
                 clicked => { WindowInspector.copy-all(); }
+            }
+            Button {
+                text: I18n.t(WindowInspector.picking ? "common.cancel" : "tool.clear");
+                enabled: WindowInspector.picking || WindowInspector.has-selection;
+                clicked => { WindowInspector.cancel-or-clear(); }
             }
             Button {
                 text: I18n.t(WindowInspector.picking ? "window_info.picking" : "window_info.pick");

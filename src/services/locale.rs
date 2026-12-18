@@ -13,20 +13,12 @@ static BUILTINS: LazyLock<Vec<Pack>> = LazyLock::new(|| {
 type Messages = BTreeMap<String, String>;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Metadata {
     locale: String,
     name: String,
     schema_version: u32,
     #[serde(default)]
     default: bool,
-}
-
-#[derive(Deserialize)]
-struct Document {
-    meta: Metadata,
-    #[serde(flatten)]
-    sections: BTreeMap<String, Messages>,
 }
 
 #[derive(Clone)]
@@ -39,7 +31,20 @@ struct Pack {
 
 impl Pack {
     fn parse(source: &str) -> Result<Self, &'static str> {
-        let Document { meta, sections } = toml::from_str(source).map_err(|_| "locale.format")?;
+        Self::parse_with(source, None)
+    }
+
+    fn parse_for(source: &str, original: &Messages) -> Result<Self, &'static str> {
+        Self::parse_with(source, Some(original))
+    }
+
+    fn parse_with(source: &str, original: Option<&Messages>) -> Result<Self, &'static str> {
+        let mut document: toml::Table = toml::from_str(source).map_err(|_| "locale.format")?;
+        let meta: Metadata = document
+            .remove("meta")
+            .ok_or("locale.format")?
+            .try_into()
+            .map_err(|_| "locale.format")?;
         if meta.schema_version != 1 {
             return Err("locale.schema");
         }
@@ -50,12 +55,24 @@ impl Pack {
         let code =
             icu_locale_core::Locale::try_from_str(&meta.locale).map_err(|_| "locale.meta")?;
         let mut text = Messages::new();
-        for (group, entries) in sections {
+        for (group, section) in document {
+            if let Some(original) = original {
+                let prefix = format!("{group}.");
+                if !original.keys().any(|key| key.starts_with(&prefix)) {
+                    continue;
+                }
+            }
+            let entries = section.as_table().ok_or("locale.format")?;
             for (entry, value) in entries {
+                let key = format!("{group}.{entry}");
+                if original.is_some_and(|original| !original.contains_key(&key)) {
+                    continue;
+                }
+                let value = value.as_str().ok_or("locale.format")?;
                 if value.trim().is_empty() || value.contains('\0') {
                     return Err("locale.entry");
                 }
-                text.insert(format!("{group}.{entry}"), value);
+                text.insert(key, value.to_owned());
             }
         }
         if text.is_empty() {
@@ -194,7 +211,7 @@ impl Locale {
                 .check_file(&path)
                 .and_then(|_| fs::read_to_string(&path))
                 .map_err(|_| "locale.read")
-                .and_then(|source| Pack::parse(&source))
+                .and_then(|source| Pack::parse_for(&source, &BUILTINS[0].text))
                 .and_then(|pack| {
                     pack.validate(&BUILTINS[0].text)?;
                     Ok(pack)
@@ -346,6 +363,28 @@ mod tests {
         assert!(warnings.iter().any(|warning| {
             warning.contains(&code) && warning.contains(default_text("locale.missing"))
         }));
+    }
+
+    #[test]
+    fn external_pack_ignores_future_fields_and_keeps_builtin_fallback() {
+        let (_dir, paths) = fixture();
+        let code = external_code();
+        fs::write(
+            paths.locales.join("future.toml"),
+            format!(
+                "[meta]\nlocale = '{code}'\nname = 'Future'\nschema_version = 1\nfuture_flag = true\n[meta.future]\nmode = 2\n[nav]\nhome = 'Start'\nfuture_label = 'Ignored'\nfuture_count = 7\n[future]\nlayout = 'cards'\n"
+            ),
+        )
+        .unwrap();
+        let (locale, warnings) = Locale::load(&paths, &code);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(locale.code(), code);
+        assert_eq!(locale.tr("nav.home"), "Start");
+        assert_eq!(
+            locale.tr("nav.settings"),
+            Locale::builtins().tr("nav.settings"),
+            "缺少的已知词条应继续回退内置语言"
+        );
     }
 
     #[test]

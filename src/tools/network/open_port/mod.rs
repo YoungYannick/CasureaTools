@@ -223,6 +223,26 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     });
     let weak = app.as_weak();
     let pool = jobs.clone();
+    let state = owners.clone();
+    api.on_clear(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let api = app.global::<OpenPort>();
+        if api.get_closing() {
+            return;
+        }
+        let cancelled = api.get_busy();
+        if cancelled {
+            pool.cancel(TASK);
+        }
+        api.set_busy(false);
+        api.set_rows(Default::default());
+        api.set_tcp(0);
+        api.set_udp(0);
+        api.set_message(if cancelled { "tool.cancelled" } else { "" }.into());
+        state.lock().unwrap().clear();
+    });
+    let weak = app.as_weak();
+    let pool = jobs.clone();
     api.on_confirm(move |id| {
         let app = weak.unwrap();
         let target = owners.lock().unwrap().get(id as usize).cloned();

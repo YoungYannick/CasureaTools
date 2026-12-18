@@ -96,8 +96,11 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let port = socket.local_addr().unwrap().port().to_string();
     ui.set_filter(port.clone().into());
     ui.invoke_run();
-    ui.invoke_run();
+    ui.invoke_clear();
     assert_eq!(ui.get_message(), "tool.cancelled");
+    assert!(!ui.get_busy());
+    assert_eq!(ui.get_rows().row_count(), 0);
+    assert_eq!((ui.get_tcp(), ui.get_udp()), (0, 0));
     ui.invoke_run();
     settle(jobs);
     assert!(ui.get_rows().iter().any(|r| {
@@ -255,6 +258,10 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     language(app, 1);
     app.window().set_size(slint::LogicalSize::new(960., 600.));
     snapshot(app, "ports-en-min");
+    ui.invoke_clear();
+    assert_eq!(ui.get_rows().row_count(), 0);
+    assert_eq!(ui.get_message(), "");
+    assert_eq!((ui.get_tcp(), ui.get_udp()), (0, 0));
 }
 
 fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {

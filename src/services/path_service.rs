@@ -36,7 +36,7 @@ impl Paths {
         tempfile::NamedTempFile::new_in(&root)?.close()?;
         let data = root.join("data");
         let paths = Self {
-            config: root.join("config.toml"),
+            config: data.join("config.toml"),
             locales: data.join("locales"),
             logs: data.join("logs"),
             cache: data.join("cache"),
@@ -104,6 +104,7 @@ mod tests {
     #[test]
     fn storage_cannot_escape_its_root() {
         let (_dir, paths) = fixture();
+        assert_eq!(paths.config, paths.data.join("config.toml"));
         assert!(paths.check_file(&paths.root.join("../escaped")).is_err());
         assert!(paths.check_file(&paths.root.join("data")).is_err());
         assert!(
