@@ -11,6 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 
 mod about;
+mod api;
 mod images;
 mod network;
 mod radix;
@@ -341,6 +342,26 @@ fn render_initial_pages_and_responsive_states() {
         &jobs,
         &crate::services::config::ToolPreferences::default(),
     );
+    let api_session = crate::tools::network::api::install(&app, &jobs, &log_paths);
+    api::check(&app, &jobs);
+    let api_state = app.global::<crate::ApiWorkbench>();
+    let saved_api_tree = api_state.get_tree().row_count();
+    api_session.shutdown().unwrap();
+    let restored_api = crate::tools::network::api::install(&app, &jobs, &log_paths);
+    assert_eq!(
+        api_state.get_tree().row_count(),
+        saved_api_tree,
+        "重启只保留显式保存的数据"
+    );
+    assert_eq!(
+        api_state.get_tabs().row_count(),
+        1,
+        "标签页和未发送草稿不跨重启保存"
+    );
+    assert!(api_state.get_url().is_empty(), "启动只创建空白标签");
+    assert!(api_state.get_status().is_empty(), "响应不跨重启保存");
+    assert!(!api_state.get_busy(), "重启恢复不能自动发送");
+    restored_api.shutdown().unwrap();
     {
         use crate::services::config::{
             Base64Alphabet, HashOutput, PortProtocol, SshAlgorithm, TextEncoding, TimestampZone,

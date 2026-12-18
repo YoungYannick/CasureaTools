@@ -4,7 +4,7 @@ mod editor;
 mod editor_history;
 mod generate;
 pub(crate) mod image;
-mod network;
+pub(crate) mod network;
 mod system;
 mod text;
 mod transform;

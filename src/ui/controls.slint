@@ -27,10 +27,13 @@ export component Action inherits Rectangle {
     in property <bool> keyboard: true;
     out property <bool> hovered: area.has-hover;
     out property <bool> focused: keys.has-focus;
+    out property <float> pointer-x;
+    out property <float> pointer-y;
     out property <color> foreground: !enabled ? Theme.disabled : primary ? Theme.canvas : selected || hovered || focused ? Theme.ink : Theme.body;
     callback clicked();
     callback pressed();
     callback right-clicked();
+    callback context-menu(float, float);
     border-radius: 5px;
     border-width: focused || framed ? 1px : 0px;
     border-color: focused ? Theme.ring : primary && enabled ? Theme.ink : Theme.outline;
@@ -66,7 +69,10 @@ export component Action inherits Rectangle {
                 root.pressed();
             }
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.pointer-x = self.mouse-x / 1px;
+                root.pointer-y = self.mouse-y / 1px;
                 root.right-clicked();
+                root.context-menu(root.pointer-x, root.pointer-y);
             }
         }
     }
@@ -172,12 +178,14 @@ export component Select inherits Rectangle {
     in property <[string]> model;
     in property <int> current-index;
     in property <string> label;
+    in property <bool> enabled: true;
     callback selected(int);
     callback open-search();
     private property <int> active-index;
     private property <length> item-height: 34px;
     height: 32px;
     accessible-role: combobox;
+    accessible-enabled: root.enabled;
     accessible-label: label;
     accessible-value: root.model.length > 0 ? root.model[root.current-index] : "";
     accessible-expandable: true;
@@ -186,6 +194,7 @@ export component Select inherits Rectangle {
     forward-focus: selector;
 
     function toggle() {
+        if (!root.enabled) { return; }
         if (popup.is-open) {
             popup.close();
         } else if (root.model.length > 0) {
@@ -194,6 +203,7 @@ export component Select inherits Rectangle {
         }
     }
     function choose(index: int) {
+        if (!root.enabled) { return; }
         if (popup.is-open) { popup.close(); }
         selector.focus();
         if (index >= 0 && index < root.model.length && index != root.current-index) {
@@ -218,6 +228,7 @@ export component Select inherits Rectangle {
             x: 11px;
             width: parent.width - 39px;
             text: root.model.length > 0 ? root.model[root.current-index] : "";
+            color: root.enabled ? Theme.body : Theme.disabled;
         }
         Chevron {
             x: parent.width - 27px;
@@ -229,6 +240,7 @@ export component Select inherits Rectangle {
         }
     }
     area := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { selector.focus(); root.toggle(); }
         scroll-event(event) => {
@@ -240,6 +252,7 @@ export component Select inherits Rectangle {
         }
     }
     selector := FocusScope {
+        enabled: root.enabled;
         width: 0;
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == Key.Space) {

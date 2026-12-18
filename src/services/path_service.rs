@@ -30,7 +30,7 @@ impl Paths {
         })
     }
 
-    fn prepare(root: &Path) -> io::Result<Self> {
+    pub(crate) fn prepare(root: &Path) -> io::Result<Self> {
         let root = dunce::canonicalize(root)?;
         // 先验证程序旁能落盘，遇到只读介质时不切换到其他目录
         tempfile::NamedTempFile::new_in(&root)?.close()?;

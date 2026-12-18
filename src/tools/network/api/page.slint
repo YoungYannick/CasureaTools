@@ -1,0 +1,569 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Action, Button, Check, Field, IconButton, Label, Select, Surface } from "../../../ui/controls.slint";
+import { Chevron } from "../../../ui/icons.slint";
+import { ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct ApiTab { id: string, label: string, busy: bool }
+export struct ApiChild { id: string, label: string }
+export struct ApiGroup { id: string, label: string, kind: int, expanded: bool, children: [ApiChild] }
+export struct ApiNode { id: string, label: string, kind: int, expanded: bool, depth: int }
+export struct ApiRow { enabled: bool, name: string, value: string, file: string, has-equals: bool, secret: bool }
+export struct ApiField { key: string, label: string, value: string, kind: int, choices: [string], selected: int }
+
+export global ApiWorkbench {
+    in property <[ApiTab]> tabs;
+    in property <int> active-tab;
+    in property <[ApiGroup]> tree;
+    in property <[ApiNode]> move-options;
+    in property <bool> move-available;
+    in property <string> selected-node;
+    in property <int> selected-kind;
+    in-out property <float> menu-x;
+    in-out property <float> menu-y;
+    in property <[string]> folders;
+    in-out property <int> folder-index;
+    in-out property <string> method: "GET";
+    in-out property <string> url;
+    in-out property <string> request-name;
+    in-out property <int> request-view;
+    in property <[ApiRow]> rows;
+    in-out property <int> body-mode;
+    in-out property <string> raw-text;
+    in property <string> attachment;
+    in-out property <int> auth-mode;
+    in property <[ApiField]> auth-fields;
+    in property <[ApiField]> settings-fields;
+    in-out property <bool> reveal-secrets;
+    in property <string> response-text;
+    in property <string> status;
+    in property <string> error;
+    in property <string> save-state;
+    in property <bool> busy;
+    in property <bool> read-only;
+    in-out property <float> request-scroll;
+    in-out property <float> response-scroll;
+    in-out property <int> response-view;
+    in property <image> response-image;
+    in property <bool> image-available;
+    in property <bool> preview-truncated;
+    in property <string> dialog-kind;
+    in property <string> dialog-title;
+    in property <string> dialog-text;
+    in-out property <string> dialog-input;
+    callback edit(string, string);
+    callback action(string);
+    callback select-tab(int);
+    callback close-tab(int);
+    callback select-node(string);
+    callback context-node(string);
+    callback row-edit(int, int, string);
+    callback row-toggle(int, bool);
+    callback row-add();
+    callback row-remove(int);
+    callback row-file(int);
+    callback row-move(int, int);
+}
+
+component ApiText inherits Surface {
+    in-out property <string> text;
+    in property <bool> read-only;
+    in property <string> label;
+    in-out property <float> scroll-y;
+    callback edited(string);
+    callback scrolled(float);
+    clip: true;
+    changed scroll-y => { scroll.content-y = root.scroll-y * 1px; }
+    scroll := ScrollView {
+        x: 1px; y: 1px;
+        width: root.width - 2px;
+        height: root.height - 2px;
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+        content-height: max(self.visible-height, input.preferred-height + 20px);
+        content-y: root.scroll-y * 1px;
+        scrolled => {
+            root.scroll-y = self.content-y / 1px;
+            root.scrolled(root.scroll-y);
+        }
+        input := TextInput {
+            x: 10px; y: 10px;
+            width: max(0px, scroll.visible-width - 20px);
+            height: max(0px, scroll.content-height - 20px);
+            text <=> root.text;
+            accessible-label: root.label;
+            read-only: root.read-only;
+            single-line: false;
+            wrap: char-wrap;
+            vertical-alignment: top;
+            page-height: scroll.visible-height;
+            color: Theme.ink;
+            font-family: "Consolas";
+            font-size: Theme.type-body;
+            selection-background-color: Theme.ink;
+            selection-foreground-color: Theme.canvas;
+            edited => { root.edited(self.text); }
+            cursor-position-changed(position) => {
+                if position.y + scroll.content-y < 0px || position.y + scroll.content-y > scroll.visible-height - 20px {
+                    scroll.content-y = clamp(0.5 * scroll.visible-height - position.y, min(0px, scroll.visible-height - self.height), 0px);
+                    root.scroll-y = scroll.content-y / 1px;
+                    root.scrolled(root.scroll-y);
+                }
+            }
+        }
+    }
+}
+
+component ApiFields inherits Rectangle {
+    in property <[ApiField]> fields;
+    in property <bool> remember-scroll;
+    private property <float> stored-scroll: root.remember-scroll ? ApiWorkbench.request-scroll : 0;
+    changed stored-scroll => { list.content-y = root.stored-scroll * 1px; }
+    callback edit(string, string);
+    list := ListView {
+        width: root.width; height: root.height;
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+        content-y: root.stored-scroll * 1px;
+        scrolled => {
+            if root.remember-scroll {
+                ApiWorkbench.request-scroll = self.content-y / 1px;
+                ApiWorkbench.edit("request-scroll", "" + ApiWorkbench.request-scroll);
+            }
+        }
+        for item in root.fields: Rectangle {
+            height: item.kind == 2 ? 42px : 66px;
+            width: list.visible-width;
+            if item.kind != 2: Label {
+                x: 4px; y: 0px; height: 24px; width: parent.width - 8px;
+                text: item.label; color: Theme.secondary;
+            }
+            if item.kind < 2: Field {
+                x: 4px; y: 26px; width: max(0px, parent.width - 8px);
+                text: item.value;
+                placeholder: item.label;
+                secret: item.kind == 1 && !ApiWorkbench.reveal-secrets;
+                read-only: ApiWorkbench.read-only;
+                edited(value) => { root.edit(item.key, value); }
+            }
+            if item.kind == 2: Check {
+                x: 0px; y: 4px; width: parent.width;
+                checked: item.value == "true";
+                text: item.label;
+                enabled: !ApiWorkbench.read-only;
+                toggled(value) => { root.edit(item.key, value ? "true" : "false"); }
+            }
+            if item.kind == 3: Select {
+                x: 4px; y: 26px; width: max(0px, parent.width - 8px);
+                label: item.label;
+                model: item.choices;
+                current-index: item.selected;
+                enabled: !ApiWorkbench.read-only;
+                selected(index) => { root.edit(item.key, "" + index); }
+            }
+        }
+    }
+}
+
+component ApiRows inherits Rectangle {
+    in property <bool> files;
+    in property <bool> query;
+    VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            height: 28px; spacing: 6px;
+            Label { width: 30px; text: ""; }
+            Label { horizontal-stretch: 1; min-width: 72px; text: I18n.t("api.name"); color: Theme.secondary; }
+            Label { horizontal-stretch: 2; min-width: 100px; text: I18n.t("api.value"); color: Theme.secondary; }
+            IconButton { width: 28px; height: 28px; icon: "\u{e890}"; selected: ApiWorkbench.reveal-secrets; label: I18n.t("api.reveal_secrets"); clicked => { ApiWorkbench.reveal-secrets = !ApiWorkbench.reveal-secrets; ApiWorkbench.edit("reveal-secrets", ApiWorkbench.reveal-secrets ? "true" : "false"); } }
+            IconButton { width: 28px; height: 28px; icon: "\u{e710}"; label: I18n.t("api.add_row"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-add(); } }
+        }
+        list := ListView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            content-y: ApiWorkbench.request-scroll * 1px;
+            scrolled => {
+                ApiWorkbench.request-scroll = self.content-y / 1px;
+                ApiWorkbench.edit("request-scroll", "" + ApiWorkbench.request-scroll);
+            }
+            for row[index] in ApiWorkbench.rows: Rectangle {
+                width: list.visible-width; height: 38px;
+                HorizontalLayout {
+                    height: 32px; spacing: 6px;
+                    Check { width: 30px; checked: row.enabled; enabled: !ApiWorkbench.read-only; toggled(value) => { ApiWorkbench.row-toggle(index, value); } }
+                    Field { min-width: 70px; horizontal-stretch: 1; text: row.name; read-only: ApiWorkbench.read-only; placeholder: I18n.t("api.name"); edited(value) => { ApiWorkbench.row-edit(index, 0, value); } }
+                    Field { min-width: 90px; horizontal-stretch: 2; text: row.file != "" ? row.file : row.value; read-only: row.file != "" || ApiWorkbench.read-only; secret: row.secret && !ApiWorkbench.reveal-secrets; placeholder: I18n.t("api.value"); edited(value) => { ApiWorkbench.row-edit(index, 1, value); } }
+                    if root.query: Check { width: 48px; text: "="; checked: row.has-equals; enabled: !ApiWorkbench.read-only; toggled(value) => { ApiWorkbench.row-edit(index, 2, value ? "true" : "false"); } }
+                    if root.files: IconButton { width: 28px; height: 30px; icon: "\u{e8a5}"; label: I18n.t("api.choose_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-file(index); } }
+                    if root.files && row.file != "": IconButton { width: 28px; height: 30px; icon: "\u{e711}"; label: I18n.t("api.clear_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-edit(index, 4, ""); } }
+                    if root.files: IconButton { width: 28px; height: 30px; icon: "\u{e70e}"; label: I18n.t("api.move_up"); enabled: !ApiWorkbench.read-only && index > 0; clicked => { ApiWorkbench.row-move(index, index - 1); } }
+                    if root.files: IconButton { width: 28px; height: 30px; icon: "\u{e70d}"; label: I18n.t("api.move_down"); enabled: !ApiWorkbench.read-only && index + 1 < ApiWorkbench.rows.length; clicked => { ApiWorkbench.row-move(index, index + 1); } }
+                    IconButton { width: 28px; height: 30px; icon: "\u{e74d}"; label: I18n.t("api.remove_row"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-remove(index); } }
+                }
+            }
+        }
+    }
+}
+
+component ApiMenuItem inherits Action {
+    height: 32px;
+    Label { x: 10px; width: parent.width - 20px; text: root.label; color: root.foreground; }
+}
+
+component ApiMethod inherits Rectangle {
+    width: 104px; height: 32px;
+    Field {
+        width: root.width;
+        text <=> ApiWorkbench.method;
+        placeholder: I18n.t("api.method");
+        read-only: ApiWorkbench.read-only;
+        edited(value) => { ApiWorkbench.edit("method", value); }
+    }
+    IconButton {
+        x: parent.width - 26px; width: 26px; height: 32px;
+        icon: "\u{e70d}"; label: I18n.t("api.method");
+        enabled: !ApiWorkbench.read-only;
+        clicked => { methods.show(); }
+    }
+    methods := PopupWindow {
+        x: 0px; y: root.height + 4px;
+        width: 130px; height: 250px;
+        close-policy: close-on-click-outside;
+        Surface {
+            list := ListView {
+                x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+                content-width: self.visible-width;
+                horizontal-scrollbar-policy: always-off;
+                for method in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "COPY", "PROPFIND", "MKCOL", "LOCK", "UNLOCK"]: ApiMenuItem {
+                    width: list.visible-width; label: method;
+                    selected: ApiWorkbench.method == method;
+                    clicked => { methods.close(); ApiWorkbench.method = method; ApiWorkbench.edit("method", method); }
+                }
+            }
+        }
+    }
+}
+
+export component ApiPage inherits Rectangle {
+    private property <bool> tree-shown: root.width >= 850px;
+    private property <float> split: 0.5;
+    private property <length> request-height: clamp(work.height * root.split, 170px, max(170px, work.height - 140px));
+    changed visible => { if self.visible { ApiWorkbench.action("refresh"); } }
+    VerticalLayout {
+        spacing: 6px;
+        ToolHeader {
+            title: I18n.t("nav.api");
+            Label { min-width: 0px; horizontal-stretch: 1; text: ApiWorkbench.save-state; color: Theme.secondary; font-size: Theme.type-caption; }
+            IconButton { width: 30px; height: 30px; icon: "\u{e74e}"; label: I18n.t("api.save_request"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("save-request"); } }
+            IconButton { width: 30px; height: 30px; icon: "\u{e710}"; label: I18n.t("api.new_tab"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-tab"); } }
+        }
+        HorizontalLayout {
+            spacing: root.tree-shown ? 10px : 0px;
+            if root.tree-shown: Rectangle {
+                width: root.width < 1000px ? 184px : 208px;
+                background: Theme.sidebar;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: Theme.outline;
+                VerticalLayout {
+                    padding: 6px; spacing: 6px;
+                    HorizontalLayout {
+                        height: 28px; spacing: 2px;
+                        IconButton { width: 28px; height: 28px; icon: "\u{e710}"; label: I18n.t("api.new_folder"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-folder"); } }
+                        IconButton { width: 28px; height: 28px; icon: "\u{e8a5}"; label: I18n.t("api.new_request"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-request"); } }
+                        IconButton { width: 28px; height: 28px; icon: "\u{e712}"; label: I18n.t("api.object_actions"); enabled: ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1; clicked => { ApiWorkbench.menu-x = 20; ApiWorkbench.menu-y = 88; objects.show(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    browser := ScrollView {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-width: self.visible-width;
+                        content-height: groups.preferred-height;
+                        horizontal-scrollbar-policy: always-off;
+                        groups := VerticalLayout {
+                            x: 0px;
+                            width: browser.visible-width;
+                            height: self.preferred-height;
+                            for item in ApiWorkbench.tree: Rectangle {
+                                height: 32px + (item.expanded ? item.children.length * 32px : 0px);
+                                width: parent.width;
+                                animate height { duration: Theme.sidebar-duration; easing: ease-in-out; }
+                                group-row := Action {
+                                    x: 0px; y: 0px; width: parent.width; height: 32px;
+                                    label: item.label; tip: item.label;
+                                    selected: ApiWorkbench.selected-node == item.id;
+                                    Chevron {
+                                        x: 9px; y: 9px; width: 14px; height: 14px;
+                                        angle: item.expanded ? 0deg : -90deg;
+                                        duration: 180ms;
+                                    }
+                                    Label {
+                                        x: 32px;
+                                        width: max(0px, parent.width - 40px);
+                                        text: item.label;
+                                        color: parent.foreground;
+                                    }
+                                    clicked => {
+                                        ApiWorkbench.select-node(item.id);
+                                        ApiWorkbench.action("toggle:" + item.id);
+                                    }
+                                    context-menu(pointer-x, pointer-y) => {
+                                        ApiWorkbench.menu-x = (group-row.absolute-position.x - root.absolute-position.x) / 1px + pointer-x;
+                                        ApiWorkbench.menu-y = (group-row.absolute-position.y - root.absolute-position.y) / 1px + pointer-y;
+                                        ApiWorkbench.context-node(item.id);
+                                        objects.show();
+                                    }
+                                }
+                                Rectangle {
+                                    x: 0px; y: 32px;
+                                    width: parent.width;
+                                    height: max(0px, parent.height - self.y);
+                                    clip: true;
+                                    for child[index] in item.children: child-row := Action {
+                                        x: 32px; y: index * 32px;
+                                        width: parent.width - self.x;
+                                        height: 32px;
+                                        selected: ApiWorkbench.selected-node == child.id;
+                                        label: child.label; tip: child.label;
+                                        Label {
+                                            x: 4px;
+                                            width: max(0px, parent.width - 8px);
+                                            text: child.label;
+                                            color: parent.foreground;
+                                            font-weight: 400;
+                                        }
+                                        clicked => { ApiWorkbench.select-node(child.id); }
+                                        context-menu(pointer-x, pointer-y) => {
+                                            ApiWorkbench.menu-x = (child-row.absolute-position.x - root.absolute-position.x) / 1px + pointer-x;
+                                            ApiWorkbench.menu-y = (child-row.absolute-position.y - root.absolute-position.y) / 1px + pointer-y;
+                                            ApiWorkbench.context-node(child.id);
+                                            objects.show();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    height: 30px; spacing: 4px;
+                    IconButton { width: 28px; height: 28px; icon: "\u{e700}"; selected: root.tree-shown; label: I18n.t(root.tree-shown ? "api.hide_tree" : "api.show_tree"); clicked => { root.tree-shown = !root.tree-shown; } }
+                    if ApiWorkbench.tabs.length > 1: IconButton {
+                        width: 24px; height: 28px; icon: "\u{e76b}"; label: I18n.t("api.previous_tab");
+                        enabled: tabs.content-x < 0px;
+                        clicked => { tabs.content-x = min(0px, tabs.content-x + 154px); }
+                    }
+                    tabs := ScrollView {
+                        horizontal-stretch: 1;
+                        content-height: 29px;
+                        content-width: max(self.visible-width, ApiWorkbench.tabs.length * 154px);
+                        vertical-scrollbar-policy: always-off;
+                        horizontal-scrollbar-policy: always-off;
+                        for tab[index] in ApiWorkbench.tabs: Rectangle {
+                            x: index * 154px; width: 150px; height: 28px;
+                            background: index == ApiWorkbench.active-tab ? Theme.selected : transparent;
+                            border-radius: 4px;
+                            Action {
+                                width: parent.width - 28px; height: parent.height;
+                                label: tab.label; tip: tab.label;
+                                Label { x: 8px; width: parent.width - 12px; text: (tab.busy ? "… " : "") + tab.label; color: Theme.ink; }
+                                clicked => { ApiWorkbench.select-tab(index); }
+                            }
+                            IconButton { x: parent.width - 28px; width: 28px; height: 28px; icon: "\u{e711}"; label: I18n.t("api.close_tab"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.close-tab(index); } }
+                        }
+                    }
+                    if ApiWorkbench.tabs.length > 1: IconButton {
+                        width: 24px; height: 28px; icon: "\u{e76c}"; label: I18n.t("api.next_tab");
+                        enabled: tabs.content-x > tabs.visible-width - tabs.content-width;
+                        clicked => { tabs.content-x = max(tabs.visible-width - tabs.content-width, tabs.content-x - 154px); }
+                    }
+                }
+                HorizontalLayout {
+                    height: 34px; spacing: 6px;
+                    ApiMethod { }
+                    Field { min-width: 80px; horizontal-stretch: 1; text <=> ApiWorkbench.url; read-only: ApiWorkbench.read-only; placeholder: "https://"; edited(value) => { ApiWorkbench.edit("url", value); } accepted(_) => { ApiWorkbench.action("send"); } }
+                    Button { width: 78px; primary: true; text: I18n.t(ApiWorkbench.busy ? "tool.stop" : "api.send"); enabled: ApiWorkbench.busy || !ApiWorkbench.read-only; clicked => { ApiWorkbench.action(ApiWorkbench.busy ? "cancel" : "send"); } }
+                }
+                HorizontalLayout {
+                    height: 32px; spacing: 6px;
+                    Field { min-width: 80px; horizontal-stretch: 1; text <=> ApiWorkbench.request-name; read-only: ApiWorkbench.read-only; placeholder: I18n.t("api.request_name"); edited(value) => { ApiWorkbench.edit("request-name", value); } }
+                    Select { width: 150px; label: I18n.t("api.folder"); model: ApiWorkbench.folders; current-index: ApiWorkbench.folder-index; enabled: !ApiWorkbench.read-only; selected(index) => { ApiWorkbench.edit("folder-index", "" + index); } }
+                    IconButton { width: 30px; height: 30px; icon: "\u{e890}"; selected: ApiWorkbench.reveal-secrets; label: I18n.t("api.reveal_secrets"); clicked => { ApiWorkbench.reveal-secrets = !ApiWorkbench.reveal-secrets; ApiWorkbench.edit("reveal-secrets", ApiWorkbench.reveal-secrets ? "true" : "false"); } }
+                }
+                work := Rectangle {
+                    vertical-stretch: 1;
+                    Rectangle {
+                        x: 0px; y: 0px;
+                        width: parent.width; height: root.request-height;
+                        VerticalLayout {
+                            x: 0px; y: 0px;
+                            width: parent.width; height: parent.height;
+                            spacing: 6px;
+                            if work.width < 600px: Select {
+                                label: I18n.t("api.request");
+                                model: [I18n.t("api.params"), I18n.t("api.headers"), I18n.t("api.body"), I18n.t("api.auth"), I18n.t("api.network")];
+                                current-index: ApiWorkbench.request-view;
+                                selected(index) => { ApiWorkbench.edit("request-view", "" + index); }
+                            }
+                            if work.width >= 600px: ScrollView {
+                                height: 30px;
+                                content-width: max(self.visible-width, 5 * 92px);
+                                content-height: 30px;
+                                horizontal-scrollbar-policy: always-off;
+                                vertical-scrollbar-policy: always-off;
+                                for title[index] in [I18n.t("api.params"), I18n.t("api.headers"), I18n.t("api.body"), I18n.t("api.auth"), I18n.t("api.network")]: Action {
+                                    x: index * 92px; width: 90px; height: 28px;
+                                    label: title; selected: ApiWorkbench.request-view == index;
+                                    Label { width: parent.width - 6px; text: title; color: parent.foreground; horizontal-alignment: center; }
+                                    clicked => { ApiWorkbench.edit("request-view", "" + index); }
+                                }
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                                if ApiWorkbench.request-view == 0: ApiRows { query: true; }
+                                if ApiWorkbench.request-view == 1: ApiRows { }
+                                if ApiWorkbench.request-view == 2: VerticalLayout {
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        height: 32px; spacing: 6px;
+                                        Select { width: 190px; label: I18n.t("api.body"); model: [I18n.t("api.no_body"), "Raw", "x-www-form-urlencoded", "multipart/form-data", "Binary"]; current-index: ApiWorkbench.body-mode; enabled: !ApiWorkbench.read-only; selected(index) => { ApiWorkbench.edit("body-mode", "" + index); } }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    if ApiWorkbench.body-mode == 0: Rectangle { vertical-stretch: 1; }
+                                    if ApiWorkbench.body-mode == 1: ApiText {
+                                        text <=> ApiWorkbench.raw-text; read-only: ApiWorkbench.read-only; label: I18n.t("api.body");
+                                        scroll-y <=> ApiWorkbench.request-scroll;
+                                        scrolled(value) => { ApiWorkbench.edit("request-scroll", "" + value); }
+                                        edited(value) => { ApiWorkbench.edit("raw-text", value); }
+                                    }
+                                    if ApiWorkbench.body-mode == 2 || ApiWorkbench.body-mode == 3: ApiRows { files: ApiWorkbench.body-mode == 3; }
+                                    if ApiWorkbench.body-mode == 4: VerticalLayout {
+                                        alignment: start; spacing: 8px;
+                                        HorizontalLayout { spacing: 8px; Button { text: I18n.t("api.choose_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("choose-binary"); } } Label { text: ApiWorkbench.attachment; horizontal-stretch: 1; min-width: 0px; } }
+                                        Rectangle { vertical-stretch: 1; }
+                                    }
+                                }
+                                if ApiWorkbench.request-view == 3: VerticalLayout {
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        height: 32px; spacing: 6px;
+                                        Select { width: 170px; label: I18n.t("api.auth"); model: [I18n.t("api.no_auth"), "Basic", "Bearer", "API Key"]; current-index: ApiWorkbench.auth-mode; enabled: !ApiWorkbench.read-only; selected(index) => { ApiWorkbench.edit("auth-mode", "" + index); } }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    ApiFields { fields: ApiWorkbench.auth-fields; remember-scroll: true; edit(key, value) => { ApiWorkbench.edit(key, value); } }
+                                }
+                                if ApiWorkbench.request-view == 4: ApiFields {
+                                    fields: ApiWorkbench.settings-fields; remember-scroll: true;
+                                    edit(key, value) => { ApiWorkbench.edit(key, value); }
+                                }
+                            }
+                        }
+                    }
+                    grip := Rectangle {
+                        y: root.request-height; height: 8px; width: parent.width;
+                        Rectangle { height: 1px; y: 4px; width: parent.width; background: drag.has-hover || drag.pressed ? Theme.control : Theme.divider; }
+                        drag := TouchArea {
+                            mouse-cursor: ns-resize;
+                            private property <float> start;
+                            pointer-event(event) => { if event.kind == PointerEventKind.down { self.start = root.split; } }
+                            moved => { if self.pressed { root.split = clamp(self.start + (self.mouse-y - self.pressed-y) / max(1px, work.height), 0.25, 0.75); } }
+                        }
+                    }
+                    Rectangle {
+                        y: root.request-height + 8px;
+                        width: parent.width; height: max(0px, parent.height - self.y);
+                        VerticalLayout {
+                            x: 0px; y: 0px;
+                            width: parent.width; height: parent.height;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                height: 32px; spacing: 5px;
+                                Select { width: 118px; label: I18n.t("api.response"); model: ["Pretty", "Raw", I18n.t("api.headers"), "Image", "Hex"]; current-index: ApiWorkbench.response-view; selected(index) => { ApiWorkbench.edit("response-view", "" + index); } }
+                                Label { text: ApiWorkbench.status; horizontal-stretch: 1; min-width: 0px; font-size: Theme.type-caption; }
+                                IconButton { width: 28px; height: 28px; icon: "\u{e8c8}"; label: I18n.t("api.copy_response"); enabled: ApiWorkbench.response-text != ""; clicked => { ApiWorkbench.action("response-copy"); } }
+                            }
+                            if ApiWorkbench.response-view != 3: ApiText {
+                                text: ApiWorkbench.response-text;
+                                read-only: true;
+                                label: I18n.t("api.response");
+                                scroll-y <=> ApiWorkbench.response-scroll;
+                                scrolled(value) => { ApiWorkbench.edit("response-scroll", "" + value); }
+                            }
+                            if ApiWorkbench.response-view == 3: Surface {
+                                vertical-stretch: 1;
+                                Image { x: 8px; y: 8px; width: max(0px, parent.width - 16px); height: max(0px, parent.height - 16px); source: ApiWorkbench.response-image; image-fit: contain; visible: ApiWorkbench.image-available; }
+                                if !ApiWorkbench.image-available: Label { width: parent.width - 20px; text: I18n.t("api.no_image"); horizontal-alignment: center; color: Theme.secondary; }
+                            }
+                            if ApiWorkbench.preview-truncated: Label { height: 20px; text: I18n.t("api.preview_truncated"); color: Theme.secondary; font-size: Theme.type-caption; }
+                        }
+                    }
+                }
+                if ApiWorkbench.error != "": Text { text: ApiWorkbench.error; font-size: Theme.type-body; color: Theme.ink; wrap: word-wrap; }
+            }
+        }
+    }
+    objects := PopupWindow {
+        x: clamp(ApiWorkbench.menu-x * 1px, 8px, max(8px, root.width - 192px));
+        y: clamp(ApiWorkbench.menu-y * 1px, 8px, max(8px, root.height - 150px));
+        width: 184px; height: 138px;
+        close-policy: close-on-click-outside;
+        Surface {
+            VerticalLayout {
+                padding: 6px; spacing: 1px;
+                ApiMenuItem { label: I18n.t("api.rename"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { objects.close(); ApiWorkbench.action("rename-node"); } }
+                ApiMenuItem { label: I18n.t("api.move"); enabled: !ApiWorkbench.read-only && ApiWorkbench.move-available; clicked => { objects.close(); ApiWorkbench.action("prepare-move"); if ApiWorkbench.move-options.length > 0 { moving.show(); } } }
+                ApiMenuItem { label: I18n.t("api.duplicate"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { objects.close(); ApiWorkbench.action("duplicate-node"); } }
+                ApiMenuItem { label: I18n.t("api.delete"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { objects.close(); ApiWorkbench.action("delete-node"); } }
+            }
+        }
+    }
+    moving := PopupWindow {
+        x: clamp(ApiWorkbench.menu-x * 1px + 18px, 8px, max(8px, root.width - 228px));
+        y: clamp(ApiWorkbench.menu-y * 1px, 8px, max(8px, root.height - self.height));
+        width: 220px;
+        height: min(290px, max(42px, ApiWorkbench.move-options.length * 32px + 10px));
+        close-policy: close-on-click-outside;
+        Surface {
+            list := ListView {
+                x: 5px; y: 5px;
+                width: parent.width - 10px; height: parent.height - 10px;
+                content-width: self.visible-width;
+                horizontal-scrollbar-policy: always-off;
+                for option in ApiWorkbench.move-options: ApiMenuItem {
+                    width: list.visible-width;
+                    label: option.label;
+                    clicked => { moving.close(); ApiWorkbench.action("move-to:" + option.id); }
+                }
+            }
+        }
+    }
+    if ApiWorkbench.dialog-kind != "": Rectangle {
+        width: root.width; height: root.height;
+        background: Theme.overlay;
+        TouchArea { }
+        Surface {
+            x: max(8px, (parent.width - self.width) / 2);
+            y: max(8px, (parent.height - self.height) / 2);
+            width: min(520px, parent.width - 16px);
+            height: ApiWorkbench.dialog-kind == "delete-node" ? 190px : 170px;
+            VerticalLayout {
+                padding: 16px; spacing: 10px;
+                Label { height: 26px; text: ApiWorkbench.dialog-title; font-size: Theme.type-heading; font-weight: Theme.weight-strong; }
+                if ApiWorkbench.dialog-text != "": Label { text: ApiWorkbench.dialog-text; wrap: word-wrap; color: Theme.secondary; }
+                if ApiWorkbench.dialog-kind != "delete-node": Field { text <=> ApiWorkbench.dialog-input; edited(value) => { ApiWorkbench.edit("dialog-input", value); } accepted(_) => { ApiWorkbench.action("dialog-confirm"); } }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    height: 32px; spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: I18n.t("common.cancel"); clicked => { ApiWorkbench.action("dialog-cancel"); } }
+                    Button { text: I18n.t("common.confirm"); primary: true; clicked => { ApiWorkbench.action("dialog-confirm"); } }
+                }
+            }
+        }
+    }
+}

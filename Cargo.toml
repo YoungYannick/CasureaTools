@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.7"
+version = "0.0.8"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -53,7 +53,7 @@ open = { version = "5", optional = true }
 percent-encoding = { version = "2", optional = true }
 pulldown-cmark = { version = "0.13", optional = true, default-features = false }
 rand = { version = "0.8", optional = true }
-reqwest = { version = "0.13.5", optional = true, default-features = false, features = ["rustls-no-provider"] }
+reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["rustls-no-provider", "http2"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring"] }
 rustls-platform-verifier = { version = "0.7", optional = true }
 rfd = { version = "0.18", optional = true, default-features = false }
@@ -63,7 +63,7 @@ similar = { version = "2.7", optional = true }
 slint = { version = "=1.19.1", optional = true, default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-software", "unstable-winit-030", "accessibility"] }
 sysinfo = { version = "0.40.5", optional = true, default-features = false, features = ["system"] }
 tiff = { version = "0.11.3", optional = true, default-features = false }
-tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "process", "io-util"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "process", "io-util", "fs"] }
 tokio-rustls = { version = "0.26", optional = true, default-features = false }
 toml = { version = "1", optional = true }
 uuid = { version = "1", optional = true, features = ["v4", "v5", "v7"] }

@@ -33,6 +33,8 @@ import { Gzip, GzipPage } from "../tools/codec/gzip/page.slint";
 import { Lorem, LoremPage } from "../tools/generate/lorem/page.slint";
 import { SshKey, SshKeyPage } from "../tools/generate/ssh_key/page.slint";
 import { Strings, StringsPage, StringsFrequency } from "../tools/text/strings/page.slint";
+import { ApiWorkbench, ApiPage, ApiTab, ApiNode, ApiRow, ApiField } from "../tools/network/api/page.slint";
+export { ApiWorkbench, ApiTab, ApiNode, ApiRow, ApiField }
 export { Strings, StringsFrequency }
 export { Gzip, Lorem }
 export { SshKey }
@@ -195,6 +197,7 @@ export component AppWindow inherits Window {
             ProxyPage { visible: root.page.id == "proxy_check"; }
             AsnPage { visible: root.page.id == "asn_cidr"; }
             PortPage { visible: root.page.id == "open_port"; }
+            ApiPage { visible: root.page.id == "api"; }
             WindowInspectorPage { visible: root.page.id == "window_info"; }
             ImageCompressPage { visible: root.page.id == "image_compress"; }
             ImageConvertPage { visible: root.page.id == "image_convert"; }

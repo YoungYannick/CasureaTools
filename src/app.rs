@@ -195,6 +195,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     let preferences = state.borrow().config.tools.clone();
     crate::tools::install(&app, &jobs, &preferences);
+    let api_session = crate::tools::network::api::install(&app, &jobs, &state.borrow().paths);
 
     let (config_warning_text, locale_warning_text) = {
         let state = state.borrow();
@@ -238,7 +239,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _timer = start_timers(&app, &state, receiver);
     let result = slint::run_event_loop();
     jobs.shutdown();
+    let api_save = api_session.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));
+    api_save?;
     result.inspect_err(|_| {
         let _ = logger.write(LogLevel::Error, "application.event_loop.failed", &[]);
     })?;
@@ -267,6 +270,7 @@ fn self_check(paths: &Paths, logger: &Logger) -> Result<(), Box<dyn std::error::
     let _hardware = collect();
     crate::tools::image::self_check(&paths.work)?;
     crate::tools::self_check()?;
+    crate::tools::network::api::self_check(&paths.work)?;
     Ok(())
 }
 

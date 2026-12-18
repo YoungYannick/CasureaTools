@@ -220,7 +220,7 @@ fn runtime_files(imports: &[String]) -> Result<Vec<(String, Vec<u8>)>> {
     Ok(files)
 }
 
-fn verify_zip(path: &Path, files: &[(&str, &[u8])]) -> Result<Value> {
+fn verify_zip(path: &Path, files: &[(&str, &[u8])]) -> Result<(Value, Value)> {
     let dir = tempfile::tempdir_in(path.parent().ok_or("缺少打包目录")?)?;
     // 用 Windows 自带的独立解压器校验中央目录，路径通过环境变量传递
     output(Command::new("powershell.exe")
@@ -281,7 +281,27 @@ fn verify_zip(path: &Path, files: &[(&str, &[u8])]) -> Result<Value> {
     if !verified {
         return Err(format!("{} 图片格式读写自检清单不完整", path.display()).into());
     }
-    Ok(image_checks)
+    let api_checks: Value = serde_json::from_slice(&fs::read(
+        dir.path().join("data/work/api-capabilities.json"),
+    )?)?;
+    let api_fields = [
+        "passed",
+        "single_file_workspace",
+        "visible_default_headers",
+        "literal_auth",
+        "http_round_trip",
+        "session_only_tabs",
+    ];
+    if !api_fields.iter().all(|field| api_checks[*field] == true)
+        || dir.path().join("data/api").exists()
+    {
+        return Err(format!(
+            "{} API 工作台自检清单不完整或污染实际工作区",
+            path.display()
+        )
+        .into());
+    }
+    Ok((image_checks, api_checks))
 }
 
 fn package(stage: &Path, key: &str, kind: &str, program: &Program) -> Result<Value> {
@@ -296,15 +316,21 @@ fn package(stage: &Path, key: &str, kind: &str, program: &Program) -> Result<Val
     );
     println!("正在打包并验证 {name}");
     archive::write_zip(&path, &files)?;
-    let image_checks = verify_zip(&path, &files)?;
+    let (image_checks, api_checks) = verify_zip(&path, &files)?;
     let bytes = fs::read(&path)?;
     Ok(json!({
         "name": name, "kind": kind, "size": bytes.len(), "sha256": format!("{:x}", Sha256::digest(&bytes)),
         "files": files.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
         "imports": program.imports,
         "crt": if kind.starts_with("static-") { "static" } else { "dynamic" },
-        "checks": { "pe_x64_gui": true, "version": true, "crt": true, "extraction": true, "self_check": true, "image_round_trip": true, "strings_unicode": true, "gzip_round_trip": true, "lorem_counts": true, "ssh_key_round_trip": true },
+        "checks": { "pe_x64_gui": true, "version": true, "crt": true, "extraction": true, "self_check": true, "image_round_trip": true, "strings_unicode": true, "gzip_round_trip": true, "lorem_counts": true, "ssh_key_round_trip": true,
+            "api_single_file_workspace": api_checks["single_file_workspace"],
+            "api_visible_default_headers": api_checks["visible_default_headers"],
+            "api_literal_auth": api_checks["literal_auth"],
+            "api_http_round_trip": api_checks["http_round_trip"],
+            "api_session_only_tabs": api_checks["session_only_tabs"] },
         "image_capabilities": image_checks,
+        "api_capabilities": api_checks,
     }))
 }
 
