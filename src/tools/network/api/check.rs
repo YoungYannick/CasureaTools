@@ -14,7 +14,7 @@ type CheckResult<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub fn self_check(work: &Path) -> CheckResult<()> {
     if dunce::canonicalize(work)? != work || fs::symlink_metadata(work)?.file_type().is_symlink() {
-        return Err("API 自检工作目录无效".into());
+        return Err("api.self_check.invalid_work_dir".into());
     }
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}/api-self-check", listener.local_addr()?);
@@ -31,7 +31,7 @@ pub fn self_check(work: &Path) -> CheckResult<()> {
             }
             bytes.extend_from_slice(&buffer[..count]);
             if bytes.len() > 64 * 1024 {
-                return Err("API 自检请求头过大".into());
+                return Err("api.self_check.request_headers_too_large".into());
             }
         }
         let request = String::from_utf8_lossy(&bytes).into_owned();
@@ -68,7 +68,7 @@ pub fn self_check(work: &Path) -> CheckResult<()> {
     let loaded = store.load()?;
     if loaded.requests.len() != 1 || loaded.tabs.len() != 1 || !loaded.tabs[0].draft.url.is_empty()
     {
-        return Err("API 单文件工作区往返不一致".into());
+        return Err("api.self_check.workspace_round_trip".into());
     }
     let prepared = assemble::prepare(&request, &|| Ok(()))?;
     let response = transport::execute(prepared, || Ok(()));
@@ -77,7 +77,7 @@ pub fn self_check(work: &Path) -> CheckResult<()> {
         || response.status != 200
         || response.body != b"api-ok"
     {
-        return Err("API 本地 HTTP 往返失败".into());
+        return Err("api.self_check.http_round_trip".into());
     }
     let received = seen_rx.recv_timeout(Duration::from_secs(3))?;
     if !received.starts_with("GET /api-self-check HTTP/1.1")
@@ -85,11 +85,11 @@ pub fn self_check(work: &Path) -> CheckResult<()> {
         || !received.contains("accept: */*")
         || !received.contains("authorization: Bearer self-check-token")
     {
-        return Err("API 默认 Header 或鉴权未按可见请求发送".into());
+        return Err("api.self_check.visible_request_mismatch".into());
     }
     server
         .join()
-        .map_err(|_| "API 自检服务异常停止")?
+        .map_err(|_| "api.self_check.server_stopped")?
         .map_err(|error| error.to_string())?;
     directory.close()?;
     let report = serde_json::json!({

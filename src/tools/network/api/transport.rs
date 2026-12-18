@@ -36,7 +36,7 @@ fn client(timeout_ms: u64) -> Result<Client> {
         .pool_max_idle_per_host(0)
         .tls_sslkeylogfile(false)
         .build()
-        .map_err(|_| failure("客户端", "无法创建 HTTP 客户端"))
+        .map_err(|_| failure("api.error_client", "api.error_client_create"))
 }
 
 async fn checked<F, T>(
@@ -51,20 +51,22 @@ where
     loop {
         check()?;
         if Instant::now() >= deadline {
-            return Err(ApiError::new("timeout", "请求", "请求超时"));
+            return Err(ApiError::new("timeout", "api.request", "api.error_timeout"));
         }
         tokio::select! {
             value = &mut future => return value.map_err(|error| {
+                let code = if error.is_timeout() { "timeout" } else { "network" };
+                let detail = if error.is_timeout() {
+                    "api.error_timeout"
+                } else if error.is_connect() {
+                    "api.error_connect_failed"
+                } else {
+                    "api.error_transport_failed"
+                };
                 ApiError::new(
-                    if error.is_timeout() { "timeout" } else { "network" },
-                    "请求",
-                    if error.is_timeout() {
-                        "请求超时"
-                    } else if error.is_connect() {
-                        "连接或证书校验失败"
-                    } else {
-                        "HTTP 传输失败"
-                    },
+                    code,
+                    "api.request",
+                    detail,
                 )
             }),
             _ = tokio::time::sleep(Duration::from_millis(15)) => {}
@@ -105,9 +107,9 @@ fn header_map(headers: &[EffectiveHeader]) -> Result<HeaderMap> {
     let mut output = HeaderMap::new();
     for header in headers {
         let name = HeaderName::from_bytes(header.name.as_bytes())
-            .map_err(|_| failure("Headers", "Header 名称无效"))?;
+            .map_err(|_| failure("Headers", "api.error_header_name"))?;
         let value = HeaderValue::from_str(&header.value)
-            .map_err(|_| failure("Headers", "Header 值无效"))?;
+            .map_err(|_| failure("Headers", "api.error_header_value_invalid"))?;
         output.append(name, value);
     }
     Ok(output)
@@ -121,7 +123,7 @@ pub fn execute(prepared: Prepared, check: impl Fn() -> Result<()> + Send + Sync)
         Ok(runtime) => runtime,
         Err(_) => {
             return Response {
-                error: Some(failure("运行时", "无法创建网络运行时")),
+                error: Some(failure("api.error_runtime", "api.error_runtime_create")),
                 ..Response::default()
             };
         }
@@ -142,7 +144,7 @@ async fn run(
     let method = match Method::from_bytes(prepared.method.as_bytes()) {
         Ok(method) => method,
         Err(_) => {
-            response.error = Some(failure("方法", "HTTP 方法无效"));
+            response.error = Some(failure("api.method", "api.error_method_invalid"));
             return response;
         }
     };
@@ -157,7 +159,7 @@ async fn run(
     let mut current_url = match Url::parse(&prepared.url) {
         Ok(url) => url,
         Err(_) => {
-            response.error = Some(failure("URL", "HTTP URL 无效"));
+            response.error = Some(failure("URL", "api.error_url_invalid"));
             return response;
         }
     };
@@ -183,19 +185,24 @@ async fn run(
             {
                 let location = location
                     .to_str()
-                    .map_err(|_| failure("重定向", "Location 不是有效文本"))?;
+                    .map_err(|_| failure("api.error_redirect", "api.error_location_text"))?;
                 let target = current_url
                     .join(location)
-                    .map_err(|_| failure("重定向", "Location 不是有效 URL"))?;
+                    .map_err(|_| failure("api.error_redirect", "api.error_location_url"))?;
                 validate_url(target.as_str(), false)?;
                 if hops == 10 {
-                    return Err(ApiError::new("redirect", "重定向", "重定向超过 10 次"));
+                    return Err(ApiError::new(
+                        "redirect",
+                        "api.error_redirect",
+                        "api.error_redirect_limit",
+                    )
+                    .with("max", 10));
                 }
                 if current_url.scheme() == "https" && target.scheme() == "http" {
                     return Err(ApiError::new(
                         "downgrade",
-                        "重定向",
-                        "不允许从 HTTPS 跳转到 HTTP",
+                        "api.error_redirect",
+                        "api.error_downgrade",
                     ));
                 }
                 if !same_origin(&current_url, &target) {
@@ -236,7 +243,11 @@ async fn run(
                 encoded.extend_from_slice(&chunk[..take]);
                 if take < chunk.len() {
                     response.body = encoded;
-                    return Err(ApiError::new("limit", "响应", "响应超过大小上限"));
+                    return Err(ApiError::new(
+                        "limit",
+                        "api.response",
+                        "api.error_response_too_large",
+                    ));
                 }
             }
 
@@ -284,16 +295,24 @@ fn decompress(encoded: &[u8], coding: &str, limit: u64) -> Result<Vec<u8>> {
             "gzip" | "x-gzip" => Box::new(MultiGzDecoder::new(Cursor::new(current))),
             "deflate" => Box::new(ZlibDecoder::new(Cursor::new(current))),
             _ => {
-                return Err(ApiError::new("decode", "响应", "响应使用不支持的内容编码"));
+                return Err(ApiError::new(
+                    "decode",
+                    "api.response",
+                    "api.error_decode_unsupported",
+                ));
             }
         };
         let mut decoded = Vec::new();
         reader
             .take(limit + 1)
             .read_to_end(&mut decoded)
-            .map_err(|_| ApiError::new("decode", "响应", "压缩响应无法解压"))?;
+            .map_err(|_| ApiError::new("decode", "api.response", "api.error_decode_failed"))?;
         if decoded.len() as u64 > limit {
-            return Err(ApiError::new("limit", "响应", "解压后响应超过大小上限"));
+            return Err(ApiError::new(
+                "limit",
+                "api.response",
+                "api.error_decoded_limit",
+            ));
         }
         current = decoded;
     }
@@ -417,7 +436,11 @@ mod tests {
         let started = Instant::now();
         let response = execute(request(url), move || {
             if started.elapsed() > Duration::from_millis(150) {
-                Err(ApiError::new("cancelled", "请求", "已取消"))
+                Err(ApiError::new(
+                    "cancelled",
+                    "api.request",
+                    "api.error_cancelled",
+                ))
             } else {
                 Ok(())
             }

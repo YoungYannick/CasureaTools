@@ -38,11 +38,8 @@ pub fn parse_url(text: &str) -> Result<(String, Vec<Pair>)> {
                     .decode_utf8()
                     .map(|value| value.into_owned())
                     .map_err(|_| {
-                        ApiError::new(
-                            "url",
-                            &format!("参数第 {} 行", index + 1),
-                            "不是有效的 UTF-8",
-                        )
+                        ApiError::new("url", "api.params", "api.error_query_utf8")
+                            .with("row", index + 1)
                     })
             };
             Ok(Pair {
@@ -81,10 +78,10 @@ pub fn query_url(url: &str, rows: &[Pair]) -> String {
 
 pub fn validate_url(text: &str, auto_codec: bool) -> Result<Url> {
     if text.bytes().any(|byte| byte < 0x20 || byte == 0x7f) {
-        return Err(ApiError::new("url", "URL", "包含控制字符"));
+        return Err(ApiError::new("url", "URL", "api.error_url_control"));
     }
     if text.contains('\\') {
-        return Err(ApiError::new("url", "URL", "反斜杠不是 URL 分隔符"));
+        return Err(ApiError::new("url", "URL", "api.error_url_backslash"));
     }
     let bytes = text.as_bytes();
     for (index, byte) in bytes.iter().enumerate() {
@@ -93,31 +90,21 @@ pub fn validate_url(text: &str, auto_codec: bool) -> Result<Url> {
                 || !bytes[index + 1].is_ascii_hexdigit()
                 || !bytes[index + 2].is_ascii_hexdigit())
         {
-            return Err(ApiError::new(
-                "url",
-                "URL",
-                format!("第 {} 个字符的百分号编码不完整", index + 1),
-            ));
+            return Err(
+                ApiError::new("url", "URL", "api.error_url_percent").with("index", index + 1)
+            );
         }
     }
     if !auto_codec && (bytes.iter().any(|byte| *byte == b' ' || *byte >= 128)) {
-        return Err(ApiError::new(
-            "url",
-            "URL",
-            "包含未编码字符；开启“自动编解码”或手工进行百分号编码",
-        ));
+        return Err(ApiError::new("url", "URL", "api.error_url_unencoded"));
     }
     let mut url =
-        Url::parse(text).map_err(|_| ApiError::new("url", "URL", "不是有效的 HTTP(S) URL"))?;
+        Url::parse(text).map_err(|_| ApiError::new("url", "URL", "api.error_url_invalid"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err(ApiError::new("url", "URL", "需要 HTTP(S) 主机"));
+        return Err(ApiError::new("url", "URL", "api.error_url_host"));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(ApiError::new(
-            "url",
-            "URL",
-            "请使用 Basic 鉴权，不要把账号密码写在 URL 中",
-        ));
+        return Err(ApiError::new("url", "URL", "api.error_url_credentials"));
     }
     url.set_fragment(None);
     Ok(url)
@@ -135,9 +122,9 @@ fn sensitive(name: &str) -> bool {
 
 fn pair_header(row: &Pair) -> Result<EffectiveHeader> {
     HeaderName::from_bytes(row.name.as_bytes())
-        .map_err(|_| ApiError::new("header", &row.name, "Header 名称无效"))?;
+        .map_err(|_| ApiError::new("header", &row.name, "api.error_header_name"))?;
     HeaderValue::from_str(&row.value)
-        .map_err(|_| ApiError::new("header", &row.name, "Header 值包含不允许的字符"))?;
+        .map_err(|_| ApiError::new("header", &row.name, "api.error_header_value_chars"))?;
     Ok(EffectiveHeader {
         name: row.name.clone(),
         value: row.value.clone(),
@@ -161,19 +148,31 @@ fn add_header(headers: &mut Vec<EffectiveHeader>, name: &str, value: String, sen
 pub fn prepare(request: &Request, check: &impl Fn() -> Result<()>) -> Result<Prepared> {
     check()?;
     let method = Method::from_bytes(request.method.as_bytes())
-        .map_err(|_| ApiError::new("method", "方法", "需要 HTTP 方法标记"))?;
+        .map_err(|_| ApiError::new("method", "api.method", "api.error_method_missing"))?;
     if method == Method::CONNECT {
-        return Err(ApiError::new("method", "方法", "不支持 CONNECT 隧道"));
+        return Err(ApiError::new(
+            "method",
+            "api.method",
+            "api.error_method_connect",
+        ));
     }
     let settings = &request.settings;
     if !(1..=3_600_000).contains(&settings.timeout_ms) {
-        return Err(ApiError::new("settings", "超时时间", "请输入 1–3600000 ms"));
+        return Err(
+            ApiError::new("settings", "api.total_timeout", "api.error_timeout_range")
+                .with("min", 1)
+                .with("max", 3_600_000),
+        );
     }
     if [settings.request_limit, settings.response_limit]
         .iter()
         .any(|limit| *limit == 0 || *limit > 512 * MIB)
     {
-        return Err(ApiError::new("settings", "大小上限", "请输入 1–512 MiB"));
+        return Err(
+            ApiError::new("settings", "api.request_limit", "api.error_limit_range")
+                .with("min", 1)
+                .with("max", 512),
+        );
     }
 
     let mut headers = Vec::new();
@@ -216,7 +215,11 @@ pub fn prepare(request: &Request, check: &impl Fn() -> Result<()>) -> Result<Pre
 
     let (body, content_type) = serialize_body(&request.body, settings.request_limit, check)?;
     if body.len() as u64 > settings.request_limit {
-        return Err(ApiError::new("limit", "请求上限", "正文超过请求上限"));
+        return Err(ApiError::new(
+            "limit",
+            "api.request_limit",
+            "api.error_body_limit",
+        ));
     }
     if let Some(content_type) = &content_type {
         if content_type.starts_with("multipart/")
@@ -227,7 +230,7 @@ pub fn prepare(request: &Request, check: &impl Fn() -> Result<()>) -> Result<Pre
             return Err(ApiError::new(
                 "body",
                 "Content-Type",
-                "multipart 边界由程序生成，请删除手工 Content-Type",
+                "api.error_multipart_content_type",
             ));
         }
         add_header(&mut headers, "Content-Type", content_type.clone(), false);
@@ -241,13 +244,13 @@ pub fn prepare(request: &Request, check: &impl Fn() -> Result<()>) -> Result<Pre
             return Err(ApiError::new(
                 "header",
                 &header.name,
-                "该 Header 由 HTTP 协议管理",
+                "api.error_header_protocol",
             ));
         }
         HeaderName::from_bytes(header.name.as_bytes())
-            .map_err(|_| ApiError::new("header", &header.name, "Header 名称无效"))?;
+            .map_err(|_| ApiError::new("header", &header.name, "api.error_header_name"))?;
         HeaderValue::from_str(&header.value)
-            .map_err(|_| ApiError::new("header", &header.name, "Header 值无效"))?;
+            .map_err(|_| ApiError::new("header", &header.name, "api.error_header_value_invalid"))?;
     }
 
     let url = query_url(&request.url, &query);
@@ -263,20 +266,37 @@ pub fn prepare(request: &Request, check: &impl Fn() -> Result<()>) -> Result<Pre
 }
 
 fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
-    let metadata = std::fs::metadata(path)
-        .map_err(|_| ApiError::new("attachment", "文件", "原文件不存在或无法读取，请重新选择"))?;
+    let metadata = std::fs::metadata(path).map_err(|_| {
+        ApiError::new(
+            "attachment",
+            "api.error_file",
+            "api.error_attachment_unavailable",
+        )
+    })?;
     if !metadata.is_file() {
-        return Err(ApiError::new("attachment", "文件", "选择的路径不是文件"));
+        return Err(ApiError::new(
+            "attachment",
+            "api.error_file",
+            "api.error_attachment_not_file",
+        ));
     }
     if metadata.len() > limit {
-        return Err(ApiError::new("limit", "请求上限", "正文超过请求上限"));
+        return Err(ApiError::new(
+            "limit",
+            "api.request_limit",
+            "api.error_body_limit",
+        ));
     }
     let mut bytes = Vec::with_capacity(metadata.len().min(4 * MIB) as usize);
     File::open(path)
         .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|_| ApiError::new("attachment", "文件", "原文件无法读取，请重新选择"))?;
+        .map_err(|_| ApiError::new("attachment", "api.error_file", "api.error_attachment_read"))?;
     if bytes.len() as u64 > limit {
-        return Err(ApiError::new("limit", "请求上限", "正文超过请求上限"));
+        return Err(ApiError::new(
+            "limit",
+            "api.request_limit",
+            "api.error_body_limit",
+        ));
     }
     Ok(bytes)
 }
@@ -313,7 +333,13 @@ fn serialize_body(
             let path = file
                 .as_deref()
                 .filter(|path| !path.is_empty())
-                .ok_or_else(|| ApiError::new("attachment", "文件", "请选择原始文件"))?;
+                .ok_or_else(|| {
+                    ApiError::new(
+                        "attachment",
+                        "api.error_file",
+                        "api.error_attachment_select",
+                    )
+                })?;
             Ok((
                 read_limited(Path::new(path), limit)?,
                 Some("application/octet-stream".into()),
@@ -351,12 +377,20 @@ fn serialize_body(
                     output.extend_from_slice(b"\r\n");
                 }
                 if output.len() as u64 > limit {
-                    return Err(ApiError::new("limit", "请求上限", "正文超过请求上限"));
+                    return Err(ApiError::new(
+                        "limit",
+                        "api.request_limit",
+                        "api.error_body_limit",
+                    ));
                 }
             }
             output.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
             if output.len() as u64 > limit {
-                return Err(ApiError::new("limit", "请求上限", "正文超过请求上限"));
+                return Err(ApiError::new(
+                    "limit",
+                    "api.request_limit",
+                    "api.error_body_limit",
+                ));
             }
             Ok((
                 output,

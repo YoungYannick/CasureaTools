@@ -128,7 +128,7 @@ impl Decoded {
         self.layers
             .iter()
             .max_by_key(|layer| u64::from(layer.width()) * u64::from(layer.height()))
-            .expect("有效图片至少包含一个图层")
+            .expect("decoded image must contain at least one layer")
     }
 }
 
@@ -646,7 +646,7 @@ struct Output(Cursor<Vec<u8>>);
 impl Write for Output {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if self.0.position().saturating_add(bytes.len() as u64) > FILE_LIMIT as u64 {
-            return Err(io::Error::other("图片输出超出文件限制"));
+            return Err(io::Error::other("image.output_limit"));
         }
         self.0.write(bytes)
     }
@@ -662,7 +662,7 @@ impl Seek for Output {
         let new = self.0.seek(position)?;
         if new > FILE_LIMIT as u64 {
             self.0.set_position(old);
-            Err(io::Error::other("图片输出超出文件限制"))
+            Err(io::Error::other("image.output_limit"))
         } else {
             Ok(new)
         }

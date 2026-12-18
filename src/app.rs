@@ -261,10 +261,10 @@ fn self_check(paths: &Paths, logger: &Logger) -> Result<(), Box<dyn std::error::
     logger.set_level(config.log_level);
     let (_, issues) = Locale::load(paths, &config.locale);
     if !issues.is_empty() {
-        return Err("语言包检查失败".into());
+        return Err("app.self_check.locale_validation".into());
     }
     if !navigation::valid() || CHANGELOG.is_empty() {
-        return Err("内置界面资源缺失".into());
+        return Err("app.self_check.resources_missing".into());
     }
     let _app = AppWindow::new()?;
     let _hardware = collect();

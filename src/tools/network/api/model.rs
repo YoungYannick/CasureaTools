@@ -13,6 +13,8 @@ pub struct ApiError {
     pub code: String,
     pub field: String,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<(String, String)>,
 }
 
 impl ApiError {
@@ -21,7 +23,28 @@ impl ApiError {
             code: code.into(),
             field: field.into(),
             detail: detail.into(),
+            args: Vec::new(),
         }
+    }
+
+    pub fn with(mut self, name: &str, value: impl ToString) -> Self {
+        self.args.push((name.into(), value.to_string()));
+        self
+    }
+
+    pub fn localized(&self, mut translate: impl FnMut(&str) -> String) -> String {
+        let render = |text: &str, translate: &mut dyn FnMut(&str) -> String| {
+            let mut rendered = translate(text);
+            for (name, value) in &self.args {
+                rendered = rendered.replace(&format!("{{{name}}}"), value);
+            }
+            rendered
+        };
+        format!(
+            "{} · {}",
+            render(&self.field, &mut translate),
+            render(&self.detail, &mut translate)
+        )
     }
 }
 
@@ -258,5 +281,43 @@ impl Default for Workspace {
             active_tab: tab.id.clone(),
             tabs: vec![tab],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::locale::Locale;
+
+    #[test]
+    fn error_messages_follow_the_current_locale() {
+        let error = ApiError::new("url", "api.params", "api.error_query_utf8").with("row", 3);
+        let mut locale = Locale::builtins();
+        assert_eq!(
+            error.localized(|key| locale.tr(key)),
+            "参数 · 第 3 行查询参数不是有效的 UTF-8"
+        );
+        let english = locale
+            .names()
+            .iter()
+            .position(|name| name == "English")
+            .expect("English locale is built in");
+        locale.select(english as i32);
+        assert_eq!(
+            error.localized(|key| locale.tr(key)),
+            "Params · Query parameter row 3 is not valid UTF-8"
+        );
+    }
+
+    #[test]
+    fn dynamic_error_fields_do_not_require_dictionary_entries() {
+        let error = ApiError::new("header", "X-Custom", "api.error_header_name");
+        assert_eq!(
+            error.localized(|key| match key {
+                "api.error_header_name" => "Invalid Header name".into(),
+                other => other.into(),
+            }),
+            "X-Custom · Invalid Header name"
+        );
     }
 }

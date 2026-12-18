@@ -12,14 +12,22 @@ use std::{
 
 fn check(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Acquire) {
-        Err(ApiError::new("cancelled", "请求", "已取消"))
+        Err(ApiError::new(
+            "cancelled",
+            "api.request",
+            "api.error_cancelled",
+        ))
     } else {
         Ok(())
     }
 }
 
 fn issue(issue: Issue) -> ApiError {
-    ApiError::new(issue.key(), "任务", "操作未完成")
+    let mut error = ApiError::new(issue.key(), "api.error_task", issue.key());
+    for (name, value) in issue.args {
+        error = error.with(name, value);
+    }
+    error
 }
 
 fn selected_name(state: &State) -> String {
@@ -68,7 +76,13 @@ fn commit<T>(
     store: Option<&super::store::Store>,
     change: impl FnOnce(&mut Workspace) -> Result<T>,
 ) -> Result<T> {
-    let store = store.ok_or_else(|| ApiError::new("api.storage", "工作区", "存储不可用"))?;
+    let store = store.ok_or_else(|| {
+        ApiError::new(
+            "api.storage",
+            "api.error_workspace",
+            "api.error_storage_unavailable",
+        )
+    })?;
     let mut next = state.workspace.clone();
     let value = change(&mut next)?;
     store.save(&next)?;

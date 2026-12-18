@@ -36,7 +36,7 @@ pub fn state_status(app: &AppWindow, state: &State) {
     let error = state.error.as_ref().or(state.save_error.as_ref());
     ui.set_error(
         error
-            .map(|error| format!("{} · {}", error.field, error.detail))
+            .map(|error| error.localized(|key| text(app, key)))
             .unwrap_or_default()
             .into(),
     );
@@ -446,7 +446,7 @@ pub fn response(app: &AppWindow, state: &State, _store: Option<&Store>) {
     };
     let decoded = result
         .decoded_bytes
-        .map(|bytes| format!(" / {bytes} B 解码后"))
+        .map(|bytes| text(app, "api.decoded_bytes").replace("{bytes}", &bytes.to_string()))
         .unwrap_or_default();
     ui.set_status(
         format!(

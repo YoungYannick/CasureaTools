@@ -1295,17 +1295,17 @@ pub fn self_check(work: &Path) -> Result<(), Box<dyn std::error::Error>> {
      -> Result<codec::Decoded, Box<dyn std::error::Error>> {
         let format = settings.format;
         let bytes = codec::encode(&source, settings, metadata)
-            .map_err(|e| format!("{} 编码失败：{}", format.label(), e.key))?;
+            .map_err(|e| format!("image.self_check.encode:{}:{}", format.label(), e.key))?;
         let path = dir.path().join(format!("{name}.{}", format.extension()));
         std::fs::write(&path, &bytes)?;
         let stored = std::fs::read(path)?;
         if stored != bytes {
-            return Err(format!("{} 写盘字节校验失败", format.label()).into());
+            return Err(format!("image.self_check.write_bytes:{}", format.label()).into());
         }
         let decoded = codec::decode(&stored)
-            .map_err(|e| format!("{} 重读失败：{}", format.label(), e.key))?;
+            .map_err(|e| format!("image.self_check.decode:{}:{}", format.label(), e.key))?;
         if decoded.format != format {
-            return Err(format!("{} 格式识别校验失败", format.label()).into());
+            return Err(format!("image.self_check.format:{}", format.label()).into());
         }
         Ok(decoded)
     };
@@ -1319,12 +1319,12 @@ pub fn self_check(work: &Path) -> Result<(), Box<dyn std::error::Error>> {
         };
         let reopened = reopen("fixture", &settings, &metadata)?;
         if reopened.metadata.icc.is_some() || reopened.metadata.exif.is_some() {
-            return Err(format!("{} 元数据清除校验失败", format.label()).into());
+            return Err(format!("image.self_check.strip_metadata:{}", format.label()).into());
         }
         if format == codec::Format::Ico {
             let dims: Vec<_> = reopened.layers.iter().map(|p| p.dimensions()).collect();
             if dims != [(16, 16), (32, 32), (256, 256)] {
-                return Err("ICO 图层校验失败".into());
+                return Err("image.self_check.ico_layers".into());
             }
             for layer in &reopened.layers {
                 let size = layer.width();
@@ -1345,7 +1345,7 @@ pub fn self_check(work: &Path) -> Result<(), Box<dyn std::error::Error>> {
                         0
                     };
                     if pixel[3] != alpha {
-                        return Err(format!("ICO {size}px 透明像素校验失败").into());
+                        return Err(format!("image.self_check.ico_alpha:{size}").into());
                     }
                     intermediate |= (1..255).contains(&pixel[3]);
                     if pixel[3] > 0 {
@@ -1360,13 +1360,13 @@ pub fn self_check(work: &Path) -> Result<(), Box<dyn std::error::Error>> {
                     || bounds.1.abs_diff(size - bounds.3 - 1) > 1
                     || bounds.1 == 0
                 {
-                    return Err(format!("ICO {size}px 透明留白校验失败").into());
+                    return Err(format!("image.self_check.ico_padding:{size}").into());
                 }
             }
         } else {
             let layer = reopened.best_layer();
             if reopened.layers.len() != 1 || layer.dimensions() != source.dimensions() {
-                return Err(format!("{} 图片尺寸校验失败", format.label()).into());
+                return Err(format!("image.self_check.dimensions:{}", format.label()).into());
             }
             let alpha_passed = match format {
                 codec::Format::Jpeg => {
@@ -1386,7 +1386,7 @@ pub fn self_check(work: &Path) -> Result<(), Box<dyn std::error::Error>> {
                     .all(|(expected, actual)| expected[3] == actual[3]),
             };
             if !alpha_passed {
-                return Err(format!("{} 透明像素校验失败", format.label()).into());
+                return Err(format!("image.self_check.alpha:{}", format.label()).into());
             }
         }
         let retention = codec::Options {
@@ -1406,14 +1406,14 @@ pub fn self_check(work: &Path) -> Result<(), Box<dyn std::error::Error>> {
             if retained.metadata.icc != retained_metadata.icc
                 || retained.metadata.exif != retained_metadata.exif
             {
-                return Err(format!("{} 元数据保留校验失败", format.label()).into());
+                return Err(format!("image.self_check.keep_metadata:{}", format.label()).into());
             }
             if format == codec::Format::Tiff {
                 if codec::encode(&source, &retention, &metadata)
                     .err()
                     .is_none_or(|e| e.key != "image.metadata_unsupported")
                 {
-                    return Err("TIFF 不支持的 EXIF 保留未被拒绝".into());
+                    return Err("image.self_check.tiff_exif_rejected".into());
                 }
                 "ICC only"
             } else {
@@ -1424,7 +1424,9 @@ pub fn self_check(work: &Path) -> Result<(), Box<dyn std::error::Error>> {
                 .err()
                 .is_none_or(|e| e.key != "image.metadata_unsupported")
             {
-                return Err(format!("{} 不支持的元数据保留未被拒绝", format.label()).into());
+                return Err(
+                    format!("image.self_check.metadata_rejected:{}", format.label()).into(),
+                );
             }
             "none"
         };

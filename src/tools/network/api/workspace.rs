@@ -38,7 +38,9 @@ pub fn open_request(workspace: &mut Workspace, key: &str) -> Result<()> {
         .iter()
         .find(|saved| saved.id == key)
         .cloned()
-        .ok_or_else(|| ApiError::new("api.reference", "请求", "保存的请求不存在"))?;
+        .ok_or_else(|| {
+            ApiError::new("api.reference", "api.request", "api.error_request_missing")
+        })?;
     if let Some(tab) = workspace
         .tabs
         .iter()
@@ -67,7 +69,7 @@ pub fn save_request(
         .iter()
         .find(|tab| tab.id == tab_id)
         .cloned()
-        .ok_or_else(|| ApiError::new("api.reference", "标签", "当前标签不存在"))?;
+        .ok_or_else(|| ApiError::new("api.reference", "api.tab", "api.error_tab_missing"))?;
     if tab
         .folder_id
         .as_ref()
@@ -79,7 +81,10 @@ pub fn save_request(
         tab.draft.name = fallback_name.into();
     }
     if tab.draft.name.chars().count() > 200 {
-        return Err(ApiError::new("api.name", "请求名称", "最多 200 个字符"));
+        return Err(
+            ApiError::new("api.name", "api.request_name", "api.error_name_too_long")
+                .with("max", 200),
+        );
     }
     let key = match tab
         .request_id
@@ -112,18 +117,22 @@ pub fn save_request(
 pub fn create_folder(workspace: &mut Workspace, name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 {
-        return Err(ApiError::new(
-            "api.name",
-            "文件夹名称",
-            "请输入 1–200 个字符",
-        ));
+        return Err(
+            ApiError::new("api.name", "api.folder", "api.error_name_range")
+                .with("min", 1)
+                .with("max", 200),
+        );
     }
     if workspace
         .folders
         .iter()
         .any(|folder| folder.name.eq_ignore_ascii_case(name))
     {
-        return Err(ApiError::new("api.name", "文件夹名称", "已有同名文件夹"));
+        return Err(ApiError::new(
+            "api.name",
+            "api.folder",
+            "api.error_duplicate_folder",
+        ));
     }
     let id = id();
     workspace.folders.push(Folder {
@@ -136,7 +145,11 @@ pub fn create_folder(workspace: &mut Workspace, name: &str) -> Result<String> {
 pub fn rename(workspace: &mut Workspace, key: &str, name: &str) -> Result<()> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 {
-        return Err(ApiError::new("api.name", "名称", "请输入 1–200 个字符"));
+        return Err(
+            ApiError::new("api.name", "api.name", "api.error_name_range")
+                .with("min", 1)
+                .with("max", 200),
+        );
     }
     if workspace.folders.iter().any(|folder| folder.id == key) {
         if workspace
@@ -144,7 +157,11 @@ pub fn rename(workspace: &mut Workspace, key: &str, name: &str) -> Result<()> {
             .iter()
             .any(|other| other.id != key && other.name.eq_ignore_ascii_case(name))
         {
-            return Err(ApiError::new("api.name", "文件夹名称", "已有同名文件夹"));
+            return Err(ApiError::new(
+                "api.name",
+                "api.folder",
+                "api.error_duplicate_folder",
+            ));
         }
         workspace
             .folders
@@ -163,7 +180,11 @@ pub fn rename(workspace: &mut Workspace, key: &str, name: &str) -> Result<()> {
         }
         return Ok(());
     }
-    Err(ApiError::new("api.reference", "对象", "选中的对象不存在"))
+    Err(ApiError::new(
+        "api.reference",
+        "api.error_object",
+        "api.error_object_missing",
+    ))
 }
 
 pub fn duplicate(workspace: &mut Workspace, key: &str) -> Result<String> {
@@ -205,7 +226,11 @@ pub fn duplicate(workspace: &mut Workspace, key: &str) -> Result<String> {
         workspace.requests.push(copy);
         return Ok(id);
     }
-    Err(ApiError::new("api.reference", "对象", "选中的对象不存在"))
+    Err(ApiError::new(
+        "api.reference",
+        "api.error_object",
+        "api.error_object_missing",
+    ))
 }
 
 pub fn move_request(workspace: &mut Workspace, key: &str, folder: Option<&str>) -> Result<()> {
@@ -217,14 +242,18 @@ pub fn move_request(workspace: &mut Workspace, key: &str, folder: Option<&str>) 
                 .iter()
                 .any(|entry| entry.id == folder)
                 .then(|| folder.to_string())
-                .ok_or_else(|| ApiError::new("api.reference", "目标文件夹", "文件夹不存在"))
+                .ok_or_else(|| {
+                    ApiError::new("api.reference", "api.folder", "api.error_folder_missing")
+                })
         })
         .transpose()?;
     let saved = workspace
         .requests
         .iter_mut()
         .find(|saved| saved.id == key)
-        .ok_or_else(|| ApiError::new("api.reference", "请求", "选中的请求不存在"))?;
+        .ok_or_else(|| {
+            ApiError::new("api.reference", "api.request", "api.error_request_missing")
+        })?;
     saved.folder_id = folder.clone();
     for tab in &mut workspace.tabs {
         if tab.request_id.as_deref() == Some(key) {
@@ -239,11 +268,13 @@ pub fn reorder_folder(workspace: &mut Workspace, key: &str, direction: isize) ->
         .folders
         .iter()
         .position(|folder| folder.id == key)
-        .ok_or_else(|| ApiError::new("api.reference", "文件夹", "选中的文件夹不存在"))?;
+        .ok_or_else(|| ApiError::new("api.reference", "api.folder", "api.error_folder_missing"))?;
     let target = index
         .checked_add_signed(direction)
         .filter(|target| *target < workspace.folders.len())
-        .ok_or_else(|| ApiError::new("api.reference", "文件夹", "已经不能继续移动"))?;
+        .ok_or_else(|| {
+            ApiError::new("api.reference", "api.folder", "api.error_folder_move_limit")
+        })?;
     workspace.folders.swap(index, target);
     Ok(())
 }
@@ -272,7 +303,11 @@ pub fn delete(workspace: &mut Workspace, key: &str) -> Result<()> {
         }
         return Ok(());
     }
-    Err(ApiError::new("api.reference", "对象", "选中的对象不存在"))
+    Err(ApiError::new(
+        "api.reference",
+        "api.error_object",
+        "api.error_object_missing",
+    ))
 }
 
 #[cfg(test)]

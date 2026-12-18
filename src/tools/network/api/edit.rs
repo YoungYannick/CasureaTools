@@ -64,7 +64,11 @@ pub fn edit(app: &AppWindow, session: &Session, key: &str, value: &str) {
         },
         "request-name" => {
             if value.chars().count() > 200 {
-                result = Err(ApiError::new("api.name", "请求名称", "最多 200 个字符"));
+                result =
+                    Err(
+                        ApiError::new("api.name", "api.request_name", "api.error_name_too_long")
+                            .with("max", 200),
+                    );
             } else {
                 workspace::active_mut(&mut state.workspace).draft.name = value.into();
             }
@@ -181,10 +185,15 @@ fn edit_auth(auth: &mut Auth, key: &str, value: &str) {
 }
 
 fn edit_settings(settings: &mut Settings, key: &str, value: &str) -> Result<()> {
+    let field = match key {
+        "timeout_ms" => "api.total_timeout",
+        "request_limit" => "api.request_limit",
+        _ => "api.response_limit",
+    };
     let number = || {
         value
             .parse::<u64>()
-            .map_err(|_| ApiError::new("api.number", key, "请输入正整数"))
+            .map_err(|_| ApiError::new("api.number", field, "api.error_positive_integer"))
     };
     match key {
         "auto_codec" => settings.auto_codec = value == "true",
@@ -192,18 +201,20 @@ fn edit_settings(settings: &mut Settings, key: &str, value: &str) -> Result<()> 
         "timeout_ms" => {
             let number = number()?;
             if !(1..=3_600_000).contains(&number) {
-                return Err(ApiError::new(
-                    "api.number",
-                    "超时时间",
-                    "请输入 1–3600000 ms",
-                ));
+                return Err(
+                    ApiError::new("api.number", field, "api.error_timeout_range")
+                        .with("min", 1)
+                        .with("max", 3_600_000),
+                );
             }
             settings.timeout_ms = number;
         }
         "request_limit" | "response_limit" => {
             let number = number()?;
             if !(1..=512).contains(&number) {
-                return Err(ApiError::new("api.number", "大小上限", "请输入 1–512 MiB"));
+                return Err(ApiError::new("api.number", field, "api.error_limit_range")
+                    .with("min", 1)
+                    .with("max", 512));
             }
             if key == "request_limit" {
                 settings.request_limit = number * MIB;
