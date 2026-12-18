@@ -71,44 +71,62 @@ home = "Accueil"
 
 ## 本地开发
 
-### 准备环境并运行
+在 Windows x64 上安装 Rust MSVC 工具链、Visual Studio C++ x64 构建工具和 Windows SDK。Rust 工具链及 `rustfmt`、`clippy` 组件见 [rust-toolchain.toml](rust-toolchain.toml)；只有运行发布脚本的模拟测试才需要 Node.js
 
-在 Windows x64 上安装 Rust MSVC 工具链、Visual Studio C++ x64 构建工具和 Windows SDK。Rust 版本与组件见 [rust-toolchain.toml](rust-toolchain.toml)，发布脚本的模拟测试还需要 Node.js
-
-在项目根目录运行桌面程序
-
+运行桌面程序：
 ```powershell
 cargo run --locked --bin CasureaTools
 ```
 
-### 导航与语言资源
-
-侧栏和搜索共用[页面清单](assets/navigation.toml)。搜索索引读取已加载的各语言名称，通过 Windows 自带的 ICU 生成中文全拼和首字母。系统缺少转换接口时仍可按原文搜索
-
-构建时自动扫描 [assets/i18n](assets/i18n) 中的 TOML 文件。新增内置语言只需添加词典并重新构建，所有内置词典中仅一份在 `[meta]` 声明 `default = true`
-
-### 检查与测试
-
+检查 Rust 代码格式，不修改文件：
 ```powershell
 cargo fmt --all --check
+```
+
+检查全部 Rust 编译目标的 Clippy 问题，发现警告即失败：
+```powershell
 cargo clippy --locked --all-targets -- -D warnings
+```
+
+运行完整测试，包括单元测试、集成测试、离屏界面交互和启动自检：
+```powershell
 cargo test --locked
+```
+
+模拟正式发布流程，检查标签、产物、上传与失败恢复逻辑，不发起真实发布：
+```powershell
 node --test .github/actions/publish/publish.test.cjs
 ```
 
-`cargo test --locked` 包含离屏界面和交互测试，生成的页面截图位于 `target/preview/`
+只做编译与类型检查，不链接运行、不执行测试：
+```powershell
+cargo check --locked
+```
 
-### 打包与发布
+只运行离屏界面测试，并将截图输出到 `target/preview/`：
+```powershell
+cargo test --locked preview::render_initial_pages_and_responsive_states -- --nocapture
+```
 
+单独运行默认跳过的 OpenSSH 兼容性测试，需要 `ssh-keygen`：
+```powershell
+cargo test --locked independent_openssh_compatibility_all_parameters_and_passphrases -- --ignored --nocapture
+```
+
+对当前构建运行应用自检，不打开窗口，以退出码判断结果：
+```powershell
+cargo run --locked --bin CasureaTools -- --self-check
+```
+
+构建并校验开发渠道的静态、动态便携包，通过后写入 `dist/`：
 ```powershell
 cargo run --locked --no-default-features --bin package -- local
 ```
 
-`--no-default-features` 用于单独编译打包工具。工具会构建并检查静态、动态两种便携包，通过后将 ZIP、构建清单和校验文件输出到 `dist/`
-
-默认分支的源码、资源或构建配置更新时，GitHub Actions 自动并行检查并构建两种便携包，也可手动运行「检查与缓存预热」，开发包上传为工作流产物
-
-正式发布仅由版本标签触发，复用默认分支的 Cargo 依赖缓存，检查与两包自检全部通过后发布，标签格式为 `年.月.日.序号`，支持 `v` / `V` 前缀，例如 `v2026.12.14.1`
+在本地构建并校验正式渠道产物，标签格式为 `年.月.日.序号`：
+```powershell
+cargo run --locked --no-default-features --bin package -- release 2026.12.14.1
+```
 
 ## 项目结构
 
