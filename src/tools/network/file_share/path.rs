@@ -78,7 +78,7 @@ pub fn canonical_selection(path: &Path) -> io::Result<PathBuf> {
     Ok(canonical)
 }
 
-fn open_verified(root: &Path, candidate: &Path) -> Result<File, ()> {
+pub(crate) fn open_verified(root: &Path, candidate: &Path) -> Result<File, ()> {
     let root_metadata = std::fs::symlink_metadata(root).map_err(|_| ())?;
     if root_metadata.file_type().is_symlink() || is_reparse(&root_metadata) {
         return Err(());
@@ -110,7 +110,7 @@ fn open_verified(root: &Path, candidate: &Path) -> Result<File, ()> {
     Ok(file)
 }
 
-pub(super) fn validate_component(component: &str) -> bool {
+pub(crate) fn validate_component(component: &str) -> bool {
     if component.is_empty()
         || component == "."
         || component == ".."

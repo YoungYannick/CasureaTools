@@ -1,8 +1,14 @@
+<div align="center">
+
+<img src="./assets/icons/app.ico" alt="Casurea Tools Preview">
+
 # Casurea Tools
 
 多功能便携工具箱，将日常工具收于一处，界面简洁，解压即用，配置与数据随程序走
 
 [快速开始](#快速开始) · [使用说明](#使用说明) · [本地开发](#本地开发) · [项目结构](#项目结构) · [许可](#许可)
+
+</div>
 
 ## 快速开始
 
@@ -43,6 +49,7 @@
 | 生成  | SSH 密钥      | 生成 Ed25519、ECDSA 或 RSA 的 OpenSSH 公私钥，支持复制、导出和 ZIP 打包 |
 | 文本  | 文本对比        | 按行对比两份文本，标出增删改并支持差异筛选与同步滚动                           |
 | 文本  | 字符串处理       | 转换大小写与命名风格、稳定排序，并统计词和字符分布                            |
+| 文本  | Markdown    | 编辑或打开 Markdown 文本，预览常用语法与可选论坛、ANSI 扩展并导出             |
 | 网络  | 代理检测        | 按行检测 HTTP、HTTPS、SOCKS4、SOCKS5 代理及延迟                  |
 | 网络  | ASN CIDR 获取 | 按 ASN 查询 IPv4／IPv6 网段，或导入、合并和导出手动网段                  |
 | 网络  | 端口检测        | 查看本机 TCP／UDP 监听端口、关联进程，并可确认后结束进程                     |
@@ -332,6 +339,12 @@ CasureaTools/
 │   │   │   │   ├── compare.rs      行级与行内文本差异计算
 │   │   │   │   ├── mod.rs          文本对比页面交互与任务调度
 │   │   │   │   └── page.slint      文本对比页面
+│   │   │   ├── markdown/
+│   │   │   │   ├── ansi.rs         ANSI SGR 解析与静态样式
+│   │   │   │   ├── mod.rs          会话、图片策略、预览任务与编辑回调
+│   │   │   │   ├── page.slint      Markdown 编辑、预览和右键菜单
+│   │   │   │   ├── parser.rs       基础语法、论坛容器与源码范围
+│   │   │   │   └── table.rs        表格行列编辑与源码保留
 │   │   │   ├── strings/
 │   │   │   │   ├── core.rs         Unicode 转换、排序、统计与分布
 │   │   │   │   ├── core/tests.rs   字素、选区、换行与边界测试

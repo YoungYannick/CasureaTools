@@ -80,6 +80,10 @@ icon = "\uE89A"
 [[group.pages]]
 id = "strings"
 icon = "\uE8D2"
+[[group.pages]]
+id = "markdown"
+icon = "\uE70F"
+related = ["markdown.find", "markdown.forum", "markdown.ansi"]
 
 [[group]]
 id = "network"

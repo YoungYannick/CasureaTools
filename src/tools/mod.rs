@@ -101,6 +101,7 @@ pub(crate) fn self_check() -> Result<(), &'static str> {
     generate::lorem::self_check().map_err(|issue| issue.key)?;
     generate::ssh_key::self_check().map_err(|issue| issue.key)?;
     network::file_share::self_check()?;
+    text::markdown::self_check().map_err(|issue| issue.key)?;
     Ok(())
 }
 
@@ -165,6 +166,7 @@ pub fn install(
     codec::base64_image::install(app, jobs);
     text::diff::install(app, jobs);
     text::strings::install(app, jobs);
+    text::markdown::install(app, jobs, &preferences.markdown);
     let file_share = network::install(app, jobs, share_settings, paths);
     system::install(app, jobs);
     image::install(app, jobs);
@@ -264,6 +266,7 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
     diff.set_normalize(preferences.diff.normalize);
     diff.set_filtered(preferences.diff.filtered);
     diff.set_sync(preferences.diff.sync);
+    text::markdown::sync_preferences(app, &preferences.markdown);
 
     app.global::<ProxyCheck>()
         .set_concurrency(preferences.proxy.concurrency.to_string().into());
@@ -438,6 +441,7 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
     preferences.diff.normalize = diff.get_normalize();
     preferences.diff.filtered = diff.get_filtered();
     preferences.diff.sync = diff.get_sync();
+    text::markdown::update_preferences(app, &mut preferences.markdown);
 
     if let Ok(concurrency) = app
         .global::<ProxyCheck>()

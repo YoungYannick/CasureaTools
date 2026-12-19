@@ -245,6 +245,24 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             }
         }
     });
+    let records = histories.clone();
+    let weak = app.as_weak();
+    bus.on_replace_selection(
+        move |slot, state, start, end, replacement, anchor, cursor| match records
+            .borrow_mut()
+            .entry(slot)
+            .or_default()
+            .replace_with_selection(state, start, end, &replacement, anchor, cursor)
+        {
+            Ok(state) => model(vec![state]),
+            Err(issue) => {
+                if let Some(app) = weak.upgrade() {
+                    issue.show(&app);
+                }
+                model(vec![])
+            }
+        },
+    );
     bus.on_history(move |slot, state, redo| {
         model(
             histories

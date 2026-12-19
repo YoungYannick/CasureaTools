@@ -44,6 +44,37 @@ impl History {
     ) -> Result<EditorSnapshot, Issue> {
         let start = usize::try_from(start).map_err(|_| Issue::new("tool.invalid"))?;
         let end = usize::try_from(end).map_err(|_| Issue::new("tool.invalid"))?;
+        let anchor = i32::try_from(start).map_err(|_| Issue::new("tool.limit"))?;
+        let cursor = start
+            .checked_add(replacement.len())
+            .and_then(|value| i32::try_from(value).ok())
+            .ok_or_else(|| Issue::new("tool.limit"))?;
+        self.replace_range(state, start, end, replacement, anchor, cursor)
+    }
+
+    pub fn replace_with_selection(
+        &mut self,
+        state: EditorSnapshot,
+        start: i32,
+        end: i32,
+        replacement: &str,
+        anchor: i32,
+        cursor: i32,
+    ) -> Result<EditorSnapshot, Issue> {
+        let start = usize::try_from(start).map_err(|_| Issue::new("tool.invalid"))?;
+        let end = usize::try_from(end).map_err(|_| Issue::new("tool.invalid"))?;
+        self.replace_range(state, start, end, replacement, anchor, cursor)
+    }
+
+    fn replace_range(
+        &mut self,
+        state: EditorSnapshot,
+        start: usize,
+        end: usize,
+        replacement: &str,
+        anchor: i32,
+        cursor: i32,
+    ) -> Result<EditorSnapshot, Issue> {
         let text = state.text.as_str();
         let boundary =
             |offset| offset == text.len() || text.grapheme_indices(true).any(|(i, _)| i == offset);
@@ -53,13 +84,23 @@ impl History {
         if text.len() - (end - start) + replacement.len() > TEXT_LIMIT {
             return Err(Issue::new("tool.limit"));
         }
-        self.record(state.clone());
         let mut text = text.to_owned();
         text.replace_range(start..end, replacement);
+        let boundary = |offset: i32| {
+            usize::try_from(offset).ok().is_some_and(|offset| {
+                offset <= text.len()
+                    && (offset == text.len()
+                        || text.grapheme_indices(true).any(|(i, _)| i == offset))
+            })
+        };
+        if !boundary(anchor) || !boundary(cursor) {
+            return Err(Issue::new("tool.invalid"));
+        }
+        self.record(state);
         let next = EditorSnapshot {
             text: text.into(),
-            anchor: start as i32,
-            cursor: (start + replacement.len()) as i32,
+            anchor,
+            cursor,
         };
         self.record(next.clone());
         Ok(next)
@@ -111,6 +152,34 @@ mod tests {
         assert_eq!(after.text, "aSS\r\n😀");
         let before = history.travel(after, false).unwrap();
         assert_eq!(history.travel(before, false).unwrap().text, "");
+    }
+
+    #[test]
+    fn explicit_selection_can_stay_inside_a_wider_replacement() {
+        let mut history = History::default();
+        let original = state(":::: tabs\n::: tab-item\n\n:::\n::::", 0, 0);
+        let replacement = ":::::: tabs\n::::: tab-item\n:::: tabs\n新内容\n::::\n:::::\n::::::";
+        let anchor = replacement.find("新内容").unwrap() as i32;
+        let cursor = anchor + "新内容".len() as i32;
+        let after = history
+            .replace_with_selection(
+                original.clone(),
+                0,
+                original.text.len() as i32,
+                replacement,
+                anchor,
+                cursor,
+            )
+            .unwrap();
+        assert_eq!(after.text.as_str(), replacement);
+        assert_eq!((after.anchor, after.cursor), (anchor, cursor));
+        assert_eq!(history.travel(after.clone(), false).unwrap(), original);
+        assert_eq!(history.travel(original, true).unwrap(), after);
+        assert!(
+            history
+                .replace_with_selection(after.clone(), 0, 4, "x", 1, 999)
+                .is_err()
+        );
     }
 
     #[test]

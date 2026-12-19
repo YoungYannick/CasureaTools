@@ -1,0 +1,1530 @@
+import { ScrollView } from "std-widgets.slint";
+import { Action, Button, Check, Field, Label, Select, Surface } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+import { Chevron, Icon, Icons } from "../../../ui/icons.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { BusyDelay, Debounce, Tools, ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct MarkdownRun {
+    text: string,
+    foreground: color,
+    background: color,
+    has-foreground: bool,
+    has-background: bool,
+    bold: bool,
+    dim: bool,
+    italic: bool,
+    underline: bool,
+    inverse: bool,
+    hidden: bool,
+    strike: bool,
+    overline: bool,
+}
+
+export struct MarkdownTableCell {
+    styled: styled-text,
+    raw: string,
+    header: bool,
+    alignment: int,
+    link: string,
+}
+
+export struct MarkdownTabItem {
+    title: string,
+    index: int,
+    selected: bool,
+}
+
+export struct MarkdownEdit {
+    start: int,
+    end: int,
+    replacement: string,
+    anchor: int,
+    cursor: int,
+}
+
+export struct MarkdownBlock {
+    kind: int,
+    level: int,
+    indent: int,
+    quote: int,
+    text: string,
+    styled: styled-text,
+    anchor: string,
+    link: string,
+    control: int,
+    selected: bool,
+    source: string,
+    raw: string,
+    source-start: int,
+    source-end: int,
+    marker: string,
+    language: string,
+    image: image,
+    image-width: int,
+    image-height: int,
+    run-start: int,
+    run-count: int,
+    table-cell-start: int,
+    table-cell-count: int,
+    table-columns: int,
+    table-row-count: int,
+    tab-item-start: int,
+    tab-item-count: int,
+}
+
+export global MarkdownTool {
+    in-out property <string> text;
+    in-out property <int> encoding;
+    in-out property <int> view;
+    in-out property <bool> forum;
+    in-out property <bool> ansi;
+    in-out property <int> revision;
+    in property <bool> parsing;
+    in property <string> issue;
+    in property <[MarkdownBlock]> blocks;
+    in property <[MarkdownRun]> runs;
+    in property <[MarkdownTableCell]> table-cells;
+    in property <[MarkdownTabItem]> tab-items;
+    in-out property <string> target-anchor;
+    in-out property <int> anchor-request;
+    callback invalidate();
+    callback render();
+    callback export();
+    callback reset-session();
+    callback toggle(int, bool);
+    callback select-tab(int, int);
+    callback follow-link(string);
+    callback allow-image(string);
+    callback byte-length(string) -> int;
+    callback syntax(int, int, int) -> MarkdownEdit;
+    callback insert-at(int, int) -> MarkdownEdit;
+    callback create-table(int, int, string, string) -> MarkdownEdit;
+    callback edit-table(int, int, int, int, int, string) -> MarkdownEdit;
+}
+
+component FormatButton inherits Button {
+    min-width: 34px;
+    preferred-width: 34px;
+    framed: true;
+}
+
+component MarkdownMenuItem inherits Action {
+    in property <bool> shown: true;
+    visible: root.shown;
+    height: root.shown ? 26px : 0px;
+    Label {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.label;
+        color: root.foreground;
+        font-size: 13px;
+    }
+}
+
+component MarkdownMenuSeparator inherits Rectangle {
+    in property <bool> shown: true;
+    visible: root.shown;
+    height: root.shown ? 1px : 0px;
+    background: Theme.divider;
+}
+
+component InlineText inherits StyledText {
+    default-font-family: "Microsoft YaHei UI";
+    default-font-size: Theme.type-body;
+    default-color: Theme.body;
+    link-color: Theme.ink;
+    selectable: true;
+    selection-background-color: Theme.selected;
+    selection-foreground-color: Theme.ink;
+}
+
+component MarkdownTableCellView inherits Rectangle {
+    in property <MarkdownTableCell> cell;
+    in property <int> row-index;
+    in property <int> column;
+    out property <length> text-height: display.preferred-height;
+    private property <string> draft: root.cell.raw;
+    private property <bool> editing;
+    callback edit(int, int, string);
+    callback context-menu(length, length, int, int);
+    changed cell => {
+        if !input.has-focus { root.draft = root.cell.raw; }
+    }
+    function commit() {
+        if (!root.editing) { return; }
+        root.editing = false;
+        if (root.draft != root.cell.raw) {
+            root.edit(root.row-index, root.column, root.draft);
+        }
+    }
+    function cancel() {
+        root.editing = false;
+        root.draft = root.cell.raw;
+    }
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.ring : Theme.divider;
+    background: root.cell.header ? Theme.hover : Theme.card;
+    display := InlineText {
+        x: 7px;
+        y: 7px;
+        width: max(1px, parent.width - 14px);
+        visible: !root.editing;
+        text: root.cell.styled;
+        default-color: Theme.body;
+        default-font-size: Theme.type-body;
+        horizontal-alignment: root.cell.alignment == 1 ? center
+            : root.cell.alignment == 2 ? right : left;
+        link-clicked(url) => { MarkdownTool.follow-link(url); }
+    }
+    area := TouchArea {
+        enabled: !root.editing;
+        mouse-cursor: root.cell.link != "" ? pointer : text;
+        clicked => {
+            if root.cell.link != "" {
+                MarkdownTool.follow-link(root.cell.link);
+            } else {
+                root.editing = true;
+                input.focus();
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.context-menu(
+                    self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y,
+                    root.row-index,
+                    root.column
+                );
+            }
+        }
+    }
+    input := TextInput {
+        x: 7px;
+        y: 4px;
+        width: max(1px, parent.width - 14px);
+        height: max(24px, parent.height - 8px);
+        visible: root.editing;
+        enabled: root.editing;
+        text <=> root.draft;
+        single-line: true;
+        color: Theme.ink;
+        font-family: "Microsoft YaHei UI";
+        font-size: Theme.type-body;
+        horizontal-alignment: root.cell.alignment == 1 ? center
+            : root.cell.alignment == 2 ? right : left;
+        vertical-alignment: center;
+        selection-background-color: Theme.ink;
+        selection-foreground-color: Theme.canvas;
+        accessible-label: I18n.t("markdown.edit_cell");
+        accepted => { root.commit(); }
+        changed has-focus => {
+            if root.editing && !self.has-focus { root.commit(); }
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancel();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+component MarkdownTableRow inherits Rectangle {
+    in property <int> start;
+    in property <int> columns;
+    in property <length> column-width;
+    in property <int> row-index;
+    callback edit(int, int, string);
+    callback context-menu(length, length, int, int);
+    height: max(32px, row-layout.preferred-height);
+    row-layout := HorizontalLayout {
+        width: parent.width;
+        spacing: 0px;
+        for column in root.columns: MarkdownTableCellView {
+            width: root.column-width;
+            height: max(32px, self.text-height + 14px);
+            cell: MarkdownTool.table-cells[root.start + column];
+            row-index: root.row-index;
+            column: column;
+            edit(row, col, value) => { root.edit(row, col, value); }
+            context-menu(x, y, row, col) => { root.context-menu(x, y, row, col); }
+        }
+    }
+}
+
+component AnsiRun inherits Rectangle {
+    in property <MarkdownRun> run;
+    private property <color> original-foreground: run.has-foreground ? run.foreground : Theme.ink;
+    private property <color> original-background: run.has-background ? run.background : transparent;
+    private property <color> foreground: run.inverse
+        ? (run.has-background ? run.background : Theme.canvas)
+        : root.original-foreground;
+    private property <color> fill: run.inverse
+        ? (run.has-foreground ? run.foreground : Theme.ink)
+        : root.original-background;
+    width: content.preferred-width;
+    height: max(22px, content.preferred-height + 4px);
+    background: root.fill;
+    content := Text {
+        x: 0;
+        y: 1px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.run.text;
+        color: root.run.hidden ? transparent : root.foreground;
+        font-family: "Consolas";
+        font-size: 14px;
+        font-weight: root.run.bold ? 700 : 400;
+        font-italic: root.run.italic;
+        opacity: root.run.dim ? 0.62 : 1;
+        accessible-role: none;
+    }
+    if root.run.underline: Rectangle {
+        x: 0;
+        y: parent.height - 3px;
+        width: parent.width;
+        height: 1px;
+        background: root.run.hidden ? transparent : root.foreground;
+    }
+    if root.run.strike: Rectangle {
+        x: 0;
+        y: parent.height / 2;
+        width: parent.width;
+        height: 1px;
+        background: root.run.hidden ? transparent : root.foreground;
+    }
+    if root.run.overline: Rectangle {
+        x: 0;
+        y: 1px;
+        width: parent.width;
+        height: 1px;
+        background: root.run.hidden ? transparent : root.foreground;
+    }
+}
+
+component PreviewBlock inherits Rectangle {
+    in property <MarkdownBlock> block;
+    in property <int> index;
+    private property <string> target: MarkdownTool.target-anchor;
+    private property <int> request: MarkdownTool.anchor-request;
+    private property <int> menu-row: -1;
+    private property <int> menu-column: -1;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    private property <bool> editing;
+    private property <string> draft: root.block.raw;
+    private property <bool> context-pass: true;
+    private property <bool> edit-pending;
+    private property <bool> menu-open: menu.is-open;
+    private property <bool> multiline: root.block.kind == 2 || root.block.kind == 6
+        || root.block.kind == 9 || root.block.kind == 12;
+    private property <bool> menu-table: root.menu-row >= 0 && root.block.table-columns > 0;
+    private property <int> extension-count: (MarkdownTool.forum ? 7 : 0) + (MarkdownTool.ansi ? 1 : 0);
+    private property <int> menu-action-count: (root.block.raw != "" ? 1 : 0)
+        + (root.menu-table ? 6 : 0);
+    private property <int> menu-left-items: root.menu-action-count + root.extension-count;
+    private property <int> menu-left-separators: (root.menu-action-count > 0 && root.extension-count > 0 ? 1 : 0)
+        + (root.block.raw != "" && root.menu-table ? 1 : 0)
+        + (MarkdownTool.forum && MarkdownTool.ansi ? 1 : 0);
+    private property <length> menu-height: max(
+        root.menu-left-items * 26px + root.menu-left-separators * 1px,
+        13 * 26px) + 10px;
+    callback jumped(length);
+    callback table-action(int, int, int, string);
+    callback replace-block(int, int, string);
+    callback insert-at(int, int);
+    callback create-table(int);
+    function open-menu(x: length, y: length, row: int, column: int) {
+        root.menu-x = x - root.absolute-position.x;
+        root.menu-y = y - root.absolute-position.y;
+        root.menu-row = row;
+        root.menu-column = column;
+        menu.show();
+    }
+    function table-operation(action: int) {
+        let row = root.menu-row;
+        let column = root.menu-column;
+        menu.close();
+        root.table-action(row, column, action, "");
+    }
+    function insert-command(kind: int) {
+        menu.close();
+        if kind == 11 {
+            root.create-table(root.block.source-end);
+        } else {
+            root.insert-at(root.block.source-end, kind);
+        }
+    }
+    function begin-edit(defer: bool) {
+        if root.block.raw == "" { return; }
+        root.draft = root.block.raw;
+        root.editing = true;
+        if defer {
+            root.edit-pending = true;
+        } else {
+            root.edit-pending = false;
+            edit-input.focus();
+        }
+    }
+    function commit-edit() {
+        if !root.editing { return; }
+        root.editing = false;
+        if root.draft != root.block.raw {
+            root.replace-block(root.block.source-start, root.block.source-end, root.draft);
+        }
+    }
+    function cancel-edit() {
+        root.editing = false;
+        root.draft = root.block.raw;
+        root.edit-pending = false;
+    }
+    private property <string> callout-title: root.block.text != ""
+        ? root.block.text
+        : root.block.level == 0 ? I18n.t("markdown.callout_note")
+        : root.block.level == 1 ? I18n.t("markdown.callout_tip")
+        : root.block.level == 2 ? I18n.t("markdown.callout_important")
+        : root.block.level == 3 ? I18n.t("markdown.callout_warning")
+        : I18n.t("markdown.callout_critical");
+    private property <string> callout-icon: root.block.level == 0 ? Icons.info
+        : root.block.level == 1 ? Icons.lightbulb
+        : root.block.level == 2 ? Icons.flag
+        : root.block.level == 3 ? Icons.warning
+        : Icons.error;
+    private property <length> quote-width: root.block.quote * 12px;
+    private property <length> list-width: root.block.indent * 18px;
+    private property <length> marker-x: root.quote-width + root.list-width;
+    private property <length> text-x: root.marker-x + root.marker-width;
+    private property <bool> task-marker: root.block.marker == "☑" || root.block.marker == "☐";
+    private property <bool> context-overlay: MarkdownTool.view == 2 && root.block.link == ""
+        && (root.block.kind == 0 || root.block.kind == 1 || root.block.kind == 2
+            || root.block.kind == 3 || root.block.kind == 4 || root.block.kind == 5
+            || root.block.kind == 11 || root.block.kind == 12
+            || (root.block.kind == 10 && root.block.anchor == ""));
+    private property <length> marker-width: root.task-marker ? 22px
+        : root.block.marker == "" ? 0px : max(22px, marker-measure.preferred-width + 6px);
+    private property <length> content-width: max(1px, root.width - root.marker-x);
+    private property <length> image-width-fit: max(1px, root.width - root.text-x);
+    private property <length> image-height-fit: min(320px, root.image-width-fit * root.block.image-height / max(1, root.block.image-width));
+    private property <int> table-columns: max(1, root.block.table-columns);
+    private property <length> table-column-width: max(140px, root.content-width / root.table-columns);
+    measure := InlineText {
+        visible: false;
+        width: max(1px, root.width - root.text-x);
+        text: root.block.styled;
+        default-font-size: root.block.kind == 1
+            ? (root.block.level == 1 ? Theme.type-heading : root.block.level == 2 ? 15px : Theme.type-body)
+            : Theme.type-body;
+    }
+    edit-measure := Text {
+        visible: false;
+        width: max(1px, root.width - 18px);
+        text: root.draft;
+        font-family: "Consolas";
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    private property <length> edit-height: max(34px, edit-measure.preferred-height + 14px);
+    marker-measure := Text {
+        visible: false;
+        text: root.block.marker;
+        font-size: Theme.type-body;
+    }
+    code-measure := VerticalLayout {
+        visible: false;
+        width: max(1px, root.content-width - 16px);
+        padding: 8px;
+        spacing: 4px;
+        if root.block.language != "": Text {
+            text: root.block.language;
+            font-size: Theme.type-caption;
+            color: Theme.muted;
+        }
+        Text {
+            text: root.block.kind == 2 ? root.block.text : "";
+            font-family: "Consolas";
+            font-size: Theme.type-body;
+        }
+    }
+    table-measure := VerticalLayout {
+        visible: false;
+        width: max(1px, root.table-column-width * root.table-columns);
+        spacing: 0px;
+        for row in root.block.table-row-count: MarkdownTableRow {
+            start: root.block.table-cell-start + row * root.block.table-columns;
+            columns: root.block.table-columns;
+            column-width: root.table-column-width;
+            row-index: row;
+        }
+    }
+    height: root.editing ? root.edit-height
+        : root.block.kind == 5 ? 17px
+        : root.block.kind == 7 || root.block.kind == 8 || root.block.kind == 9 ? 34px
+        : root.block.kind == 11 ? 32px
+        : root.block.kind == 12 ? 32px
+        : root.block.kind == 2 ? max(38px, code-measure.preferred-height)
+        : root.block.kind == 6 ? max(44px, table-measure.preferred-height + 12px)
+        : root.block.kind == 13 ? 112px
+        : root.block.kind == 14 ? 78px
+        : root.block.kind == 10 ? (root.block.image-width > 0 ? root.image-height-fit : 34px)
+        : root.block.kind == 0 || root.block.kind == 3 || root.block.kind == 4
+            ? max(24px, measure.preferred-height)
+        : max(28px, measure.preferred-height);
+    changed request => {
+        if root.block.anchor != "" && root.block.anchor == root.target {
+            root.jumped(root.y);
+        }
+    }
+    changed block => { if !root.editing { root.draft = root.block.raw; } }
+    changed menu-open => {
+        if !root.menu-open && root.edit-pending {
+            root.edit-pending = false;
+            if root.editing { edit-input.focus(); }
+        }
+    }
+    // 位于块内容下层，只接住未被文本或交互控件处理的右键，不遮挡左键操作
+    context-fallback := TouchArea {
+        enabled: MarkdownTool.view == 2 && root.block.kind != 6 && !root.editing;
+        width: parent.width;
+        height: parent.height;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.open-menu(
+                    self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y,
+                    -1,
+                    -1
+                );
+            }
+        }
+    }
+    if root.block.kind == 5: Rectangle {
+        x: root.marker-x;
+        y: 8px;
+        width: max(1px, parent.width - self.x);
+        height: 1px;
+        background: Theme.outline;
+    }
+    if root.block.kind == 1: heading := InlineText {
+        x: root.text-x;
+        width: max(1px, parent.width - self.x);
+        text: root.block.styled;
+        default-color: Theme.ink;
+        default-font-size: root.block.level == 1 ? Theme.type-heading : root.block.level == 2 ? 15px : Theme.type-body;
+        link-clicked(url) => { MarkdownTool.follow-link(url); }
+    }
+    for depth in root.block.quote: Rectangle {
+        x: depth * 12px;
+        width: 2px;
+        height: parent.height;
+        background: Theme.outline;
+    }
+    if root.task-marker: Rectangle {
+        x: root.marker-x;
+        y: 0px;
+        width: 22px;
+        height: 18px;
+        Rectangle {
+            x: 1px;
+            y: 3px;
+            width: 11px;
+            height: 11px;
+            border-width: 1px;
+            border-color: Theme.secondary;
+            border-radius: 1px;
+            if root.block.marker == "☑": Path {
+                x: 1px;
+                y: 1px;
+                width: 9px;
+                height: 9px;
+                fill: transparent;
+                stroke: Theme.ink;
+                stroke-width: 1.2px;
+                fit: preserve;
+                MoveTo { x: 1; y: 4; }
+                LineTo { x: 3.5; y: 7; }
+                LineTo { x: 8; y: 1; }
+            }
+        }
+    }
+    if root.block.marker != "" && !root.task-marker: Text {
+        x: root.marker-x;
+        min-width: 22px;
+        text: root.block.marker;
+        color: Theme.body;
+        font-size: Theme.type-body;
+        vertical-alignment: top;
+    }
+    if root.block.kind == 0 || root.block.kind == 3 || root.block.kind == 4: body := InlineText {
+        x: root.text-x;
+        width: parent.width - self.x;
+        text: root.block.styled;
+        default-color: Theme.body;
+        default-font-size: Theme.type-body;
+        link-clicked(url) => { MarkdownTool.follow-link(url); }
+    }
+    if root.block.kind == 2: Rectangle {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: parent.height;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.divider;
+        border-radius: 4px;
+        code-layout := VerticalLayout {
+            padding: 8px;
+            spacing: 4px;
+            if root.block.language != "": Text {
+                text: root.block.language;
+                font-size: Theme.type-caption;
+                color: Theme.muted;
+            }
+            code-scroll := ScrollView {
+                horizontal-scrollbar-policy: as-needed;
+                vertical-scrollbar-policy: always-off;
+                content-width: max(self.visible-width, code.preferred-width);
+                content-height: code.preferred-height;
+                height: code.preferred-height + 12px;
+                code := Text {
+                    text: root.block.text;
+                    color: Theme.body;
+                    font-family: "Consolas";
+                    font-size: Theme.type-body;
+                    width: code-scroll.content-width;
+                    height: self.preferred-height;
+                }
+            }
+        }
+    }
+    if root.block.kind == 6: table-scroll := ScrollView {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: parent.height;
+        horizontal-scrollbar-policy: as-needed;
+        vertical-scrollbar-policy: always-off;
+        content-width: max(self.visible-width, root.table-column-width * root.table-columns);
+        content-height: max(self.visible-height, table-measure.preferred-height);
+        table := VerticalLayout {
+            width: table-scroll.content-width;
+            height: self.preferred-height;
+            spacing: 0px;
+            for row in root.block.table-row-count: MarkdownTableRow {
+                start: root.block.table-cell-start + row * root.block.table-columns;
+                columns: root.block.table-columns;
+                column-width: root.table-column-width;
+                row-index: row;
+                edit(row, column, value) => {
+                    root.table-action(row, column, 6, value);
+                }
+                context-menu(x, y, row, column) => {
+                    root.open-menu(x, y, row, column);
+                }
+            }
+        }
+    }
+    if root.block.kind == 7: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.outline;
+        border-radius: 5px;
+        Rectangle {
+            width: 3px;
+            height: parent.height;
+            background: root.block.level == 3 || root.block.level == 4 ? Theme.ink : Theme.control;
+        }
+        callout-action := Action {
+            x: 6px;
+            width: parent.width - 12px;
+            height: parent.height;
+            label: root.callout-title;
+            selected: root.block.selected;
+            context-menu(x, y) => {
+                root.open-menu(
+                    callout-action.absolute-position.x + x * 1px,
+                    callout-action.absolute-position.y + y * 1px,
+                    -1,
+                    -1
+                );
+            }
+            Chevron {
+                x: 1px;
+                y: 8px;
+                width: 18px;
+                height: 18px;
+                angle: root.block.selected ? 0deg : -90deg;
+                color: Theme.secondary;
+            }
+            Icon {
+                x: 23px;
+                y: 8px;
+                width: 18px;
+                height: 18px;
+                text: root.callout-icon;
+                color: Theme.ink;
+            }
+            Text {
+                x: 47px;
+                width: parent.width - 55px;
+                text: root.callout-title;
+                color: Theme.ink;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+            }
+            clicked => { MarkdownTool.toggle(root.block.control, !root.block.selected); }
+        }
+    }
+    if root.block.kind == 8: details-action := Action {
+        width: parent.width;
+        height: parent.height;
+        label: root.block.text == "" ? I18n.t("markdown.details") : root.block.text;
+        selected: root.block.selected;
+        framed: true;
+        context-menu(x, y) => {
+            root.open-menu(
+                details-action.absolute-position.x + x * 1px,
+                details-action.absolute-position.y + y * 1px,
+                -1,
+                -1
+            );
+        }
+        Chevron {
+            x: 10px;
+            y: 7px;
+            width: 18px;
+            height: 18px;
+            angle: root.block.selected ? 0deg : -90deg;
+            color: Theme.secondary;
+        }
+        Text {
+            x: 32px;
+            width: parent.width - 42px;
+            text: root.block.text == "" ? I18n.t("markdown.details") : root.block.text;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        clicked => { MarkdownTool.toggle(root.block.control, !root.block.selected); }
+    }
+    if root.block.kind == 9: tabs-scroll := ScrollView {
+        width: parent.width;
+        height: parent.height;
+        horizontal-scrollbar-policy: as-needed;
+        vertical-scrollbar-policy: always-off;
+        content-width: max(self.visible-width, tabs-row.preferred-width);
+        content-height: 34px;
+        tabs-row := HorizontalLayout {
+            width: tabs-scroll.content-width;
+            height: 34px;
+            spacing: 4px;
+            for offset in root.block.tab-item-count: tab-action := Action {
+                private property <MarkdownTabItem> item: MarkdownTool.tab-items[root.block.tab-item-start + offset];
+                width: max(64px, tab-title.preferred-width + 28px);
+                height: parent.height;
+                label: tab-action.item.title;
+                selected: tab-action.item.selected;
+                framed: true;
+                context-menu(x, y) => {
+                    root.open-menu(
+                        tab-action.absolute-position.x + x * 1px,
+                        tab-action.absolute-position.y + y * 1px,
+                        -1,
+                        -1
+                    );
+                }
+                tab-title := Text {
+                    width: parent.width - 16px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    text: tab-action.item.title;
+                    color: tab-action.item.selected ? Theme.ink : Theme.secondary;
+                    font-weight: tab-action.item.selected ? 600 : 400;
+                }
+                clicked => { MarkdownTool.select-tab(root.block.control, tab-action.item.index); }
+            }
+        }
+    }
+    if root.block.kind == 10 && root.block.image-width > 0: Image {
+        x: root.text-x;
+        width: root.image-width-fit;
+        height: root.image-height-fit;
+        source: root.block.image;
+        image-fit: contain;
+        accessible-label: root.block.text;
+    }
+    if root.block.kind == 10 && root.block.image-width > 0 && root.block.anchor != "": image-action := TouchArea {
+        x: root.text-x;
+        width: root.image-width-fit;
+        height: root.image-height-fit;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.block.text;
+        clicked => { MarkdownTool.follow-link(root.block.anchor); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.open-menu(
+                    image-action.absolute-position.x + self.mouse-x,
+                    image-action.absolute-position.y + self.mouse-y,
+                    -1,
+                    -1
+                );
+            }
+        }
+    }
+    if root.block.kind == 13: Surface {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: parent.height;
+        VerticalLayout {
+            padding: 10px;
+            spacing: 5px;
+            Label { text: I18n.t("markdown.image_remote_blocked"); font-weight: 600; }
+            Label { text: root.block.source; color: Theme.secondary; font-size: 12px; }
+            Button {
+                text: I18n.t("markdown.allow_remote");
+                clicked => { MarkdownTool.allow-image(root.block.source); }
+                context-menu(x, y) => {
+                    root.open-menu(
+                        self.absolute-position.x + x * 1px,
+                        self.absolute-position.y + y * 1px,
+                        -1,
+                        -1
+                    );
+                }
+            }
+        }
+    }
+    if root.block.kind == 14: Surface {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: parent.height;
+        VerticalLayout {
+            padding: 9px;
+            spacing: 4px;
+            Label { text: I18n.t(root.block.text); font-weight: 600; }
+            Label { text: root.block.source; color: Theme.secondary; font-size: 12px; }
+        }
+    }
+    if root.block.kind == 11: Label {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        text: root.block.source == ""
+            ? I18n.t(root.block.text)
+            : I18n.t(root.block.text) + " · " + I18n.t("markdown.line") + " " + root.block.source;
+        color: Theme.secondary;
+        font-size: Theme.type-caption;
+    }
+    if root.block.kind == 12: Rectangle {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: parent.height;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.divider;
+        border-radius: 4px;
+        ansi-scroll := ScrollView {
+            x: 8px;
+            y: 6px;
+            width: parent.width - 16px;
+            height: parent.height - 12px;
+            horizontal-scrollbar-policy: as-needed;
+            vertical-scrollbar-policy: always-off;
+            content-width: max(self.visible-width, ansi-layout.preferred-width);
+            content-height: max(self.visible-height, ansi-layout.preferred-height);
+            ansi-layout := HorizontalLayout {
+                width: ansi-scroll.content-width;
+                height: self.preferred-height;
+                spacing: 0px;
+                cross-axis-alignment: center;
+                for offset in root.block.run-count: AnsiRun {
+                    run: MarkdownTool.runs[root.block.run-start + offset];
+                }
+            }
+        }
+    }
+    if root.context-overlay: TouchArea {
+        width: parent.width;
+        height: root.block.kind == 2 || root.block.kind == 12 ? max(1px, parent.height - 14px) : parent.height;
+        mouse-cursor: text;
+        clicked => { root.begin-edit(false); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.open-menu(
+                    self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y,
+                    -1,
+                    -1
+                );
+            }
+        }
+    }
+    if root.block.link != "" && (root.block.kind == 0 || root.block.kind == 1
+        || root.block.kind == 3 || root.block.kind == 4): TouchArea {
+        enabled: MarkdownTool.view == 2 && root.context-pass && !root.editing;
+        width: parent.width;
+        height: parent.height;
+        // 左键按下时让位给文本以保留选择与链接点击，禁用后的取消事件再恢复感应区
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                if event.button == PointerEventButton.right {
+                    root.open-menu(
+                        self.absolute-position.x + self.mouse-x,
+                        self.absolute-position.y + self.mouse-y,
+                        -1,
+                        -1
+                    );
+                } else {
+                    root.context-pass = false;
+                }
+            } else if event.kind == PointerEventKind.cancel {
+                root.context-pass = true;
+            }
+        }
+    }
+    edit-shell := Rectangle {
+        visible: root.editing;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.canvas;
+        border-width: 1px;
+        border-color: edit-input.has-focus ? Theme.ring : Theme.outline;
+        border-radius: 4px;
+        edit-input := TextInput {
+            x: 8px;
+            y: 6px;
+            width: max(1px, parent.width - 16px);
+            height: max(24px, parent.height - 12px);
+            enabled: root.editing;
+            text <=> root.draft;
+            single-line: false;
+            wrap: word-wrap;
+            color: Theme.ink;
+            font-family: "Consolas";
+            font-size: 14px;
+            vertical-alignment: top;
+            selection-background-color: Theme.ink;
+            selection-foreground-color: Theme.canvas;
+            accessible-label: I18n.t("markdown.edit_block");
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.cancel-edit();
+                    return accept;
+                }
+                if event.text == Key.Return && (!root.multiline || event.modifiers.control) {
+                    root.commit-edit();
+                    return accept;
+                }
+                return reject;
+            }
+            changed has-focus => {
+                if root.editing && !self.has-focus { root.commit-edit(); }
+            }
+        }
+    }
+    menu := PopupWindow {
+        x: clamp(root.menu-x, 0px, max(0px, root.width - self.width));
+        y: clamp(root.menu-y, 0px, max(0px, root.height - self.height));
+        width: 480px;
+        height: root.menu-height;
+        close-policy: close-on-click-outside;
+        forward-focus: menu-keys;
+        menu-keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    menu.close();
+                    return accept;
+                }
+                return reject;
+            }
+            Surface {
+                drop-shadow-offset-y: 4px;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: Theme.shadow;
+                HorizontalLayout {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    padding: 4px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 0px;
+                        MarkdownMenuItem {
+                            shown: root.block.raw != "";
+                            label: I18n.t("markdown.edit_block");
+                            clicked => {
+                                root.begin-edit(true);
+                                menu.close();
+                            }
+                        }
+                        MarkdownMenuSeparator { shown: root.block.raw != "" && root.menu-table; }
+                        MarkdownMenuItem {
+                            shown: root.menu-table;
+                            label: I18n.t("markdown.table_column_left");
+                            clicked => { root.table-operation(0); }
+                        }
+                        MarkdownMenuItem {
+                            shown: root.menu-table;
+                            label: I18n.t("markdown.table_column_right");
+                            clicked => { root.table-operation(1); }
+                        }
+                        MarkdownMenuItem {
+                            shown: root.menu-table;
+                            label: I18n.t("markdown.table_column_delete");
+                            enabled: root.block.table-columns > 1;
+                            clicked => { root.table-operation(2); }
+                        }
+                        MarkdownMenuItem {
+                            shown: root.menu-table;
+                            label: I18n.t("markdown.table_row_above");
+                            clicked => { root.table-operation(3); }
+                        }
+                        MarkdownMenuItem {
+                            shown: root.menu-table;
+                            label: I18n.t("markdown.table_row_below");
+                            clicked => { root.table-operation(4); }
+                        }
+                        MarkdownMenuItem {
+                            shown: root.menu-table;
+                            label: I18n.t("markdown.table_row_delete");
+                            enabled: root.block.table-row-count > 1;
+                            clicked => { root.table-operation(5); }
+                        }
+                        if root.menu-action-count > 0 && root.extension-count > 0: MarkdownMenuSeparator {}
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_note"); clicked => { root.insert-command(13); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_tip"); clicked => { root.insert-command(14); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_important"); clicked => { root.insert-command(15); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_warning"); clicked => { root.insert-command(16); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_critical"); clicked => { root.insert-command(17); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.details"); clicked => { root.insert-command(18); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.tabs"); clicked => { root.insert-command(19); } }
+                        MarkdownMenuSeparator { shown: MarkdownTool.forum && MarkdownTool.ansi; }
+                        MarkdownMenuItem { shown: MarkdownTool.ansi; label: "ANSI"; clicked => { root.insert-command(20); } }
+                    }
+                    Rectangle {
+                        width: 1px;
+                        vertical-stretch: 1;
+                        background: Theme.divider;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 0px;
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_heading"); clicked => { root.insert-command(0); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_bold"); clicked => { root.insert-command(1); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_italic"); clicked => { root.insert-command(2); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_strike"); clicked => { root.insert-command(3); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_code"); clicked => { root.insert-command(4); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_link"); clicked => { root.insert-command(5); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_image"); clicked => { root.insert-command(6); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_quote"); clicked => { root.insert-command(7); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_list"); clicked => { root.insert-command(8); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_ordered"); clicked => { root.insert-command(9); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_task"); clicked => { root.insert-command(10); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_table"); clicked => { root.insert-command(11); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_rule"); clicked => { root.insert-command(12); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MarkdownPage inherits Rectangle {
+    private property <bool> extras-open;
+    private property <bool> format-open;
+    private property <int> selection-anchor;
+    private property <int> selection-cursor;
+    private property <float> split: 0.5;
+    private property <int> locale-revision: I18n.revision;
+    private property <int> table-start;
+    private property <int> table-end;
+    private property <bool> table-editor;
+    private property <int> table-request;
+    private property <string> table-rows-text: "3";
+    private property <string> table-columns-text: "3";
+    private property <string> table-error;
+    private property <int> extension-count: (MarkdownTool.forum ? 7 : 0) + (MarkdownTool.ansi ? 1 : 0);
+    private property <length> empty-menu-x;
+    private property <length> empty-menu-y;
+    init => { delay.schedule(); }
+    function insert(kind: int) {
+        if MarkdownTool.view != 2 {
+            let start = min(root.selection-anchor, root.selection-cursor);
+            let end = max(root.selection-anchor, root.selection-cursor);
+            if kind == 11 {
+                root.open-table(start, end, true);
+            } else {
+                let edit = MarkdownTool.syntax(start, end, kind);
+                source.replace-selection(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
+            }
+        }
+    }
+    function apply-table(start: int, end: int, row: int, column: int, action: int, value: string) {
+        let edit = MarkdownTool.edit-table(start, end, row, column, action, value);
+        if edit.start >= 0 {
+            source.replace-preview(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
+        } else {
+            Tools.notice(I18n.t(edit.replacement));
+        }
+    }
+    function insert-preview(position: int, kind: int) {
+        let edit = MarkdownTool.insert-at(position, kind);
+        if edit.start >= 0 {
+            source.replace-preview(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
+        } else {
+            Tools.notice(I18n.t(edit.replacement));
+        }
+    }
+    function open-table(start: int, end: int, editor: bool) {
+        root.table-start = start;
+        root.table-end = end;
+        root.table-editor = editor;
+        root.table-rows-text = "3";
+        root.table-columns-text = "3";
+        root.table-error = "";
+        table-popup.show();
+        root.table-request += 1;
+    }
+    function confirm-table() {
+        let edit = MarkdownTool.create-table(
+            root.table-start,
+            root.table-end,
+            root.table-rows-text,
+            root.table-columns-text
+        );
+        if edit.start < 0 {
+            root.table-error = edit.replacement;
+        } else {
+            table-popup.close();
+            if root.table-editor {
+                source.replace-selection(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
+            } else {
+                source.replace-preview(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
+            }
+        }
+    }
+    function replace-block(start: int, end: int, replacement: string) {
+        source.replace-preview(
+            start,
+            end,
+            replacement,
+            start,
+            start + MarkdownTool.byte-length(replacement)
+        );
+    }
+    function changed-options() {
+        MarkdownTool.invalidate();
+        delay.schedule();
+        Tools.settings();
+    }
+    function minimum-ratio() -> float {
+        return min(0.5, max(0.25, 240px / max(480px, work.width)));
+    }
+    function maximum-ratio() -> float {
+        return 1 - root.minimum-ratio();
+    }
+    wait := BusyDelay { busy: MarkdownTool.parsing; }
+    delay := Debounce {
+        triggered => {
+            if source.composing { self.schedule(); }
+            else { MarkdownTool.render(); }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        ToolHeader {
+            title: I18n.t("nav.markdown");
+            Button {
+                text: I18n.t("markdown.edit");
+                selected: MarkdownTool.view == 1;
+                clicked => { MarkdownTool.view = 1; Tools.settings(); }
+            }
+            Button {
+                text: I18n.t("markdown.split");
+                selected: MarkdownTool.view == 0;
+                clicked => { MarkdownTool.view = 0; Tools.settings(); }
+            }
+            Button {
+                text: I18n.t("markdown.preview");
+                selected: MarkdownTool.view == 2;
+                clicked => { MarkdownTool.view = 2; Tools.settings(); }
+            }
+            Button {
+                text: I18n.t("markdown.export");
+                primary: true;
+                enabled: !wait.show && MarkdownTool.text != "";
+                clicked => { MarkdownTool.export(); }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                enabled: MarkdownTool.text != "";
+                clicked => {
+                    source.replace(0, MarkdownTool.byte-length(MarkdownTool.text), "");
+                    MarkdownTool.reset-session();
+                }
+            }
+            Select {
+                width: 106px;
+                label: I18n.t("markdown.encoding");
+                model: Tools.encodings;
+                current-index: MarkdownTool.encoding;
+                selected(index) => { MarkdownTool.encoding = index; }
+            }
+        }
+        HorizontalLayout {
+            height: 32px;
+            spacing: 12px;
+            cross-axis-alignment: center;
+            if MarkdownTool.view != 2: Check {
+                text: I18n.t("markdown.format_toolbar");
+                checked <=> root.format-open;
+                toggled(value) => {
+                    if (!value) { root.extras-open = false; }
+                }
+            }
+            Check {
+                text: I18n.t("markdown.forum");
+                checked <=> MarkdownTool.forum;
+                toggled(_) => { root.changed-options(); }
+            }
+            Check {
+                text: I18n.t("markdown.ansi");
+                checked <=> MarkdownTool.ansi;
+                toggled(_) => { root.changed-options(); }
+            }
+            Label {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                font-size: Theme.type-caption;
+                color: MarkdownTool.issue != "" ? Theme.ink : Theme.secondary;
+                text: wait.show ? I18n.t("tool.busy") : MarkdownTool.issue;
+            }
+            if MarkdownTool.view == 0: Button {
+                text: I18n.t("markdown.reset_split");
+                framed: false;
+                clicked => { root.split = 0.5; }
+            }
+        }
+        if root.format-open && MarkdownTool.view != 2: HorizontalLayout {
+            height: 32px;
+            spacing: 3px;
+            cross-axis-alignment: center;
+            FormatButton { text: "H"; tip: I18n.t("markdown.insert_heading"); clicked => { root.insert(0); } }
+            FormatButton { text: "B"; tip: I18n.t("markdown.insert_bold"); clicked => { root.insert(1); } }
+            FormatButton { text: "I"; tip: I18n.t("markdown.insert_italic"); clicked => { root.insert(2); } }
+            FormatButton { text: "S"; tip: I18n.t("markdown.insert_strike"); clicked => { root.insert(3); } }
+            FormatButton { text: "`"; tip: I18n.t("markdown.insert_code"); clicked => { root.insert(4); } }
+            FormatButton { text: "↗"; tip: I18n.t("markdown.insert_link"); clicked => { root.insert(5); } }
+            FormatButton { min-width: 42px; preferred-width: 42px; text: "IMG"; tip: I18n.t("markdown.insert_image"); clicked => { root.insert(6); } }
+            FormatButton { text: ">"; tip: I18n.t("markdown.insert_quote"); clicked => { root.insert(7); } }
+            FormatButton { text: "•"; tip: I18n.t("markdown.insert_list"); clicked => { root.insert(8); } }
+            FormatButton { text: "1."; tip: I18n.t("markdown.insert_ordered"); clicked => { root.insert(9); } }
+            FormatButton { text: "[]"; tip: I18n.t("markdown.insert_task"); clicked => { root.insert(10); } }
+            FormatButton {
+                text: "T";
+                tip: I18n.t("markdown.insert_table");
+                clicked => {
+                    root.open-table(
+                        min(root.selection-anchor, root.selection-cursor),
+                        max(root.selection-anchor, root.selection-cursor),
+                        true
+                    );
+                }
+            }
+            FormatButton { text: "―"; tip: I18n.t("markdown.insert_rule"); clicked => { root.insert(12); } }
+            if MarkdownTool.forum || MarkdownTool.ansi: Button {
+                text: "+";
+                selected: root.extras-open;
+                tip: I18n.t("markdown.insert_more");
+                clicked => { root.extras-open = !root.extras-open; }
+            }
+        }
+        if root.extras-open && root.format-open && MarkdownTool.view != 2 && (MarkdownTool.forum || MarkdownTool.ansi): HorizontalLayout {
+            height: 32px;
+            spacing: 5px;
+            cross-axis-alignment: center;
+            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_note"); clicked => { root.insert(13); } }
+            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_tip"); clicked => { root.insert(14); } }
+            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_important"); clicked => { root.insert(15); } }
+            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_warning"); clicked => { root.insert(16); } }
+            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_critical"); clicked => { root.insert(17); } }
+            if MarkdownTool.forum: Button { text: I18n.t("markdown.details"); clicked => { root.insert(18); } }
+            if MarkdownTool.forum: Button { text: I18n.t("markdown.tabs"); clicked => { root.insert(19); } }
+            if MarkdownTool.ansi: Button { text: "ANSI"; clicked => { root.insert(20); } }
+            Label {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: I18n.t("markdown.extension_templates");
+                color: Theme.secondary;
+                font-size: Theme.type-caption;
+            }
+        }
+        work := Rectangle {
+            vertical-stretch: 1;
+            min-height: 180px;
+            source := Editor {
+                visible: MarkdownTool.view != 2;
+                x: 0;
+                y: 0;
+                width: MarkdownTool.view == 1 ? parent.width
+                    : max(1px, (parent.width - Tools.pane-gap) * root.split);
+                height: parent.height;
+                title: I18n.t("markdown.editor");
+                slot-id: "markdown";
+                allow-files: false;
+                transactional: true;
+                markdown-menu: true;
+                markdown-forum: MarkdownTool.forum;
+                markdown-ansi: MarkdownTool.ansi;
+                encoding: MarkdownTool.encoding;
+                text <=> MarkdownTool.text;
+                markdown-command(kind) => { root.insert(kind); }
+                edited(_) => { MarkdownTool.invalidate(); delay.schedule(); }
+                selection-changed(anchor, cursor) => {
+                    root.selection-anchor = anchor;
+                    root.selection-cursor = cursor;
+                }
+            }
+            if MarkdownTool.view == 0: Rectangle {
+                x: source.width;
+                width: Tools.pane-gap;
+                height: parent.height;
+                background: transparent;
+                Rectangle {
+                    x: (parent.width - 1px) / 2;
+                    width: 1px;
+                    height: parent.height;
+                    background: split-keys.has-focus ? Theme.ring
+                        : grip.has-hover || grip.pressed ? Theme.control : Theme.divider;
+                }
+                split-keys := FocusScope {
+                    width: parent.width;
+                    height: parent.height;
+                    accessible-role: slider;
+                    accessible-label: I18n.t("markdown.resize");
+                    key-pressed(event) => {
+                        if event.text == Key.LeftArrow { root.split = max(root.minimum-ratio(), root.split - 0.05); return accept; }
+                        if event.text == Key.RightArrow { root.split = min(root.maximum-ratio(), root.split + 0.05); return accept; }
+                        if event.text == Key.Home { root.split = 0.5; return accept; }
+                        return reject;
+                    }
+                    grip := TouchArea {
+                        mouse-cursor: ew-resize;
+                        accessible-role: none;
+                        private property <float> start;
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down {
+                                split-keys.focus();
+                                self.start = root.split;
+                            }
+                        }
+                        moved => {
+                            if self.pressed {
+                                root.split = clamp(self.start + (self.mouse-x - self.pressed-x) / max(1px, work.width - Tools.pane-gap), root.minimum-ratio(), root.maximum-ratio());
+                            }
+                        }
+                    }
+                }
+            }
+            Surface {
+                visible: MarkdownTool.view != 1;
+                x: MarkdownTool.view == 2 ? 0px : source.width + Tools.pane-gap;
+                y: 0;
+                width: MarkdownTool.view == 2 ? parent.width : max(1px, parent.width - source.width - Tools.pane-gap);
+                height: parent.height;
+                if MarkdownTool.blocks.length == 0 && !wait.show: Label {
+                    x: 18px;
+                    y: 18px;
+                    width: parent.width - 36px;
+                    text: I18n.t("markdown.empty");
+                    color: Theme.secondary;
+                    horizontal-alignment: center;
+                }
+                if MarkdownTool.view == 2 && MarkdownTool.blocks.length == 0 && !wait.show: TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                            root.empty-menu-x = self.absolute-position.x + self.mouse-x - root.absolute-position.x;
+                            root.empty-menu-y = self.absolute-position.y + self.mouse-y - root.absolute-position.y;
+                            empty-menu.show();
+                        }
+                    }
+                }
+                preview := ScrollView {
+                    visible: MarkdownTool.blocks.length > 0;
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, preview-content.preferred-height);
+                    preview-content := VerticalLayout {
+                        width: preview.visible-width;
+                        padding: 18px;
+                        spacing: 10px;
+                        for block[index] in MarkdownTool.blocks: PreviewBlock {
+                            width: preview-content.width - 36px;
+                            block: block;
+                            index: index;
+                            jumped(y) => { preview.content-y = -y; }
+                            table-action(row, column, action, value) => {
+                                root.apply-table(block.source-start, block.source-end, row, column, action, value);
+                            }
+                            replace-block(start, end, replacement) => {
+                                root.replace-block(start, end, replacement);
+                            }
+                            insert-at(position, kind) => { root.insert-preview(position, kind); }
+                            create-table(position) => { root.open-table(position, position, false); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+        empty-menu := PopupWindow {
+            x: clamp(root.empty-menu-x, 0px, max(0px, root.width - self.width));
+            y: clamp(root.empty-menu-y, 0px, max(0px, root.height - self.height));
+            width: root.extension-count > 0 ? 480px : 240px;
+            height: 348px;
+            close-policy: close-on-click-outside;
+            forward-focus: empty-keys;
+            empty-keys := FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        empty-menu.close();
+                        return accept;
+                    }
+                    return reject;
+                }
+                Surface {
+                    drop-shadow-offset-y: 4px;
+                    drop-shadow-blur: 16px;
+                    drop-shadow-color: Theme.shadow;
+                    VerticalLayout {
+                        x: 5px;
+                        y: 5px;
+                        width: root.extension-count > 0 ? 232px : parent.width - 10px;
+                        height: parent.height - 10px;
+                        spacing: 0px;
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_heading"); clicked => { empty-menu.close(); root.insert-preview(0, 0); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_bold"); clicked => { empty-menu.close(); root.insert-preview(0, 1); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_italic"); clicked => { empty-menu.close(); root.insert-preview(0, 2); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_strike"); clicked => { empty-menu.close(); root.insert-preview(0, 3); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_code"); clicked => { empty-menu.close(); root.insert-preview(0, 4); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_link"); clicked => { empty-menu.close(); root.insert-preview(0, 5); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_image"); clicked => { empty-menu.close(); root.insert-preview(0, 6); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_quote"); clicked => { empty-menu.close(); root.insert-preview(0, 7); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_list"); clicked => { empty-menu.close(); root.insert-preview(0, 8); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_ordered"); clicked => { empty-menu.close(); root.insert-preview(0, 9); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_task"); clicked => { empty-menu.close(); root.insert-preview(0, 10); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_table"); clicked => { empty-menu.close(); root.open-table(0, 0, false); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_rule"); clicked => { empty-menu.close(); root.insert-preview(0, 12); } }
+                    }
+                    Rectangle {
+                        x: 238px;
+                        y: 5px;
+                        width: root.extension-count > 0 ? 1px : 0px;
+                        height: parent.height - 10px;
+                        background: Theme.divider;
+                    }
+                    VerticalLayout {
+                        x: 240px;
+                        y: 5px;
+                        width: max(0px, parent.width - 245px);
+                        height: parent.height - 10px;
+                        spacing: 0px;
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_note"); clicked => { empty-menu.close(); root.insert-preview(0, 13); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_tip"); clicked => { empty-menu.close(); root.insert-preview(0, 14); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_important"); clicked => { empty-menu.close(); root.insert-preview(0, 15); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_warning"); clicked => { empty-menu.close(); root.insert-preview(0, 16); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_critical"); clicked => { empty-menu.close(); root.insert-preview(0, 17); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.details"); clicked => { empty-menu.close(); root.insert-preview(0, 18); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.tabs"); clicked => { empty-menu.close(); root.insert-preview(0, 19); } }
+                        MarkdownMenuSeparator { shown: MarkdownTool.forum && MarkdownTool.ansi; }
+                        MarkdownMenuItem { shown: MarkdownTool.ansi; label: "ANSI"; clicked => { empty-menu.close(); root.insert-preview(0, 20); } }
+                    }
+                }
+            }
+        }
+        table-popup := PopupWindow {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(440px, max(320px, root.width - 36px));
+            height: 216px;
+            close-policy: close-on-click-outside;
+            forward-focus: table-keys;
+            table-keys := FocusScope {
+                private property <int> request: root.table-request;
+                changed request => { table-rows-field.focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        table-popup.close();
+                        return accept;
+                    }
+                    if event.text == Key.Return {
+                        root.confirm-table();
+                        return accept;
+                    }
+                    return reject;
+                }
+                Surface {
+                    drop-shadow-offset-y: 4px;
+                    drop-shadow-blur: 18px;
+                    drop-shadow-color: Theme.shadow;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Label {
+                            text: I18n.t("markdown.insert_table");
+                            font-size: 16px;
+                            font-weight: 600;
+                        }
+                        HorizontalLayout {
+                            height: 32px;
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+                            Label { horizontal-stretch: 2; min-width: 0px; text: I18n.t("markdown.table_rows"); }
+                            table-rows-field := Field {
+                                width: 76px;
+                                text <=> root.table-rows-text;
+                                placeholder: "3";
+                                edited(_) => { root.table-error = ""; }
+                            }
+                            Label { horizontal-stretch: 1; min-width: 0px; text: I18n.t("markdown.table_columns"); }
+                            Field {
+                                width: 76px;
+                                text <=> root.table-columns-text;
+                                placeholder: "3";
+                                edited(_) => { root.table-error = ""; }
+                            }
+                        }
+                        Label {
+                            height: 34px;
+                            text: root.table-error == "" ? "" : I18n.t(root.table-error);
+                            color: Theme.ink;
+                            font-size: Theme.type-caption;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            height: 30px;
+                            spacing: 6px;
+                            Rectangle { horizontal-stretch: 1; height: 1px; background: transparent; }
+                            Button {
+                                text: I18n.t("common.cancel");
+                                clicked => { table-popup.close(); }
+                            }
+                            Button {
+                                text: I18n.t("common.confirm");
+                                primary: true;
+                                clicked => { root.confirm-table(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+}

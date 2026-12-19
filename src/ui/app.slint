@@ -33,11 +33,13 @@ import { Gzip, GzipPage } from "../tools/codec/gzip/page.slint";
 import { Lorem, LoremPage } from "../tools/generate/lorem/page.slint";
 import { SshKey, SshKeyPage } from "../tools/generate/ssh_key/page.slint";
 import { Strings, StringsPage, StringsFrequency } from "../tools/text/strings/page.slint";
+import { MarkdownTool, MarkdownPage, MarkdownBlock, MarkdownRun } from "../tools/text/markdown/page.slint";
 import { ApiWorkbench, ApiPage, ApiTab, ApiNode, ApiRow, ApiField } from "../tools/network/api/page.slint";
 import { FileShare, FileSharePage, ShareRow, ShareEndpoint, ShareTransfer } from "../tools/network/file_share/page.slint";
 export { ApiWorkbench, ApiTab, ApiNode, ApiRow, ApiField }
 export { FileShare, ShareRow, ShareEndpoint, ShareTransfer }
 export { Strings, StringsFrequency }
+export { MarkdownTool, MarkdownBlock, MarkdownRun }
 export { Gzip, Lorem }
 export { SshKey }
 export { Results, NetworkRow, OpenPort, ProxyCheck, AsnCidr }
@@ -212,6 +214,7 @@ export component AppWindow inherits Window {
             LoremPage { visible: root.page.id == "lorem"; }
             SshKeyPage { visible: root.page.id == "ssh_key"; }
             StringsPage { visible: root.page.id == "strings"; }
+            MarkdownPage { visible: root.page.id == "markdown"; }
             SettingsPage {
                 visible: root.page.id == "settings";
                 title: I18n.t(root.page.title-key);

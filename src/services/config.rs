@@ -72,6 +72,7 @@ pub struct ToolPreferences {
     pub password: PasswordSettings,
     pub uuid: UuidSettings,
     pub diff: DiffSettings,
+    pub markdown: MarkdownSettings,
     pub proxy: ProxySettings,
     pub asn: AsnSettings,
     pub open_port: OpenPortSettings,
@@ -477,6 +478,13 @@ pub struct DiffSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MarkdownSettings {
+    pub view: u8,
+    pub forum: bool,
+    pub ansi: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProxySettings {
     pub concurrency: u16,
 }
@@ -736,6 +744,11 @@ impl Default for ToolPreferences {
                 filtered: false,
                 sync: true,
             },
+            markdown: MarkdownSettings {
+                view: 0,
+                forum: false,
+                ansi: false,
+            },
             proxy: ProxySettings { concurrency: 16 },
             asn: AsnSettings { large: false },
             open_port: OpenPortSettings {
@@ -765,6 +778,10 @@ impl ToolPreferences {
         }
         if self.strings.scope > 1 {
             self.strings.scope = 0;
+            invalid = true;
+        }
+        if self.markdown.view > 2 {
+            self.markdown.view = 0;
             invalid = true;
         }
         if !(1..=9).contains(&self.gzip.level) {
@@ -964,6 +981,7 @@ impl Config {
                         read_tool!(tools, password => length, count, upper, lower, digits, symbols, special, exclude, avoid_similar, require_all, shown);
                         read_tool!(tools, uuid => version, count, upper, hyphens, braces);
                         read_tool!(tools, diff => encoding, ignore_case, trim, normalize, filtered, sync);
+                        read_tool!(tools, markdown => view, forum, ansi);
                         read_tool!(tools, proxy => concurrency);
                         read_tool!(tools, asn => large);
                         read_tool!(tools, open_port => protocol);

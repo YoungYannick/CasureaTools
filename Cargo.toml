@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.9"
+version = "0.0.10"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -54,7 +54,7 @@ open = { version = "5", optional = true }
 percent-encoding = { version = "2", optional = true }
 pulldown-cmark = { version = "0.13", optional = true, default-features = false }
 rand = { version = "0.8", optional = true }
-reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["rustls-no-provider", "http2"] }
+reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["rustls-no-provider", "http2", "stream"] }
 socket2 = { version = "0.6", optional = true }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring"] }
 rustls-platform-verifier = { version = "0.7", optional = true }

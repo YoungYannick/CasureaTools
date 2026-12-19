@@ -1,6 +1,6 @@
 mod activity;
 mod model;
-mod path;
+pub(crate) mod path;
 mod server;
 
 use self::{

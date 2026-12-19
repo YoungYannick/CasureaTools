@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Surface, Field, IconButton, Check, Label } from "controls.slint";
+import { Action, Surface, Field, IconButton, Check, Label } from "controls.slint";
 import { Theme, I18n } from "theme.slint";
 import { Tools } from "toolkit.slint";
 import { Icons } from "icons.slint";
@@ -16,6 +16,7 @@ export global EditorBus {
     callback record(string, EditorSnapshot);
     callback observe(string, EditorSnapshot);
     callback replace(string, EditorSnapshot, int, int, string) -> [EditorSnapshot];
+    callback replace-selection(string, EditorSnapshot, int, int, string, int, int) -> [EditorSnapshot];
     callback history(string, EditorSnapshot, bool) -> [EditorSnapshot];
     callback open(string, int);
     callback save(string, string, int);
@@ -28,6 +29,26 @@ export global EditorBus {
 component EditorButton inherits IconButton {
     width: 30px;
     height: 30px;
+}
+
+component EditorMenuItem inherits Action {
+    in property <bool> shown: true;
+    visible: root.shown;
+    height: root.shown ? 26px : 0px;
+    Label {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.label;
+        color: root.foreground;
+        font-size: 13px;
+    }
+}
+
+component EditorMenuSeparator inherits Rectangle {
+    in property <bool> shown: true;
+    visible: root.shown;
+    height: root.shown ? 1px : 0px;
+    background: Theme.divider;
 }
 
 component SyntaxLine inherits StyledText {
@@ -47,6 +68,9 @@ export component Editor inherits Surface {
     in property <bool> allow-files: true;
     in property <int> byte-limit: 4194304;
     in property <bool> transactional;
+    in property <bool> markdown-menu;
+    in property <bool> markdown-forum;
+    in property <bool> markdown-ansi;
     in property <int> encoding;
     out property <int> anchor-byte: input.anchor-position-byte-offset;
     out property <int> cursor-byte: input.cursor-position-byte-offset;
@@ -56,10 +80,20 @@ export component Editor inherits Surface {
     callback edited(string);
     callback loaded();
     callback selection-changed(int, int);
+    callback markdown-command(int);
     private property <bool> wrapping: true;
     private property <bool> searching;
     private property <bool> missing;
     private property <int> revision: EditorBus.revision;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    private property <int> menu-left-items: 6
+        + (root.markdown-forum ? 7 : 0) + (root.markdown-ansi ? 1 : 0);
+    private property <int> menu-left-separators: 1
+        + (root.markdown-forum ? 1 : 0) + (root.markdown-ansi ? 1 : 0);
+    private property <length> menu-height: max(
+        root.menu-left-items * 26px + root.menu-left-separators * 1px,
+        13 * 26px) + 10px;
     // 编辑和选择时由原生输入框绘制，其余时间每行只绘制一次完整的高亮文本
     private property <bool> highlight: root.syntax && !input.has-focus && !input.has-selection;
     private property <[EditorLine]> lines: EditorBus.lines(root.text, root.highlight, Theme.ink);
@@ -90,18 +124,31 @@ export component Editor inherits Surface {
         if root.transactional { EditorBus.observe(root.slot-id, root.snapshot()); }
         root.selection-changed(root.anchor-byte, root.cursor-byte);
     }
-    function restore(values: [EditorSnapshot]) {
+    function apply(values: [EditorSnapshot], focus: bool) {
         if values.length > 0 {
             root.text = values[0].text;
-            input.focus();
+            if focus { input.focus(); }
             input.set-selection-offsets(values[0].anchor, values[0].cursor);
             root.edited(root.text);
             root.selection-updated();
         }
     }
+    function restore(values: [EditorSnapshot]) {
+        root.apply(values, true);
+    }
     public function replace(start: int, end: int, replacement: string) {
         if root.transactional && !root.composing {
             root.restore(EditorBus.replace(root.slot-id, root.snapshot(), start, end, replacement));
+        }
+    }
+    public function replace-selection(start: int, end: int, replacement: string, anchor: int, cursor: int) {
+        if root.transactional && !root.composing {
+            root.restore(EditorBus.replace-selection(root.slot-id, root.snapshot(), start, end, replacement, anchor, cursor));
+        }
+    }
+    public function replace-preview(start: int, end: int, replacement: string, anchor: int, cursor: int) {
+        if root.transactional && !root.composing {
+            root.apply(EditorBus.replace-selection(root.slot-id, root.snapshot(), start, end, replacement, anchor, cursor), false);
         }
     }
     function travel(redo: bool) {
@@ -273,6 +320,21 @@ export component Editor inherits Surface {
                 }
             }
         }
+        TouchArea {
+            visible: root.markdown-menu && !root.read-only;
+            enabled: root.markdown-menu && !root.read-only && !root.pending;
+            x: scroll.x;
+            y: scroll.y;
+            width: scroll.width;
+            height: scroll.height;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                    root.menu-x = self.absolute-position.x + self.mouse-x - root.absolute-position.x;
+                    root.menu-y = self.absolute-position.y + self.mouse-y - root.absolute-position.y;
+                    menu.show();
+                }
+            }
+        }
         Rectangle {
             x: root.gutter;
             y: 38px + (root.searching ? 36px : 0px);
@@ -382,6 +444,99 @@ export component Editor inherits Surface {
                 tip: I18n.t("editor.long");
                 enabled: false;
                 checked: false;
+            }
+        }
+    }
+    menu := PopupWindow {
+        x: clamp(root.menu-x, 0px, max(0px, root.width - self.width));
+        y: clamp(root.menu-y, 0px, max(0px, root.height - self.height));
+        width: 480px;
+        height: root.menu-height;
+        close-policy: close-on-click-outside;
+        forward-focus: menu-keys;
+        menu-keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    menu.close();
+                    return accept;
+                }
+                return reject;
+            }
+            Surface {
+                drop-shadow-offset-y: 4px;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: Theme.shadow;
+                HorizontalLayout {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    padding: 4px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 0px;
+                        EditorMenuItem {
+                            label: I18n.t("editor.undo") + "  Ctrl+Z";
+                            clicked => { menu.close(); input.focus(); root.travel(false); }
+                        }
+                        EditorMenuItem {
+                            label: I18n.t("editor.redo") + "  Ctrl+Y";
+                            clicked => { menu.close(); input.focus(); root.travel(true); }
+                        }
+                        EditorMenuSeparator {}
+                        EditorMenuItem {
+                            label: I18n.t("editor.cut") + "  Ctrl+X";
+                            enabled: input.has-selection;
+                            clicked => { menu.close(); input.focus(); input.cut(); }
+                        }
+                        EditorMenuItem {
+                            label: I18n.t("common.copy") + "  Ctrl+C";
+                            enabled: input.has-selection;
+                            clicked => { menu.close(); input.focus(); input.copy(); }
+                        }
+                        EditorMenuItem {
+                            label: I18n.t("tool.paste") + "  Ctrl+V";
+                            clicked => { menu.close(); input.focus(); input.paste(); }
+                        }
+                        EditorMenuItem {
+                            label: I18n.t("editor.select_all") + "  Ctrl+A";
+                            enabled: input.text != "";
+                            clicked => { menu.close(); input.focus(); input.select-all(); }
+                        }
+                        EditorMenuSeparator { shown: root.markdown-forum; }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_note"); clicked => { menu.close(); input.focus(); root.markdown-command(13); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_tip"); clicked => { menu.close(); input.focus(); root.markdown-command(14); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_important"); clicked => { menu.close(); input.focus(); root.markdown-command(15); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_warning"); clicked => { menu.close(); input.focus(); root.markdown-command(16); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_critical"); clicked => { menu.close(); input.focus(); root.markdown-command(17); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.details"); clicked => { menu.close(); input.focus(); root.markdown-command(18); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.tabs"); clicked => { menu.close(); input.focus(); root.markdown-command(19); } }
+                        EditorMenuSeparator { shown: root.markdown-ansi; }
+                        EditorMenuItem { shown: root.markdown-ansi; label: "ANSI"; clicked => { menu.close(); input.focus(); root.markdown-command(20); } }
+                    }
+                    Rectangle {
+                        width: 1px;
+                        vertical-stretch: 1;
+                        background: Theme.divider;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 0px;
+                        EditorMenuItem { label: I18n.t("markdown.insert_heading"); clicked => { menu.close(); input.focus(); root.markdown-command(0); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_bold"); clicked => { menu.close(); input.focus(); root.markdown-command(1); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_italic"); clicked => { menu.close(); input.focus(); root.markdown-command(2); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_strike"); clicked => { menu.close(); input.focus(); root.markdown-command(3); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_code"); clicked => { menu.close(); input.focus(); root.markdown-command(4); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_link"); clicked => { menu.close(); input.focus(); root.markdown-command(5); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_image"); clicked => { menu.close(); input.focus(); root.markdown-command(6); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_quote"); clicked => { menu.close(); input.focus(); root.markdown-command(7); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_list"); clicked => { menu.close(); input.focus(); root.markdown-command(8); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_ordered"); clicked => { menu.close(); input.focus(); root.markdown-command(9); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_task"); clicked => { menu.close(); input.focus(); root.markdown-command(10); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_table"); clicked => { menu.close(); input.focus(); root.markdown-command(11); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_rule"); clicked => { menu.close(); input.focus(); root.markdown-command(12); } }
+                    }
+                }
             }
         }
     }
