@@ -98,6 +98,10 @@ related = ["port.process", "port.local"]
 id = "api"
 icon = "\uE774"
 related = ["api.collections", "api.environments", "api.history", "api.auth", "api.import_curl"]
+[[group.pages]]
+id = "file_share"
+icon = "\uE72D"
+related = ["share.directory", "share.file_kind", "share.port", "share.access_rules"]
 
 [[group]]
 id = "system"

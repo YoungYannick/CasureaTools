@@ -137,6 +137,17 @@ pub fn default_text(key: &str) -> &str {
     BUILTINS[0].text.get(key).map_or(key, String::as_str)
 }
 
+pub fn public_text(language: &str, key: &'static str) -> &'static str {
+    let pack = BUILTINS
+        .iter()
+        .find(|pack| pack.code.eq_ignore_ascii_case(language))
+        .unwrap_or(&BUILTINS[0]);
+    pack.text
+        .get(key)
+        .or_else(|| BUILTINS[0].text.get(key))
+        .map_or(key, String::as_str)
+}
+
 // 语言可以调整参数出现顺序，但不能改名、增删或重复参数
 fn placeholders(mut text: &str) -> Result<Vec<&str>, &'static str> {
     let mut names = Vec::new();

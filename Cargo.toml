@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.8"
+version = "0.0.9"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -22,7 +22,7 @@ desktop = [
     "dep:num-bigint", "dep:open", "dep:pulldown-cmark", "dep:rand", "dep:rfd", "dep:serde",
     "dep:sha1", "dep:similar", "dep:slint", "dep:sysinfo", "dep:tiff", "dep:tokio", "dep:toml", "dep:uuid",
     "dep:libloading", "dep:windows", "dep:wmi", "dep:slint-build", "dep:winres",
-    "dep:httparse", "dep:percent-encoding", "dep:reqwest", "dep:rustls", "dep:rustls-platform-verifier", "dep:tokio-rustls",
+    "dep:httparse", "dep:percent-encoding", "dep:reqwest", "dep:rustls", "dep:rustls-platform-verifier", "dep:socket2", "dep:tokio-rustls",
     "dep:unicode-segmentation", "dep:ssh-key", "dep:zeroize",
 ]
 
@@ -54,6 +54,7 @@ percent-encoding = { version = "2", optional = true }
 pulldown-cmark = { version = "0.13", optional = true, default-features = false }
 rand = { version = "0.8", optional = true }
 reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["rustls-no-provider", "http2"] }
+socket2 = { version = "0.6", optional = true }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring"] }
 rustls-platform-verifier = { version = "0.7", optional = true }
 rfd = { version = "0.18", optional = true, default-features = false }
@@ -75,7 +76,8 @@ zeroize = { version = "1", optional = true }
 libloading = { version = "0.8", optional = true }
 windows = { version = "0.62", optional = true, features = [
     "Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
-    "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_Threading",
+    "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock", "Win32_System_Threading",
     "Win32_System_LibraryLoader",
     "Win32_Devices_Display", "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_System_Registry", "Win32_System_IO", "Win32_System_Ioctl", "Win32_Storage_FileSystem",

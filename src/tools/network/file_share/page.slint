@@ -1,0 +1,562 @@
+import { ListView } from "std-widgets.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Action, Button, Check, Field, IconButton, Label, Surface } from "../../../ui/controls.slint";
+import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct ShareRow {
+    id: string,
+    name: string,
+    path: string,
+    kind: string,
+    kind-code: int,
+    available: bool,
+    status: string,
+}
+
+export struct ShareEndpoint {
+    family: string,
+    url: string,
+}
+
+export struct ShareEndpointRow {
+    first: ShareEndpoint,
+    second: ShareEndpoint,
+    has-second: bool,
+}
+
+export struct ShareTransfer {
+    file: string,
+    source: string,
+    progress: float,
+    sent: string,
+    total: string,
+    speed: string,
+    state: string,
+    active: bool,
+    kind: string,
+}
+
+export global FileShare {
+    in-out property <string> port-text;
+    in-out property <bool> allow-external;
+    in property <[ShareRow]> shares;
+    in property <[string]> trusted-cidrs;
+    in property <[ShareEndpointRow]> endpoint-rows;
+    in property <[ShareTransfer]> transfers;
+    in property <int> visitors;
+    in property <int> active-downloads;
+    in-out property <int> status: 0;
+    in property <string> message;
+    in-out property <bool> rules-open;
+    in-out property <string> rules-text;
+    in property <string> rules-error;
+    in-out property <bool> confirm-stop;
+    in property <string> stop-text;
+    in-out property <bool> edit-open;
+    in-out property <string> edit-name;
+    in-out property <string> edit-path;
+    in-out property <string> edit-kind;
+    in property <string> edit-error;
+    callback action(string);
+    callback port-edit(string);
+    callback external-toggle(bool);
+}
+
+component EndpointLink inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    out property <bool> hovered: area.has-hover;
+    out property <bool> focused: keys.has-focus;
+    callback clicked();
+    height: 24px;
+    border-radius: 5px;
+    border-width: focused ? 1px : 0px;
+    border-color: Theme.ring;
+    background: hovered || focused ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: keys;
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Label {
+        x: 7px;
+        width: parent.width - 14px;
+        text: root.text;
+        color: root.hovered || root.focused ? Theme.ink : Theme.body;
+        font-size: Theme.type-caption;
+        horizontal-alignment: left;
+    }
+}
+
+component ShareEndpointItem inherits HorizontalLayout {
+    in property <ShareEndpoint> endpoint;
+    horizontal-stretch: 1;
+    height: 24px;
+    padding-right: 10px;
+    spacing: 4px;
+    cross-axis-alignment: center;
+    Rectangle {
+        width: 34px;
+        height: 24px;
+        border-radius: 3px;
+        background: Theme.hover;
+        border-width: 1px;
+        border-color: Theme.outline;
+        Label {
+            width: parent.width;
+            height: parent.height;
+            text: endpoint.family;
+            color: Theme.secondary;
+            font-size: Theme.type-caption;
+            horizontal-alignment: center;
+        }
+    }
+    link := EndpointLink {
+        horizontal-stretch: 1;
+        text: endpoint.url;
+        label: I18n.t("share.open_address") + ": " + endpoint.url;
+        clicked => { FileShare.action("open:" + endpoint.url); }
+    }
+    IconButton {
+        width: 24px; height: 24px;
+        icon: "\u{e8c8}";
+        label: I18n.t("share.copy_address");
+        tip: "";
+        clicked => { Tools.copy(endpoint.url); }
+    }
+}
+
+export component FileSharePage inherits Rectangle {
+    private property <bool> editable: FileShare.status == 0 || FileShare.status == 4;
+    private property <bool> running: FileShare.status == 2;
+    private property <bool> can-toggle: FileShare.status == 0 || FileShare.status == 2 || FileShare.status == 4;
+    private property <string> action-text:
+        FileShare.status == 2 ? I18n.t("share.stop")
+        : FileShare.status == 0 || FileShare.status == 4 ? I18n.t("share.start")
+        : root.status-text;
+    private property <string> action-icon:
+        FileShare.status == 2 ? "\u{e71a}"
+        : FileShare.status == 0 || FileShare.status == 4 ? "\u{e768}"
+        : "\u{e769}";
+    private property <string> status-text:
+        FileShare.status == 1 ? I18n.t("share.starting")
+        : FileShare.status == 2 ? I18n.t("share.running")
+        : FileShare.status == 3 ? I18n.t("share.stopping")
+        : FileShare.status == 4 ? I18n.t("share.failed")
+        : I18n.t("share.stopped");
+    changed visible => { if (self.visible) { FileShare.action("refresh"); } }
+    Timer {
+        interval: 500ms;
+        running: root.visible && (FileShare.status == 2 || FileShare.status == 3 || FileShare.active-downloads > 0);
+        triggered => { FileShare.action("tick"); }
+    }
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.file_share");
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: FileShare.status == 2 ? #25855a
+                    : FileShare.status == 1 || FileShare.status == 3 ? #b98519
+                    : FileShare.status == 4 ? Theme.ink : Theme.disabled;
+            }
+            Label {
+                visible: FileShare.status != 1 && FileShare.status != 3;
+                text: root.status-text;
+                color: FileShare.status == 2 ? Theme.ink : Theme.secondary;
+                font-size: Theme.type-caption;
+            }
+            Button {
+                text: root.action-text;
+                icon: root.action-icon;
+                primary: root.editable;
+                enabled: root.can-toggle;
+                clicked => {
+                    if root.running {
+                        FileShare.action("stop");
+                    } else {
+                        FileShare.action("start");
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 34px;
+            spacing: 10px;
+            cross-axis-alignment: center;
+            Label { width: 58px; text: I18n.t("share.port"); color: Theme.secondary; }
+            Field {
+                width: 100px;
+                text <=> FileShare.port-text;
+                read-only: !root.editable;
+                placeholder: "8080";
+                edited(value) => { FileShare.port-edit(value); }
+            }
+            Check {
+                text: I18n.t("share.allow_external");
+                checked <=> FileShare.allow-external;
+                toggled(value) => { FileShare.external-toggle(value); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: I18n.t("share.access_rules");
+                icon: "\u{e72e}";
+                clicked => { FileShare.action("edit-rules"); }
+            }
+        }
+
+        Surface {
+            height: 232px;
+            VerticalLayout {
+                spacing: 0px;
+                HorizontalLayout {
+                    height: 46px;
+                    padding-left: 14px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Label {
+                        text: I18n.t("share.items");
+                        color: Theme.ink;
+                        font-weight: Theme.weight-strong;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: I18n.t("share.add_file");
+                        icon: "\u{e8a5}";
+                        enabled: FileShare.shares.length < 128;
+                        clicked => { FileShare.action("add-file"); }
+                    }
+                    Button {
+                        text: I18n.t("share.add_directory");
+                        icon: "\u{e8b7}";
+                        enabled: FileShare.shares.length < 128;
+                        clicked => { FileShare.action("add-directory"); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.divider; }
+                HorizontalLayout {
+                    height: 30px;
+                    padding-left: 14px;
+                    padding-right: 76px;
+                    spacing: 10px;
+                    Label { min-width: 100px; preferred-width: 0px; horizontal-stretch: 2; text: I18n.t("share.display_name"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    if root.width >= 750px: Label { min-width: 120px; preferred-width: 0px; horizontal-stretch: 3; text: I18n.t("share.source_path"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { width: 44px; text: I18n.t("share.kind"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { width: 72px; text: I18n.t("share.status"); color: Theme.secondary; font-size: Theme.type-caption; }
+                }
+                if FileShare.shares.length == 0 : Rectangle {
+                    Rectangle {
+                        vertical-stretch: 1;
+                        Label {
+                            text: I18n.t("share.empty");
+                            color: Theme.muted;
+                        }
+                    }
+                }
+                if FileShare.shares.length > 0 : list := ListView {
+                        vertical-stretch: 1;
+                        content-width: self.visible-width;
+                        horizontal-scrollbar-policy: always-off;
+                        for row[index] in FileShare.shares: Rectangle {
+                            width: list.visible-width;
+                            height: 52px;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 8px;
+                                spacing: 10px;
+                                cross-axis-alignment: center;
+                                Label {
+                                    min-width: 100px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 2;
+                                    text: row.name;
+                                    color: Theme.ink;
+                                }
+                                if root.width >= 750px: Label {
+                                    min-width: 120px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 3;
+                                    text: row.path;
+                                    color: Theme.secondary;
+                                    font-size: Theme.type-caption;
+                                }
+                                Label { width: 44px; text: row.kind; color: Theme.secondary; }
+                                Label {
+                                    width: 72px;
+                                    text: row.status;
+                                    color: row.available ? Theme.body : Theme.disabled;
+                                    font-size: Theme.type-caption;
+                                }
+                                IconButton {
+                                    width: 30px; height: 30px;
+                                    icon: "\u{e70f}";
+                                    label: I18n.t("share.edit");
+                                    enabled: root.editable || root.running;
+                                    clicked => { FileShare.action("edit:" + row.id); }
+                                }
+                                IconButton {
+                                    width: 30px; height: 30px;
+                                    icon: "\u{e74d}";
+                                    label: I18n.t("share.remove");
+                                    enabled: FileShare.status != 1 && FileShare.status != 3;
+                                    clicked => { FileShare.action("remove:" + row.id); }
+                                }
+                            }
+                            Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: Theme.divider; }
+                        }
+                }
+            }
+        }
+
+        if FileShare.endpoint-rows.length > 0 : VerticalLayout {
+            vertical-stretch: 0;
+            spacing: 0px;
+            for row in FileShare.endpoint-rows : HorizontalLayout {
+                height: 24px;
+                spacing: 0px;
+                ShareEndpointItem {
+                    endpoint: row.first;
+                    horizontal-stretch: 1;
+                }
+                if row.has-second : ShareEndpointItem {
+                    endpoint: row.second;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        Surface {
+            vertical-stretch: 1;
+            min-height: 180px;
+            VerticalLayout {
+                spacing: 0px;
+                HorizontalLayout {
+                    height: 42px;
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+                    Label { horizontal-stretch: 1; text: I18n.t("share.transfers"); color: Theme.ink; font-weight: Theme.weight-strong; }
+                    Label { text: I18n.t("share.visitors"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { text: "" + FileShare.visitors; color: Theme.ink; font-weight: Theme.weight-strong; }
+                    Label { text: I18n.t("share.active_downloads"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { text: "" + FileShare.active-downloads; color: Theme.ink; font-weight: Theme.weight-strong; }
+                }
+                Rectangle { height: 1px; background: Theme.divider; }
+                HorizontalLayout {
+                    height: 28px;
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    Label { width: 200px; text: I18n.t("share.file"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { min-width: 160px; preferred-width: 160px; horizontal-stretch: 2; text: I18n.t("share.source"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { min-width: 120px; horizontal-stretch: 2; text: I18n.t("share.progress"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { width: 72px; text: I18n.t("share.speed"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { width: 82px; text: I18n.t("share.state"); color: Theme.secondary; font-size: Theme.type-caption; }
+                }
+                if FileShare.transfers.length == 0 : Rectangle {
+                    Rectangle {
+                        vertical-stretch: 1;
+                        Label { text: I18n.t("share.no_transfers"); color: Theme.muted; }
+                    }
+                }
+                if FileShare.transfers.length > 0 : transfers := ListView {
+                        vertical-stretch: 1;
+                        content-width: self.visible-width;
+                        horizontal-scrollbar-policy: always-off;
+                        for transfer in FileShare.transfers: Rectangle {
+                            width: transfers.visible-width;
+                            height: 52px;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                cross-axis-alignment: center;
+                                VerticalLayout {
+                                    width: 200px;
+                                    Label {
+                                        horizontal-stretch: 1;
+                                        text: transfer.file;
+                                        color: Theme.ink;
+                                        if transfer.file != "": Tooltip { text: @markdown("\{transfer.file}"); }
+                                    }
+                                    if transfer.kind != "": Label { horizontal-stretch: 1; text: transfer.kind; color: Theme.secondary; font-size: Theme.type-caption; }
+                                }
+                                Label {
+                                    min-width: 160px;
+                                    preferred-width: 160px;
+                                    horizontal-stretch: 2;
+                                    text: transfer.source;
+                                    color: Theme.secondary;
+                                    font-size: Theme.type-caption;
+                                    if transfer.source != "": Tooltip { text: @markdown("\{transfer.source}"); }
+                                }
+                                Rectangle {
+                                    min-width: 120px;
+                                    horizontal-stretch: 2;
+                                    height: 30px;
+                                    Label { y: 0px; text: transfer.sent + " / " + transfer.total; color: Theme.body; font-size: Theme.type-caption; }
+                                    Rectangle {
+                                        x: 0px; y: 21px; height: 3px; width: parent.width;
+                                        border-radius: 2px; background: Theme.divider;
+                                        Rectangle { x: 0px; width: parent.width * clamp(transfer.progress, 0, 1); height: 3px; border-radius: 2px; background: transfer.active ? Theme.ink : Theme.control; }
+                                    }
+                                }
+                                Label { width: 72px; text: transfer.speed; color: Theme.secondary; font-size: Theme.type-caption; }
+                                Label { width: 82px; text: transfer.state; color: transfer.active ? Theme.ink : Theme.secondary; font-size: Theme.type-caption; }
+                            }
+                            Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: Theme.divider; }
+                        }
+                }
+            }
+        }
+        Label {
+            height: 22px;
+            text: FileShare.message;
+            color: Theme.secondary;
+            font-size: Theme.type-caption;
+        }
+    }
+
+    if FileShare.edit-open : Rectangle {
+        x: 0; y: 0;
+        width: parent.width; height: parent.height;
+        background: Theme.overlay;
+        Surface {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(540px, parent.width - 40px);
+            height: 270px;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Label { text: I18n.t("share.edit_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
+                Label { text: I18n.t("share.display_name"); color: Theme.secondary; font-size: Theme.type-caption; }
+                Field {
+                    text <=> FileShare.edit-name;
+                    read-only: !root.editable && !root.running;
+                    placeholder: I18n.t("share.display_name");
+                }
+                HorizontalLayout {
+                    height: 18px;
+                    Label { horizontal-stretch: 1; text: I18n.t("share.source_path"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    Label { text: FileShare.edit-kind; color: Theme.secondary; font-size: Theme.type-caption; }
+                }
+                HorizontalLayout {
+                    height: 32px;
+                    spacing: 8px;
+                    Field {
+                        horizontal-stretch: 1;
+                        text <=> FileShare.edit-path;
+                        read-only: true;
+                        placeholder: I18n.t("share.source_path");
+                    }
+                    Button {
+                        text: I18n.t("share.replace_path");
+                        icon: "\u{e8b7}";
+                        enabled: root.editable || root.running;
+                        clicked => { FileShare.action("edit-choose-path"); }
+                    }
+                }
+                Label { height: 18px; text: FileShare.edit-error; color: Theme.secondary; font-size: Theme.type-caption; }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("edit-cancel"); } }
+                    Button {
+                        text: I18n.t("share.save");
+                        primary: true;
+                        enabled: root.editable || root.running;
+                        clicked => { FileShare.action("edit-save"); }
+                    }
+                }
+            }
+        }
+    }
+
+    if FileShare.rules-open : Rectangle {
+        x: 0; y: 0;
+        width: parent.width; height: parent.height;
+        background: Theme.overlay;
+        Surface {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(520px, parent.width - 40px);
+            height: 286px;
+            VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    Label { text: I18n.t("share.rules_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
+                    Label { text: I18n.t("share.rules_hint"); color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap; }
+                    Surface {
+                        vertical-stretch: 1;
+                        TextInput {
+                            x: 10px; y: 8px;
+                            width: parent.width - 20px;
+                            height: parent.height - 16px;
+                            single-line: false;
+                            text <=> FileShare.rules-text;
+                            wrap: no-wrap;
+                            vertical-alignment: top;
+                            color: Theme.ink;
+                            font-family: "Consolas";
+                            font-size: Theme.type-body;
+                            selection-background-color: Theme.ink;
+                            selection-foreground-color: Theme.canvas;
+                            accessible-label: I18n.t("share.rules_title");
+                        }
+                    }
+                    Label { height: 18px; text: FileShare.rules-error; color: Theme.secondary; font-size: Theme.type-caption; }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("cancel-rules"); } }
+                        Button { text: I18n.t("share.save"); primary: true; clicked => { FileShare.action("save-rules"); } }
+                    }
+            }
+        }
+    }
+
+    if FileShare.confirm-stop : Rectangle {
+        x: 0; y: 0;
+        width: parent.width; height: parent.height;
+        background: Theme.overlay;
+        Surface {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(430px, parent.width - 40px);
+            height: 156px;
+            VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+                    Label { text: I18n.t("share.stop_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
+                    Label { text: FileShare.stop-text; color: Theme.secondary; wrap: word-wrap; }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("cancel-stop"); } }
+                        Button { text: I18n.t("share.stop"); primary: true; clicked => { FileShare.action("confirm-stop"); } }
+                    }
+            }
+        }
+    }
+}

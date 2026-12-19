@@ -497,6 +497,93 @@ pub struct WindowInfoSettings {
     pub hexadecimal: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileShareSettings {
+    pub port: u16,
+    pub allow_external: bool,
+    pub trusted_cidrs: Vec<String>,
+    pub shares: Vec<SharedPath>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedPath {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub kind: SharedPathKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SharedPathKind {
+    Directory,
+    File,
+}
+
+impl Default for FileShareSettings {
+    fn default() -> Self {
+        Self {
+            port: 8080,
+            allow_external: false,
+            trusted_cidrs: Vec::new(),
+            shares: Vec::new(),
+        }
+    }
+}
+
+impl FileShareSettings {
+    pub(crate) fn validate(&mut self) -> bool {
+        let mut invalid = false;
+        if self.port == 0 {
+            self.port = 8080;
+            invalid = true;
+        }
+        if self.trusted_cidrs.len() > 128 || self.shares.len() > 128 {
+            self.trusted_cidrs.truncate(128);
+            self.shares.truncate(128);
+            invalid = true;
+        }
+        let mut canonical = Vec::new();
+        for text in &self.trusted_cidrs {
+            match super::cidr::Cidr::parse(text) {
+                Ok(cidr) => {
+                    let text = cidr.to_string();
+                    if !canonical.contains(&text) {
+                        canonical.push(text);
+                    }
+                }
+                Err(()) => invalid = true,
+            }
+        }
+        if canonical != self.trusted_cidrs {
+            self.trusted_cidrs = canonical;
+            invalid = true;
+        }
+        let mut ids = std::collections::HashSet::new();
+        self.shares.retain(|share| {
+            let valid = !share.id.trim().is_empty()
+                && share.id.len() <= 128
+                && !share.id.chars().any(char::is_control)
+                && share
+                    .id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+                && !share.name.trim().is_empty()
+                && share.name.len() <= 512
+                && !share.name.chars().any(char::is_control)
+                && !share.path.is_empty()
+                && share.path.len() <= 32_768
+                && !share.path.contains('\0')
+                && ids.insert(share.id.clone());
+            if !valid {
+                invalid = true;
+            }
+            valid
+        });
+        invalid
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PortProtocol {

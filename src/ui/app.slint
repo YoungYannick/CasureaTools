@@ -34,7 +34,9 @@ import { Lorem, LoremPage } from "../tools/generate/lorem/page.slint";
 import { SshKey, SshKeyPage } from "../tools/generate/ssh_key/page.slint";
 import { Strings, StringsPage, StringsFrequency } from "../tools/text/strings/page.slint";
 import { ApiWorkbench, ApiPage, ApiTab, ApiNode, ApiRow, ApiField } from "../tools/network/api/page.slint";
+import { FileShare, FileSharePage, ShareRow, ShareEndpoint, ShareTransfer } from "../tools/network/file_share/page.slint";
 export { ApiWorkbench, ApiTab, ApiNode, ApiRow, ApiField }
+export { FileShare, ShareRow, ShareEndpoint, ShareTransfer }
 export { Strings, StringsFrequency }
 export { Gzip, Lorem }
 export { SshKey }
@@ -198,6 +200,11 @@ export component AppWindow inherits Window {
             AsnPage { visible: root.page.id == "asn_cidr"; }
             PortPage { visible: root.page.id == "open_port"; }
             ApiPage { visible: root.page.id == "api"; }
+            FileSharePage {
+                visible: root.page.id == "file_share";
+                width: parent.width;
+                height: parent.height;
+            }
             WindowInspectorPage { visible: root.page.id == "window_info"; }
             ImageCompressPage { visible: root.page.id == "image_compress"; }
             ImageConvertPage { visible: root.page.id == "image_convert"; }

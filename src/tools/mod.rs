@@ -10,9 +10,10 @@ mod text;
 mod transform;
 
 use crate::services::config::{
-    Base64Alphabet, HashOutput, PortProtocol, SshAlgorithm, TextEncoding, TimestampZone,
-    ToolPreferences, UrlMode, UuidVersion,
+    Base64Alphabet, FileShareSettings, HashOutput, PortProtocol, SshAlgorithm, TextEncoding,
+    TimestampZone, ToolPreferences, UrlMode, UuidVersion,
 };
+use crate::services::path_service::Paths;
 pub use crate::services::{
     encoding::{decode, encode},
     jobs::Jobs,
@@ -99,10 +100,27 @@ pub(crate) fn self_check() -> Result<(), &'static str> {
     codec::gzip::self_check().map_err(|issue| issue.key)?;
     generate::lorem::self_check().map_err(|issue| issue.key)?;
     generate::ssh_key::self_check().map_err(|issue| issue.key)?;
+    network::file_share::self_check()?;
     Ok(())
 }
 
-pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
+pub struct ToolsSession {
+    file_share: network::file_share::Session,
+}
+
+impl ToolsSession {
+    pub fn shutdown(&self) {
+        self.file_share.shutdown();
+    }
+}
+
+pub fn install(
+    app: &AppWindow,
+    jobs: &Jobs,
+    preferences: &ToolPreferences,
+    share_settings: &FileShareSettings,
+    paths: &Paths,
+) -> ToolsSession {
     let api = app.global::<Tools>();
     api.set_encodings(model(
         crate::services::encoding::NAMES
@@ -147,10 +165,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs, preferences: &ToolPreferences) {
     codec::base64_image::install(app, jobs);
     text::diff::install(app, jobs);
     text::strings::install(app, jobs);
-    network::install(app, jobs);
+    let file_share = network::install(app, jobs, share_settings, paths);
     system::install(app, jobs);
     image::install(app, jobs);
     sync_preferences(app, preferences);
+    ToolsSession { file_share }
 }
 
 pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {

@@ -1,5 +1,7 @@
+pub mod cidr;
 pub mod config;
 pub mod encoding;
+pub mod file_share_store;
 pub mod instance;
 pub mod jobs;
 pub mod locale;

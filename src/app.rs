@@ -3,6 +3,7 @@ mod navigation;
 
 use crate::platform::system_info::{HardwareSnapshot, collect, uptime_seconds};
 use crate::services::config::{Config, ConfigWarning, LogLevel, Theme, Window as WindowConfig};
+use crate::services::file_share_store::{self, LoadWarning};
 use crate::services::instance::Instance;
 use crate::services::jobs::Jobs;
 use crate::services::locale::Locale;
@@ -151,6 +152,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
         })?;
     }
+    let (file_share_settings, file_share_warning) = match file_share_store::load(&paths) {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = logger.write(
+                LogLevel::Error,
+                "share.settings.load.failed",
+                &[("error_kind", &format!("{:?}", error.kind()))],
+            );
+            (Default::default(), Some(LoadWarning::Unavailable))
+        }
+    };
     let runtime = Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
@@ -193,18 +205,36 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         sender.clone(),
         jobs.clone(),
     );
-    let preferences = state.borrow().config.tools.clone();
-    crate::tools::install(&app, &jobs, &preferences);
-    let api_session = crate::tools::network::api::install(&app, &jobs, &state.borrow().paths);
+    let (tools_session, api_session) =
+        install_tool_sessions(&app, &jobs, &file_share_settings, &state);
 
-    let (config_warning_text, locale_warning_text) = {
+    let (config_warning_text, file_share_warning_text, locale_warning_text) = {
         let state = state.borrow();
+        let file_share = file_share_warning.map(|warning| match warning {
+            LoadWarning::Recovered(name) => state
+                .locale
+                .tr("share.notice_recovered")
+                .replace("{name}", &name),
+            LoadWarning::Reset(name) => state
+                .locale
+                .tr("share.notice_reset")
+                .replace("{name}", &name),
+            LoadWarning::InvalidFields => state.locale.tr("share.notice_invalid"),
+            LoadWarning::NewerVersion(schema) => state
+                .locale
+                .tr("share.notice_newer")
+                .replace("{schema}", &schema.to_string()),
+            LoadWarning::Unavailable => state.locale.tr("share.notice_unavailable"),
+        });
         (
             config_warning.map(|warning| format_config_warning(&state.locale, warning)),
+            file_share,
             locale_warnings.join("\n"),
         )
     };
     if let Some(warning) = config_warning_text {
+        notify(&app, &state, warning);
+    } else if let Some(warning) = file_share_warning_text {
         notify(&app, &state, warning);
     } else if !locale_warning_text.is_empty() {
         notify(&app, &state, locale_warning_text);
@@ -239,6 +269,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _timer = start_timers(&app, &state, receiver);
     let result = slint::run_event_loop();
     jobs.shutdown();
+    tools_session.shutdown();
     let api_save = api_session.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));
     api_save?;
@@ -254,6 +285,24 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         &[("elapsed_ms", &started.elapsed().as_millis().to_string())],
     );
     Ok(())
+}
+
+fn install_tool_sessions(
+    app: &AppWindow,
+    jobs: &Jobs,
+    file_share_settings: &crate::services::config::FileShareSettings,
+    state: &SharedState,
+) -> (
+    crate::tools::ToolsSession,
+    crate::tools::network::api::Session,
+) {
+    let (preferences, paths) = {
+        let state = state.borrow();
+        (state.config.tools.clone(), state.paths.clone())
+    };
+    let tools_session = crate::tools::install(app, jobs, &preferences, file_share_settings, &paths);
+    let api_session = crate::tools::network::api::install(app, jobs, &paths);
+    (tools_session, api_session)
 }
 
 fn self_check(paths: &Paths, logger: &Logger) -> Result<(), Box<dyn std::error::Error>> {
@@ -1150,6 +1199,49 @@ pub(crate) fn verify_logging_preferences() {
     assert!(log.contains("config.save.failed"));
     assert!(log.contains("preferences.reset"));
     assert!(!log.contains(paths.root.to_str().unwrap()));
+}
+
+#[cfg(test)]
+pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
+    use crate::services::path_service::fixture;
+
+    let (_dir, paths) = fixture();
+    let logger = Logger::new(paths.clone(), LogLevel::Info);
+    let state = Rc::new(RefCell::new(State {
+        instance: Instance::acquire(&paths).unwrap().unwrap(),
+        paths: paths.clone(),
+        logger: logger.clone(),
+        config: Config::default(),
+        locale: Locale::builtins(),
+        snapshot: None,
+        generation: 0,
+        collector_in_flight: false,
+        busy: false,
+        closing: false,
+        notice_until: None,
+        geometry_changed: None,
+        tool_settings_changed: None,
+        last_geometry: None,
+    }));
+    let app = AppWindow::new().unwrap();
+    initialize_window(&app, &state);
+    let jobs = Jobs::new(&app, runtime.clone()).with_logger(logger);
+    let (sender, _receiver) = mpsc::unbounded_channel();
+    register_callbacks(&app, &state, runtime.clone(), sender, jobs.clone());
+    let (tools_session, api_session) = install_tool_sessions(
+        &app,
+        &jobs,
+        &crate::services::config::FileShareSettings::default(),
+        &state,
+    );
+    assert!(
+        state.borrow().tool_settings_changed.is_some(),
+        "时间戳工具安装时应通知设置已变更"
+    );
+    tools_session.shutdown();
+    api_session.shutdown().unwrap();
+    jobs.shutdown();
+    app.window().hide().unwrap();
 }
 
 #[cfg(test)]

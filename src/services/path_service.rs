@@ -12,6 +12,7 @@ pub struct Paths {
     pub logs: PathBuf,
     pub cache: PathBuf,
     pub work: PathBuf,
+    pub file_share: PathBuf,
 }
 
 impl Paths {
@@ -41,6 +42,7 @@ impl Paths {
             logs: data.join("logs"),
             cache: data.join("cache"),
             work: data.join("work"),
+            file_share: data.join("file-share"),
             root,
             data,
         };
@@ -51,6 +53,7 @@ impl Paths {
             &paths.logs,
             &paths.cache,
             &paths.work,
+            &paths.file_share,
         ] {
             match fs::create_dir(dir) {
                 Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
@@ -61,7 +64,7 @@ impl Paths {
         Ok(paths)
     }
 
-    pub(super) fn check_file(&self, path: &Path) -> io::Result<()> {
+    pub(crate) fn check_file(&self, path: &Path) -> io::Result<()> {
         // 写入前再次校验，覆盖程序运行期间目录被移动或替换的情况
         if !path.starts_with(&self.root) {
             return Err(invalid_path(path));

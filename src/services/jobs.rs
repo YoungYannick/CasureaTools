@@ -72,6 +72,10 @@ impl Jobs {
         self
     }
 
+    pub fn spawn(&self, future: impl std::future::Future<Output = ()> + Send + 'static) {
+        self.runtime.spawn(future);
+    }
+
     pub fn log(&self, level: LogLevel, event: &'static str, fields: &[(&'static str, &str)]) {
         if let Some(logger) = &self.logger {
             let _ = logger.write(level, event, fields);

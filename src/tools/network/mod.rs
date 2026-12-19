@@ -1,13 +1,20 @@
 pub(crate) mod api;
 mod asn_cidr;
+pub(crate) mod file_share;
 mod open_port;
 mod proxy_check;
 mod results;
 
 use super::Jobs;
 use crate::AppWindow;
+use crate::services::{config::FileShareSettings, path_service::Paths};
 
-pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
+pub(super) fn install(
+    app: &AppWindow,
+    jobs: &Jobs,
+    settings: &FileShareSettings,
+    paths: &Paths,
+) -> file_share::Session {
     // 沿用 Windows MSVC 构建环境，不增加 CMake 和 NASM 依赖
     #[expect(
         deprecated,
@@ -18,4 +25,5 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     results::install(app, jobs);
     asn_cidr::install(app, jobs);
     open_port::install(app, jobs);
+    file_share::install(app, jobs, settings, paths)
 }

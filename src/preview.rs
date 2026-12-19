@@ -142,6 +142,10 @@ fn frame(app: &AppWindow, name: &str, ms: u64) {
     slint::platform::update_timers_and_animations();
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
     app.window().request_redraw();
+    capture(app, name);
+}
+
+fn capture(app: &AppWindow, name: &str) {
     let image = app.window().take_snapshot().expect("离屏快照未生成");
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target/preview")
@@ -331,6 +335,7 @@ fn render_initial_pages_and_responsive_states() {
         .unwrap();
     crate::services::jobs::verify_logging_lifecycle(&app, runtime.handle());
     crate::app::verify_logging_preferences();
+    crate::app::verify_tool_installation_callbacks(runtime.handle());
     let (_log_dir, log_paths) = crate::services::path_service::fixture();
     let logger = crate::services::log::Logger::new(
         log_paths.clone(),
@@ -341,6 +346,8 @@ fn render_initial_pages_and_responsive_states() {
         &app,
         &jobs,
         &crate::services::config::ToolPreferences::default(),
+        &crate::services::config::FileShareSettings::default(),
+        &log_paths,
     );
     let api_session = crate::tools::network::api::install(&app, &jobs, &log_paths);
     api::check(&app, &jobs);
@@ -777,7 +784,14 @@ fn render_tools(app: &AppWindow, variant: &str) {
             assert_eq!(page.group_key, group.title_key);
             let name = format!("{}-{variant}", page.id);
             let window_info = page.id == "window_info";
+            let file_share = page.id == "file_share";
             app.set_page(page);
+            if file_share {
+                // 先让切换页面触发的刷新跑完，避免示例状态被真实空配置覆盖
+                slint::platform::update_timers_and_animations();
+                i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+                populate_file_share_preview(app, variant.starts_with("en"));
+            }
             if window_info {
                 let row = |key: &str, value: &str| crate::WindowInfoRow {
                     key: key.into(),
@@ -820,7 +834,26 @@ fn render_tools(app: &AppWindow, variant: &str) {
                 ]));
                 inspector.set_has_selection(true);
             }
-            snapshot(app, &name);
+            if file_share {
+                app.window().request_redraw();
+                capture(app, &name);
+                if variant == "zh-light" {
+                    let state = app.global::<crate::FileShare>();
+                    state.set_edit_name("项目资料".into());
+                    state.set_edit_path(r"D:\Workspace\Shared\项目资料".into());
+                    state.set_edit_kind("目录".into());
+                    state.set_edit_error("".into());
+                    state.set_edit_open(true);
+                    app.window().request_redraw();
+                    capture(app, "file_share-edit-zh-light");
+                    state.set_edit_open(false);
+                }
+            } else {
+                snapshot(app, &name);
+            }
+            if file_share {
+                clear_file_share_preview(app);
+            }
             if window_info {
                 let inspector = app.global::<crate::WindowInspector>();
                 inspector.invoke_cancel_or_clear();
@@ -835,4 +868,98 @@ fn render_tools(app: &AppWindow, variant: &str) {
             }
         }
     }
+}
+
+fn populate_file_share_preview(app: &AppWindow, english: bool) {
+    let label =
+        |zh: &'static str, en: &'static str| -> &'static str { if english { en } else { zh } };
+    let state = app.global::<crate::FileShare>();
+    state.set_status(2);
+    state.set_port_text("8080".into());
+    state.set_allow_external(true);
+    state.set_visitors(3);
+    state.set_active_downloads(2);
+    let endpoint = |family: &str, url: &str| crate::ShareEndpoint {
+        family: family.into(),
+        url: url.into(),
+    };
+    state.set_endpoint_rows(crate::tools::model(vec![
+        crate::ShareEndpointRow {
+            first: endpoint("IPv4", "http://192.168.1.20:8080/"),
+            second: endpoint("IPv6", "http://[fd12:3456:789a::20]:8080/"),
+            has_second: true,
+        },
+        crate::ShareEndpointRow {
+            first: endpoint("IPv6", "http://[2409:8a04:5f12:39a0::20]:8080/"),
+            second: endpoint("", ""),
+            has_second: false,
+        },
+    ]));
+    state.set_shares(crate::tools::model(vec![
+        crate::ShareRow {
+            id: "docs".into(),
+            name: "项目资料".into(),
+            path: r"D:\Workspace\Shared\项目资料".into(),
+            kind: label("目录", "Folder").into(),
+            kind_code: 0,
+            available: true,
+            status: label("可用", "Available").into(),
+        },
+        crate::ShareRow {
+            id: "release".into(),
+            name: "发布说明".into(),
+            path: r"D:\Workspace\Shared\发布说明.md".into(),
+            kind: label("文件", "File").into(),
+            kind_code: 1,
+            available: true,
+            status: label("可用", "Available").into(),
+        },
+    ]));
+    state.set_transfers(crate::tools::model(vec![
+        crate::ShareTransfer {
+            file: "2026年度华东区域渠道合作方案与最终发布版设计规范.pdf".into(),
+            source: "192.168.1.42".into(),
+            progress: 0.64,
+            sent: "64.0 MiB".into(),
+            total: "100.0 MiB".into(),
+            speed: "18.6 MiB/s".into(),
+            state: label("传输中", "Transferring").into(),
+            active: true,
+            kind: label("下载", "Download").into(),
+        },
+        crate::ShareTransfer {
+            file: "演示视频.mp4".into(),
+            source: "192.168.1.31".into(),
+            progress: 0.28,
+            sent: "8.4 MiB".into(),
+            total: "30.0 MiB".into(),
+            speed: "2.1 MiB/s".into(),
+            state: label("传输中", "Transferring").into(),
+            active: true,
+            kind: label("预览", "Preview").into(),
+        },
+        crate::ShareTransfer {
+            file: "更新日志.txt".into(),
+            source: "192.168.1.18".into(),
+            progress: 1.0,
+            sent: "12.4 KiB".into(),
+            total: "12.4 KiB".into(),
+            speed: "—".into(),
+            state: label("传输完成", "Sent").into(),
+            active: false,
+            kind: label("下载", "Download").into(),
+        },
+    ]));
+}
+
+fn clear_file_share_preview(app: &AppWindow) {
+    let state = app.global::<crate::FileShare>();
+    state.set_edit_open(false);
+    state.set_edit_error("".into());
+    state.set_status(0);
+    state.set_visitors(0);
+    state.set_active_downloads(0);
+    state.set_endpoint_rows(crate::tools::model(vec![]));
+    state.set_shares(crate::tools::model(vec![]));
+    state.set_transfers(crate::tools::model(vec![]));
 }
