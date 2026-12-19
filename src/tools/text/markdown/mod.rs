@@ -300,6 +300,8 @@ struct PreparedBlock {
     image_height: i32,
     run_start: i32,
     run_count: i32,
+    line_start: i32,
+    line_count: i32,
     table_cell_start: i32,
     table_cell_count: i32,
     table_columns: i32,
@@ -311,6 +313,8 @@ struct PreparedBlock {
 struct Prepared {
     blocks: Vec<PreparedBlock>,
     runs: Vec<PreparedRun>,
+    // 每个 ANSI 行在 runs 中的起始位置，行内容本身仍在 runs 中按序排列
+    ansi_line_starts: Vec<i32>,
     table_cells: Vec<PreparedTableCell>,
     tab_items: Vec<PreparedTabItem>,
 }
@@ -414,6 +418,7 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
 
     let mut blocks = Vec::with_capacity(source_blocks.len());
     let mut runs = Vec::new();
+    let mut ansi_line_starts = Vec::new();
     let mut table_cells = Vec::new();
     let mut tab_items = Vec::new();
     for (index, block) in source_blocks.into_iter().enumerate() {
@@ -422,21 +427,46 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
             .as_ref()
             .map_or((0, 0), |(_, width, height)| (*width as i32, *height as i32));
         let run_start = runs.len() as i32;
-        for span in &block.ansi {
-            runs.push(PreparedRun {
-                text: span.text.clone(),
-                foreground: span.foreground,
-                background: span.background,
-                bold: span.bold,
-                dim: span.dim,
-                italic: span.italic,
-                underline: span.underline,
-                inverse: span.inverse,
-                hidden: span.hidden,
-                strike: span.strike,
-                overline: span.overline,
-            });
+        let line_start = ansi_line_starts.len() as i32;
+        if block.kind == parser::ANSI {
+            ansi_line_starts.push(runs.len() as i32);
+            for span in &block.ansi {
+                if span.text.contains('\n') {
+                    ansi_line_starts.push(runs.len() as i32);
+                }
+                runs.push(PreparedRun {
+                    text: span.text.clone(),
+                    foreground: span.foreground,
+                    background: span.background,
+                    bold: span.bold,
+                    dim: span.dim,
+                    italic: span.italic,
+                    underline: span.underline,
+                    inverse: span.inverse,
+                    hidden: span.hidden,
+                    strike: span.strike,
+                    overline: span.overline,
+                });
+            }
+            ansi_line_starts.push(runs.len() as i32);
+        } else {
+            for span in &block.ansi {
+                runs.push(PreparedRun {
+                    text: span.text.clone(),
+                    foreground: span.foreground,
+                    background: span.background,
+                    bold: span.bold,
+                    dim: span.dim,
+                    italic: span.italic,
+                    underline: span.underline,
+                    inverse: span.inverse,
+                    hidden: span.hidden,
+                    strike: span.strike,
+                    overline: span.overline,
+                });
+            }
         }
+        let line_count = (ansi_line_starts.len() as i32 - line_start).saturating_sub(1);
         let run_count = block.ansi.len() as i32;
         let table_cell_start = table_cells.len() as i32;
         let table_cell_count = block.table_cells.len() as i32;
@@ -485,6 +515,8 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
             image_height,
             run_start,
             run_count,
+            line_start,
+            line_count,
             table_cell_start,
             table_cell_count,
             table_columns: block.table_columns,
@@ -496,6 +528,7 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
     Prepared {
         blocks,
         runs,
+        ansi_line_starts,
         table_cells,
         tab_items,
     }
@@ -587,6 +620,8 @@ fn apply_prepared(app: &AppWindow, prepared: Prepared) {
                 image_height: block.image_height,
                 run_start: block.run_start,
                 run_count: block.run_count,
+                line_start: block.line_start,
+                line_count: block.line_count,
                 table_cell_start: block.table_cell_start,
                 table_cell_count: block.table_cell_count,
                 table_columns: block.table_columns,
@@ -598,6 +633,7 @@ fn apply_prepared(app: &AppWindow, prepared: Prepared) {
         .collect();
     let tool = app.global::<MarkdownTool>();
     tool.set_runs(model(runs));
+    tool.set_ansi_line_starts(model(prepared.ansi_line_starts));
     tool.set_table_cells(model(table_cells));
     tool.set_tab_items(model(tab_items));
     tool.set_blocks(model(blocks));
@@ -1283,6 +1319,28 @@ mod tests {
     #[test]
     fn invalid_image_payloads_are_reported_without_panicking() {
         assert!(decode_image(b"not an image").is_err());
+    }
+
+    #[test]
+    fn ansi_blocks_record_every_line_range() {
+        let source = "```ansi\n\\x1b[31m红\\x1b[0m\n\\x1b[32m绿\\x1b[0m\n```\n";
+        let rendered = parser::parse(source, false, true, &parser::ViewState::default()).unwrap();
+        let prepared = prepare(rendered, &Session::default());
+        let block = prepared
+            .blocks
+            .iter()
+            .find(|block| block.kind == parser::ANSI)
+            .unwrap();
+        assert_eq!(block.line_count, 2);
+        let first = block.line_start as usize;
+        let starts = &prepared.ansi_line_starts[first..first + 3];
+        assert_eq!(starts, [0, 1, 3]);
+        assert!(
+            prepared.runs
+                [block.run_start as usize..block.run_start as usize + block.run_count as usize]
+                .iter()
+                .any(|run| run.text == "\n")
+        );
     }
 
     #[test]

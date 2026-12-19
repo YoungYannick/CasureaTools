@@ -1587,21 +1587,29 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         let range = code.range.clone();
         if code.language.eq_ignore_ascii_case("ansi") && self.document.ansi {
             let lines = ansi::parse(&code.text).map_err(|_| Failure)?;
-            for spans in lines {
-                let count = spans.len();
-                if self.document.ansi_spans.saturating_add(count) > MAX_ANSI_SPANS {
-                    return Err(Failure);
+            let mut spans = Vec::new();
+            for (index, mut line) in lines.into_iter().enumerate() {
+                if index > 0 {
+                    spans.push(AnsiSpan {
+                        text: "\n".to_owned(),
+                        ..Default::default()
+                    });
                 }
-                self.document.ansi_spans += count;
-                let block = Block {
-                    kind: ANSI,
-                    indent: code.indent,
-                    quote: code.quote,
-                    ansi: spans,
-                    ..Default::default()
-                };
-                self.push_block(block, &range)?;
+                spans.append(&mut line);
             }
+            let count = spans.len();
+            if self.document.ansi_spans.saturating_add(count) > MAX_ANSI_SPANS {
+                return Err(Failure);
+            }
+            self.document.ansi_spans += count;
+            let block = Block {
+                kind: ANSI,
+                indent: code.indent,
+                quote: code.quote,
+                ansi: spans,
+                ..Default::default()
+            };
+            self.push_block(block, &range)?;
         } else {
             let block = Block {
                 kind: CODE,

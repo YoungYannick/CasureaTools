@@ -65,6 +65,8 @@ export struct MarkdownBlock {
     image-height: int,
     run-start: int,
     run-count: int,
+    line-start: int,
+    line-count: int,
     table-cell-start: int,
     table-cell-count: int,
     table-columns: int,
@@ -84,6 +86,7 @@ export global MarkdownTool {
     in property <string> issue;
     in property <[MarkdownBlock]> blocks;
     in property <[MarkdownRun]> runs;
+    in property <[int]> ansi-line-starts;
     in property <[MarkdownTableCell]> table-cells;
     in property <[MarkdownTabItem]> tab-items;
     in-out property <string> target-anchor;
@@ -265,11 +268,11 @@ component AnsiRun inherits Rectangle {
         ? (run.has-foreground ? run.foreground : Theme.ink)
         : root.original-background;
     width: content.preferred-width;
-    height: max(22px, content.preferred-height + 4px);
-    background: root.fill;
+    height: 20px;
+    clip: true;
     content := Text {
-        x: 0;
-        y: 1px;
+        x: 1px;
+        y: 2px;
         width: self.preferred-width;
         height: self.preferred-height;
         text: root.run.text;
@@ -281,26 +284,22 @@ component AnsiRun inherits Rectangle {
         opacity: root.run.dim ? 0.62 : 1;
         accessible-role: none;
     }
-    if root.run.underline: Rectangle {
-        x: 0;
-        y: parent.height - 3px;
-        width: parent.width;
-        height: 1px;
-        background: root.run.hidden ? transparent : root.foreground;
-    }
-    if root.run.strike: Rectangle {
-        x: 0;
-        y: parent.height / 2;
-        width: parent.width;
-        height: 1px;
-        background: root.run.hidden ? transparent : root.foreground;
-    }
-    if root.run.overline: Rectangle {
-        x: 0;
-        y: 1px;
-        width: parent.width;
-        height: 1px;
-        background: root.run.hidden ? transparent : root.foreground;
+    background: root.fill;
+}
+
+component AnsiLine inherits Rectangle {
+    in property <int> first;
+    in property <int> count;
+    width: runs.preferred-width;
+    height: 20px;
+    clip: true;
+    runs := HorizontalLayout {
+        width: self.preferred-width;
+        height: 20px;
+        spacing: 0px;
+        for offset in root.count: AnsiRun {
+            run: MarkdownTool.runs[root.first + offset];
+        }
     }
 }
 
@@ -458,11 +457,22 @@ component PreviewBlock inherits Rectangle {
             row-index: row;
         }
     }
+    ansi-measure := VerticalLayout {
+        visible: false;
+        width: max(1px, root.content-width - 16px);
+        padding: 8px;
+        spacing: 0px;
+        for line in root.block.line-count: ansi-line := AnsiLine {
+            first: MarkdownTool.ansi-line-starts[root.block.line-start + line];
+            count: MarkdownTool.ansi-line-starts[root.block.line-start + line + 1]
+                - MarkdownTool.ansi-line-starts[root.block.line-start + line];
+        }
+    }
     height: root.editing ? root.edit-height
         : root.block.kind == 5 ? 17px
         : root.block.kind == 7 || root.block.kind == 8 || root.block.kind == 9 ? 34px
         : root.block.kind == 11 ? 32px
-        : root.block.kind == 12 ? 32px
+        : root.block.kind == 12 ? max(38px, ansi-measure.preferred-height)
         : root.block.kind == 2 ? max(38px, code-measure.preferred-height)
         : root.block.kind == 6 ? max(44px, table-measure.preferred-height + 12px)
         : root.block.kind == 13 ? 112px
@@ -823,22 +833,25 @@ component PreviewBlock inherits Rectangle {
         border-width: 1px;
         border-color: Theme.divider;
         border-radius: 4px;
-        ansi-scroll := ScrollView {
-            x: 8px;
-            y: 6px;
-            width: parent.width - 16px;
-            height: parent.height - 12px;
-            horizontal-scrollbar-policy: as-needed;
-            vertical-scrollbar-policy: always-off;
-            content-width: max(self.visible-width, ansi-layout.preferred-width);
-            content-height: max(self.visible-height, ansi-layout.preferred-height);
-            ansi-layout := HorizontalLayout {
-                width: ansi-scroll.content-width;
-                height: self.preferred-height;
-                spacing: 0px;
-                cross-axis-alignment: center;
-                for offset in root.block.run-count: AnsiRun {
-                    run: MarkdownTool.runs[root.block.run-start + offset];
+        VerticalLayout {
+            padding: 8px;
+            spacing: 0px;
+            ansi-scroll := ScrollView {
+                width: parent.width;
+                height: parent.height;
+                horizontal-scrollbar-policy: as-needed;
+                vertical-scrollbar-policy: always-off;
+                content-width: max(self.visible-width, ansi-lines.preferred-width);
+                content-height: ansi-lines.preferred-height;
+                ansi-lines := VerticalLayout {
+                    width: ansi-scroll.content-width;
+                    height: self.preferred-height;
+                    spacing: 0px;
+                    for line in root.block.line-count: AnsiLine {
+                        first: MarkdownTool.ansi-line-starts[root.block.line-start + line];
+                        count: MarkdownTool.ansi-line-starts[root.block.line-start + line + 1]
+                            - MarkdownTool.ansi-line-starts[root.block.line-start + line];
+                    }
                 }
             }
         }
