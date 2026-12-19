@@ -207,16 +207,8 @@ mod tests {
         .unwrap();
         assert!(config.allows("100.64.1.200".parse().unwrap()));
         assert!(config.allows("203.0.113.4".parse().unwrap()));
-        assert!(config.allows(
-            "2409:8a04:5f12:39a0:defe:7ce8:203d:5a59"
-                .parse()
-                .unwrap()
-        ));
-        assert!(!config.allows(
-            "2409:8a04:5f12:39a0:defe:7ce8:203d:5a58"
-                .parse()
-                .unwrap()
-        ));
+        assert!(config.allows("2409:8a04:5f12:39a0:defe:7ce8:203d:5a59".parse().unwrap()));
+        assert!(!config.allows("2409:8a04:5f12:39a0:defe:7ce8:203d:5a58".parse().unwrap()));
         config.allow_external = true;
         assert!(config.allows("8.8.8.8".parse().unwrap()));
     }

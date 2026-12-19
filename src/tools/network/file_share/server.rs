@@ -2705,7 +2705,7 @@ mod tests {
             let (status, _, body) = exchange(
                 port,
                 &format!(
-                    "GET /view/shared/{name} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+                    "GET /view/shared/{name} HTTP/1.1\r\nHost: localhost\r\nAccept-Language: en-US\r\nConnection: close\r\n\r\n"
                 ),
             )
             .await;

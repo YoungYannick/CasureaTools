@@ -4,6 +4,7 @@ version = "0.0.9"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
+license = "MIT"
 
 [lib]
 name = "casurea_tools"
