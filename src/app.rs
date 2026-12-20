@@ -74,9 +74,6 @@ struct TrayRuntime {
     healthy: bool,
     failure_reported: bool,
     last_check: Option<Instant>,
-    registry_logged: bool,
-    registry_checked_at: Option<Instant>,
-    registry_error_reported: bool,
 }
 
 #[derive(Clone)]
@@ -850,9 +847,6 @@ fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
             runtime.healthy = false;
             runtime.failure_reported = false;
             runtime.last_check = None;
-            runtime.registry_logged = false;
-            runtime.registry_checked_at = None;
-            runtime.registry_error_reported = false;
         } else if runtime.tray.is_some() {
             let Some(mut tray) = runtime.tray.take() else {
                 unreachable!()
@@ -905,9 +899,6 @@ fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
                     runtime.status = Some(status);
                     runtime.healthy = true;
                     runtime.failure_reported = false;
-                    runtime.registry_logged = false;
-                    runtime.registry_checked_at = None;
-                    runtime.registry_error_reported = false;
                     active = true;
                     shared.borrow().log(
                         LogLevel::Info,
@@ -926,46 +917,6 @@ fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
                             &[("reason", &reason)],
                         );
                         failed = Some(error);
-                    }
-                }
-            }
-        }
-        if runtime.tray.is_some()
-            && runtime.healthy
-            && !runtime.registry_logged
-            && runtime
-                .registry_checked_at
-                .is_none_or(|checked| checked.elapsed() >= Duration::from_millis(500))
-        {
-            runtime.registry_checked_at = Some(Instant::now());
-            let Some(tray) = runtime.tray.as_ref() else {
-                unreachable!()
-            };
-            match tray.registry_keys() {
-                Ok(keys) if !keys.is_empty() => {
-                    runtime.registry_logged = true;
-                    runtime.registry_error_reported = false;
-                    for registry_key in keys {
-                        shared.borrow().log(
-                            LogLevel::Info,
-                            "application.tray.registry.created",
-                            &[
-                                ("registry_key", &registry_key),
-                                ("icon_guid", tray_guid_text()),
-                            ],
-                        );
-                    }
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    if !runtime.registry_error_reported {
-                        runtime.registry_error_reported = true;
-                        let reason = error.diagnostic().to_owned();
-                        shared.borrow().log(
-                            LogLevel::Warn,
-                            "application.tray.registry.observe.failed",
-                            &[("reason", &reason)],
-                        );
                     }
                 }
             }
@@ -1004,56 +955,10 @@ fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
 }
 
 fn shutdown_tray(tray: Tray, shared: &SharedState) {
-    let cleanup = tray.shutdown();
+    tray.shutdown();
     shared
         .borrow()
         .log(LogLevel::Info, "application.tray.removed", &[]);
-    match cleanup {
-        Ok(entries) if entries.is_empty() => shared.borrow().log(
-            LogLevel::Info,
-            "application.tray.registry.absent",
-            &[("icon_guid", tray_guid_text())],
-        ),
-        Ok(entries) => {
-            for entry in entries {
-                if entry.removed {
-                    shared.borrow().log(
-                        LogLevel::Info,
-                        "application.tray.registry.removed",
-                        &[
-                            ("registry_key", &entry.registry_key),
-                            ("icon_guid", tray_guid_text()),
-                            ("removed", "true"),
-                        ],
-                    );
-                } else {
-                    let reason = entry
-                        .reason
-                        .as_ref()
-                        .map(|reason| format!("{reason:?}"))
-                        .unwrap_or_default();
-                    shared.borrow().log(
-                        LogLevel::Warn,
-                        "application.tray.registry.removed",
-                        &[
-                            ("registry_key", &entry.registry_key),
-                            ("icon_guid", tray_guid_text()),
-                            ("removed", "false"),
-                            ("reason", &reason),
-                        ],
-                    );
-                }
-            }
-        }
-        Err(error) => {
-            let reason = error.diagnostic().to_owned();
-            shared.borrow().log(
-                LogLevel::Warn,
-                "application.tray.registry.cleanup.failed",
-                &[("reason", &reason)],
-            );
-        }
-    }
 }
 
 fn start_tray_timer(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) -> slint::Timer {

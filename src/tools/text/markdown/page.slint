@@ -1304,20 +1304,35 @@ export component MarkdownPage inherits Rectangle {
         spacing: 6px;
         ToolHeader {
             title: I18n.t("nav.markdown");
-            Button {
-                text: I18n.t("markdown.edit");
-                selected: MarkdownTool.view == 1;
-                clicked => { MarkdownTool.view = 1; Tools.settings(); }
-            }
-            Button {
-                text: I18n.t("markdown.split");
-                selected: MarkdownTool.view == 0;
-                clicked => { MarkdownTool.view = 0; Tools.settings(); }
-            }
-            Button {
-                text: I18n.t("markdown.preview");
-                selected: MarkdownTool.view == 2;
-                clicked => { MarkdownTool.view = 2; Tools.settings(); }
+            Surface {
+                width: 270px;
+                height: 32px;
+                border-color: Theme.control;
+                HorizontalLayout {
+                    padding: 2px;
+                    spacing: 1px;
+                    for option in [
+                        {view: 1, key: "markdown.edit"},
+                        {view: 0, key: "markdown.split"},
+                        {view: 2, key: "markdown.preview"},
+                    ]: Action {
+                        label: I18n.t(option.key);
+                        tip: self.label;
+                        primary: MarkdownTool.view == option.view;
+                        clicked => {
+                            MarkdownTool.view = option.view;
+                            Tools.settings();
+                        }
+                        Label {
+                            width: parent.width - 6px;
+                            text: parent.label;
+                            color: parent.foreground;
+                            font-weight: parent.primary ? 600 : 400;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
             }
             Button {
                 text: I18n.t("markdown.export");

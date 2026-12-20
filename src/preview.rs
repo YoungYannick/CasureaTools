@@ -1029,6 +1029,13 @@ fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Jobs) {
     set_markdown_preview(app, jobs, "# 标题\n\n正文\n", 0);
     app.window().request_redraw();
     capture(app, "markdown-toolbar-closed-zh-light");
+    click(app, 803., 24.);
+    assert_eq!(state.get_view(), 1, "点击仅编辑应切换到纯编辑视图");
+    click(app, 891., 24.);
+    assert_eq!(state.get_view(), 0, "点击分栏应切换到左右分栏视图");
+    click(app, 979., 24.);
+    assert_eq!(state.get_view(), 2, "点击仅预览应切换到纯预览视图");
+    set_markdown_preview(app, jobs, "# 标题\n\n正文\n", 0);
     let closed = app.window().take_snapshot().unwrap();
     click(app, 260., 68.);
     app.window().request_redraw();

@@ -86,41 +86,14 @@ impl fmt::Display for TrayError {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum TrayRegistryFailure {
-    StillPresent,
-    System(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TrayRegistryCleanup {
-    pub registry_key: String,
-    pub removed: bool,
-    pub reason: Option<TrayRegistryFailure>,
-}
-
 #[cfg(windows)]
 mod backend {
-    use super::{
-        TRAY_GUID, TRAY_GUID_TEXT, TrayCategory, TrayError, TrayEvent, TrayLabels,
-        TrayRegistryCleanup, TrayRegistryFailure, TrayStatus,
-    };
+    use super::{TRAY_GUID, TrayCategory, TrayError, TrayEvent, TrayLabels, TrayStatus};
     use std::fmt;
     use tray_icon::{
         Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
         menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
     };
-    use windows::Win32::{
-        Foundation::{
-            ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS,
-            WIN32_ERROR,
-        },
-        System::Registry::{
-            HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_READ, KEY_WRITE, REG_SAM_FLAGS, REG_SZ,
-            RegCloseKey, RegDeleteTreeW, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
-        },
-    };
-    use windows::core::{PCWSTR, PWSTR};
 
     const ID_SHOW: &str = "tray.show";
     const ID_QUICK_STOP: &str = "tray.share.quick_stop";
@@ -131,9 +104,6 @@ mod backend {
     const ID_SETTINGS: &str = "tray.settings";
     const ID_EXIT: &str = "tray.exit";
     const NAV_PREFIX: &str = "tray.nav.";
-    const NOTIFY_ICON_SETTINGS: &str = r"Control Panel\NotifyIconSettings";
-    const REGISTRY_PREFIX: &str = r"HKEY_CURRENT_USER\Control Panel\NotifyIconSettings";
-    const KEY_DELETE: REG_SAM_FLAGS = REG_SAM_FLAGS(0x0001_0000);
 
     struct CategoryMenu {
         submenu: Submenu,
@@ -336,10 +306,6 @@ mod backend {
             events
         }
 
-        pub(crate) fn registry_keys(&self) -> Result<Vec<String>, TrayError> {
-            matching_registry_keys().map_err(TrayError::Failed)
-        }
-
         fn compatible(&self, labels: &TrayLabels) -> bool {
             self.categories.len() == labels.categories.len()
                 && self
@@ -357,236 +323,10 @@ mod backend {
                     })
         }
 
-        pub(crate) fn shutdown(self) -> Result<Vec<TrayRegistryCleanup>, TrayError> {
-            // 先向 Shell 注销当前实例，再清除固定 GUID 对应的缓存项
+        pub(crate) fn shutdown(self) {
+            // 由 tray-icon 向 Shell 注销当前图标，不直接修改系统缓存
             drop(self.icon);
-            cleanup_registry_keys().map_err(TrayError::Failed)
         }
-    }
-
-    struct OwnedKey(HKEY);
-
-    impl Drop for OwnedKey {
-        fn drop(&mut self) {
-            let _ = unsafe { RegCloseKey(self.0) };
-        }
-    }
-
-    fn matching_registry_keys() -> Result<Vec<String>, String> {
-        let executable = current_executable()?;
-        let parent = match open_registry_key(NOTIFY_ICON_SETTINGS, KEY_READ) {
-            Ok(parent) => parent,
-            Err(RegistryOpenError::Missing) => return Ok(Vec::new()),
-            Err(RegistryOpenError::Failed(reason)) => return Err(reason),
-        };
-        let mut keys = Vec::new();
-        for subkey in enumerate_subkeys(parent.0)? {
-            let child = match open_registry_key(
-                &format!(r"{NOTIFY_ICON_SETTINGS}\{subkey}"),
-                KEY_QUERY_VALUE,
-            ) {
-                Ok(child) => child,
-                Err(RegistryOpenError::Missing) => continue,
-                Err(RegistryOpenError::Failed(reason)) => return Err(reason),
-            };
-            if registry_entry_matches(child.0, &executable)? {
-                keys.push(full_registry_key(&subkey));
-            }
-        }
-        Ok(keys)
-    }
-
-    fn cleanup_registry_keys() -> Result<Vec<TrayRegistryCleanup>, String> {
-        let executable = current_executable()?;
-        let parent =
-            match open_registry_key(NOTIFY_ICON_SETTINGS, KEY_READ | KEY_WRITE | KEY_DELETE) {
-                Ok(parent) => parent,
-                Err(RegistryOpenError::Missing) => return Ok(Vec::new()),
-                Err(RegistryOpenError::Failed(reason)) => return Err(reason),
-            };
-        let mut cleanup = Vec::new();
-        for subkey in enumerate_subkeys(parent.0)? {
-            let full = full_registry_key(&subkey);
-            let child = match open_registry_key(
-                &format!(r"{NOTIFY_ICON_SETTINGS}\{subkey}"),
-                KEY_QUERY_VALUE,
-            ) {
-                Ok(child) => child,
-                Err(RegistryOpenError::Missing) => continue,
-                Err(RegistryOpenError::Failed(reason)) => return Err(reason),
-            };
-            let matches = registry_entry_matches(child.0, &executable)?;
-            drop(child);
-            if !matches {
-                continue;
-            }
-
-            let name = wide(&subkey);
-            let delete = unsafe { RegDeleteTreeW(parent.0, PCWSTR(name.as_ptr())) };
-            let absent = match open_registry_key(
-                &format!(r"{NOTIFY_ICON_SETTINGS}\{subkey}"),
-                KEY_QUERY_VALUE,
-            ) {
-                Ok(_) => false,
-                Err(RegistryOpenError::Missing) => true,
-                Err(RegistryOpenError::Failed(reason)) => {
-                    cleanup.push(TrayRegistryCleanup {
-                        registry_key: full,
-                        removed: false,
-                        reason: Some(TrayRegistryFailure::System(reason)),
-                    });
-                    continue;
-                }
-            };
-            cleanup.push(TrayRegistryCleanup {
-                registry_key: full,
-                removed: absent,
-                reason: (!absent).then(|| {
-                    if delete != ERROR_SUCCESS {
-                        TrayRegistryFailure::System(registry_error(delete))
-                    } else {
-                        TrayRegistryFailure::StillPresent
-                    }
-                }),
-            });
-        }
-        Ok(cleanup)
-    }
-
-    fn registry_entry_matches(key: HKEY, executable: &str) -> Result<bool, String> {
-        if let Some(guid) = registry_string(key, "IconGuid")? {
-            return Ok(guid.eq_ignore_ascii_case(TRAY_GUID_TEXT));
-        }
-        let Some(path) = registry_string(key, "ExecutablePath")? else {
-            return Ok(false);
-        };
-        Ok(same_executable(&path, executable))
-    }
-
-    enum RegistryOpenError {
-        Missing,
-        Failed(String),
-    }
-
-    fn open_registry_key(
-        path: &str,
-        access: windows::Win32::System::Registry::REG_SAM_FLAGS,
-    ) -> Result<OwnedKey, RegistryOpenError> {
-        let path = wide(path);
-        let mut key = HKEY::default();
-        let status = unsafe {
-            RegOpenKeyExW(
-                HKEY_CURRENT_USER,
-                PCWSTR(path.as_ptr()),
-                None,
-                access,
-                &mut key,
-            )
-        };
-        if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
-            return Err(RegistryOpenError::Missing);
-        }
-        if status != ERROR_SUCCESS {
-            return Err(RegistryOpenError::Failed(registry_error(status)));
-        }
-        Ok(OwnedKey(key))
-    }
-
-    fn enumerate_subkeys(key: HKEY) -> Result<Vec<String>, String> {
-        let mut names = Vec::new();
-        let mut index = 0;
-        loop {
-            let mut buffer = [0u16; 256];
-            let mut length = buffer.len() as u32;
-            let status = unsafe {
-                RegEnumKeyExW(
-                    key,
-                    index,
-                    Some(PWSTR(buffer.as_mut_ptr())),
-                    &mut length,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-            };
-            if status == ERROR_NO_MORE_ITEMS {
-                return Ok(names);
-            }
-            if status != ERROR_SUCCESS {
-                return Err(registry_error(status));
-            }
-            names.push(String::from_utf16_lossy(&buffer[..length as usize]));
-            index += 1;
-        }
-    }
-
-    fn registry_string(key: HKEY, name: &str) -> Result<Option<String>, String> {
-        let name = wide(name);
-        let mut kind = REG_SZ;
-        let mut length = 0u32;
-        let status = unsafe {
-            RegQueryValueExW(
-                key,
-                PCWSTR(name.as_ptr()),
-                None,
-                Some(&mut kind),
-                None,
-                Some(&mut length),
-            )
-        };
-        if status == ERROR_FILE_NOT_FOUND {
-            return Ok(None);
-        }
-        if status != ERROR_SUCCESS {
-            return Err(registry_error(status));
-        }
-        if kind != REG_SZ {
-            return Ok(None);
-        }
-        let mut value = vec![0u16; length.div_ceil(2) as usize];
-        let mut actual = length;
-        let status = unsafe {
-            RegQueryValueExW(
-                key,
-                PCWSTR(name.as_ptr()),
-                None,
-                Some(&mut kind),
-                Some(value.as_mut_ptr().cast()),
-                Some(&mut actual),
-            )
-        };
-        if status != ERROR_SUCCESS {
-            return Err(registry_error(status));
-        }
-        let used = (actual as usize / 2).min(value.len());
-        let used = value[..used]
-            .iter()
-            .position(|unit| *unit == 0)
-            .unwrap_or(used);
-        Ok(Some(String::from_utf16_lossy(&value[..used])))
-    }
-
-    fn current_executable() -> Result<String, String> {
-        let path = std::env::current_exe().map_err(|error| error.to_string())?;
-        let path = dunce::canonicalize(&path).unwrap_or(path);
-        Ok(path.to_string_lossy().into_owned())
-    }
-
-    fn same_executable(left: &str, right: &str) -> bool {
-        left.eq_ignore_ascii_case(right)
-    }
-
-    fn full_registry_key(subkey: &str) -> String {
-        format!(r"{REGISTRY_PREFIX}\{subkey}")
-    }
-
-    fn registry_error(status: WIN32_ERROR) -> String {
-        std::io::Error::from_raw_os_error(status.0 as i32).to_string()
-    }
-
-    fn wide(value: &str) -> Vec<u16> {
-        value.encode_utf16().chain(Some(0)).collect()
     }
 
     fn category_pages(category: &TrayCategory, share_found: &mut bool) -> Vec<CategoryPage> {
@@ -630,7 +370,7 @@ mod backend {
 
 #[cfg(not(windows))]
 mod backend {
-    use super::{TrayError, TrayEvent, TrayLabels, TrayRegistryCleanup, TrayStatus};
+    use super::{TrayError, TrayEvent, TrayLabels, TrayStatus};
 
     pub(crate) struct Tray;
 
@@ -647,13 +387,7 @@ mod backend {
             Vec::new()
         }
 
-        pub(crate) fn registry_keys(&self) -> Result<Vec<String>, TrayError> {
-            Ok(Vec::new())
-        }
-
-        pub(crate) fn shutdown(self) -> Result<Vec<TrayRegistryCleanup>, TrayError> {
-            Ok(Vec::new())
-        }
+        pub(crate) fn shutdown(self) {}
     }
 }
 
