@@ -113,6 +113,10 @@ impl ToolsSession {
     pub fn shutdown(&self) {
         self.file_share.shutdown();
     }
+
+    pub fn share_control(&self) -> network::file_share::Control {
+        self.file_share.control()
+    }
 }
 
 pub fn install(

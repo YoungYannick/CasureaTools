@@ -47,22 +47,12 @@ const MAX_UI_IMAGE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const IMAGE_BLOCKED: i32 = 13;
 const IMAGE_ERROR: i32 = 14;
 
+#[derive(Default)]
 struct Session {
     base: Option<PathBuf>,
     remote_allowed: HashSet<String>,
     view: ViewState,
     cache: SharedImageCache,
-}
-
-impl Default for Session {
-    fn default() -> Self {
-        Self {
-            base: None,
-            remote_allowed: HashSet::new(),
-            view: ViewState::default(),
-            cache: SharedImageCache::default(),
-        }
-    }
 }
 
 type SharedSession = Arc<Mutex<Session>>;
@@ -116,20 +106,11 @@ impl ImageCache {
     }
 }
 
+#[derive(Default)]
 struct UiImageCache {
     entries: HashMap<u64, (Image, usize)>,
     order: VecDeque<u64>,
     bytes: usize,
-}
-
-impl Default for UiImageCache {
-    fn default() -> Self {
-        Self {
-            entries: HashMap::new(),
-            order: VecDeque::new(),
-            bytes: 0,
-        }
-    }
 }
 
 thread_local! {

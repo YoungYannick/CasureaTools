@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.10"
+version = "0.0.11"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -24,7 +24,7 @@ desktop = [
     "dep:sha1", "dep:similar", "dep:slint", "dep:sysinfo", "dep:tiff", "dep:tokio", "dep:toml", "dep:uuid",
     "dep:libloading", "dep:windows", "dep:wmi", "dep:slint-build", "dep:winres",
     "dep:httparse", "dep:percent-encoding", "dep:reqwest", "dep:rustls", "dep:rustls-platform-verifier", "dep:socket2", "dep:tokio-rustls",
-    "dep:unicode-segmentation", "dep:ssh-key", "dep:zeroize",
+    "dep:unicode-segmentation", "dep:ssh-key", "dep:zeroize", "dep:tray-icon",
 ]
 
 [dependencies]
@@ -86,6 +86,7 @@ windows = { version = "0.62", optional = true, features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Security", "Win32_Security_Authorization", "Win32_System_Memory",
 ] }
+tray-icon = { version = "0.28", optional = true, default-features = false }
 wmi = { version = "0.18.4", optional = true, default-features = false }
 
 [build-dependencies]

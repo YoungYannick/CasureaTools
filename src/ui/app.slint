@@ -72,6 +72,9 @@ export component AppWindow inherits Window {
     in property <int> language;
     in property <[string]> log-levels;
     in-out property <int> log-level;
+    in-out property <bool> tray-enabled: true;
+    in property <bool> tray-active: false;
+    in-out property <bool> close-to-tray: false;
     in property <string> data-path;
     in property <string> version;
     in property <string> channel;
@@ -84,6 +87,7 @@ export component AppWindow inherits Window {
     in property <[DeviceRow]> rows;
     in property <[NavPage]> results;
     in-out property <Confirmation> dialog;
+    in property <string> exit-prompt;
     in property <string> notice;
     callback refresh();
     callback copy(string);
@@ -225,6 +229,9 @@ export component AppWindow inherits Window {
                 language: root.language;
                 log-levels: root.log-levels;
                 log-level <=> root.log-level;
+                tray-enabled <=> root.tray-enabled;
+                tray-active: root.tray-active;
+                close-to-tray <=> root.close-to-tray;
                 data-path: root.data-path;
                 preferences => { root.preferences(); }
                 select-language(index) => { root.select-language(index); }
@@ -291,7 +298,11 @@ export component AppWindow inherits Window {
         confirmation-keys := FocusScope {
             focus-on-tab-navigation: false;
             key-pressed(event) => {
-                if (event.text == Key.Escape) { root.dialog = Confirmation.none; return accept; }
+                if (event.text == Key.Escape) {
+                    root.dialog = Confirmation.none;
+                    root.confirm(Confirmation.none);
+                    return accept;
+                }
                 return reject;
             }
             Rectangle {
@@ -304,7 +315,9 @@ export component AppWindow inherits Window {
                     prompt := Text {
                         y: 20px;
                         width: parent.width - 40px;
-                        text: I18n.t(root.dialog == Confirmation.reset ? "dialog.reset" : "dialog.exit");
+                        text: root.dialog == Confirmation.reset
+                            ? I18n.t("dialog.reset")
+                            : root.exit-prompt != "" ? root.exit-prompt : I18n.t("dialog.exit");
                         color: Theme.ink;
                         wrap: word-wrap;
                     }
@@ -315,7 +328,10 @@ export component AppWindow inherits Window {
                         spacing: 10px;
                         cancel := Button {
                             text: I18n.t("common.cancel");
-                            clicked => { root.dialog = Confirmation.none; }
+                            clicked => {
+                                root.dialog = Confirmation.none;
+                                root.confirm(Confirmation.none);
+                            }
                         }
                         Button {
                             primary: true;

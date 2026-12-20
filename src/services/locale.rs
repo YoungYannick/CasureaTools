@@ -7,9 +7,8 @@ use serde::Deserialize;
 use super::path_service::Paths;
 
 const SOURCES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/locales.rs"));
-static BUILTINS: LazyLock<Vec<Pack>> = LazyLock::new(|| {
-    parse_builtins(SOURCES).unwrap_or_else(|error| panic!("内置词典错误，{error}"))
-});
+static BUILTINS: LazyLock<Vec<Pack>> =
+    LazyLock::new(|| parse_builtins(SOURCES).unwrap_or_else(|error| panic!("{error}")));
 type Messages = BTreeMap<String, String>;
 
 #[derive(Deserialize)]
@@ -101,17 +100,16 @@ fn parse_builtins(sources: &[(&str, &str)]) -> Result<Vec<Pack>, String> {
     let mut by_code = BTreeMap::new();
     let mut default = None;
     for &(file, text) in sources {
-        let pack = Pack::parse(text).map_err(|key| format!("{file}，{key}"))?;
+        let pack =
+            Pack::parse(text).map_err(|key| format!("locale.invalid_builtins:{file}:{key}"))?;
         if let Some((previous, _)) = by_code.get(&pack.code) {
             return Err(format!(
-                "{file} 与 {previous} 的语言标识 {} 重复",
+                "locale.duplicate_code:{file}:{previous}:{}",
                 pack.code
             ));
         }
-        if pack.default
-            && let Some(previous) = default.replace(file)
-        {
-            return Err(format!("{file} 与 {previous} 均声明了默认语言"));
+        if pack.default && default.replace(file).is_some() {
+            return Err("locale.duplicate_default".into());
         }
         by_code.insert(pack.code.clone(), (file, pack));
     }
@@ -119,11 +117,11 @@ fn parse_builtins(sources: &[(&str, &str)]) -> Result<Vec<Pack>, String> {
     // 默认语言排在首位，其余语言按规范化标识排列，文件名只用于定位错误
     packs.sort_by_key(|(_, pack)| !pack.default);
     let Some((_, base)) = packs.first().filter(|(_, pack)| pack.default) else {
-        return Err("需要在一份内置词典的 [meta] 下声明 default = true".into());
+        return Err("locale.missing_default".into());
     };
     for (file, pack) in &packs {
         pack.validate(&base.text)
-            .map_err(|key| format!("{file}，{key}"))?;
+            .map_err(|key| format!("locale.invalid_builtins:{file}:{key}"))?;
     }
     Ok(packs.into_iter().map(|(_, pack)| pack).collect())
 }

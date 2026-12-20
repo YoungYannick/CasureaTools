@@ -118,6 +118,9 @@ impl Session {
 
     pub(crate) fn shutdown(&self) -> Result<()> {
         let mut state = self.lock();
+        if state.stopping {
+            return Ok(());
+        }
         state.stopping = true;
         for cancel in state.running.values() {
             cancel.store(true, Ordering::Release);

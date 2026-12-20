@@ -3,9 +3,10 @@ mod model;
 pub(crate) mod path;
 mod server;
 
+pub use self::model::ServiceStatus;
 use self::{
     activity::Activity,
-    model::{Endpoint, RuntimeConfig, ServiceStatus, TransferKind, TransferState, TransferView},
+    model::{Endpoint, RuntimeConfig, TransferKind, TransferState, TransferView},
 };
 use crate::{
     AppWindow, FileShare, ShareEndpoint, ShareEndpointRow, ShareRow, ShareTransfer,
@@ -284,6 +285,75 @@ impl Controller {
 }
 
 impl Session {
+    pub fn shutdown(&self) {
+        self.controller.shutdown();
+    }
+
+    pub fn control(&self) -> Control {
+        Control {
+            controller: self.controller.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub status: ServiceStatus,
+    pub home_url: Option<String>,
+    pub active_downloads: usize,
+    pub visitors: usize,
+}
+
+#[derive(Clone)]
+pub struct Control {
+    controller: Controller,
+}
+
+#[cfg(test)]
+pub(crate) fn control_for_test() -> Control {
+    Control {
+        controller: Controller::for_test(RuntimeConfig::from_settings(
+            &FileShareSettings::default(),
+        )),
+    }
+}
+
+impl Control {
+    pub fn snapshot(&self) -> Snapshot {
+        let (status, home_url) = {
+            let inner = self.controller.lock();
+            let home_url = (inner.status == ServiceStatus::Running)
+                .then(|| inner.endpoints.first().map(|endpoint| endpoint.url.clone()))
+                .flatten();
+            (inner.status, home_url)
+        };
+        let (_, visitors) = self.controller.activity.snapshot();
+        Snapshot {
+            status,
+            home_url,
+            active_downloads: self.controller.activity.active_downloads(),
+            visitors,
+        }
+    }
+
+    pub fn start(&self, app: &AppWindow, jobs: &Jobs) {
+        start(app, jobs, &self.controller);
+    }
+
+    pub fn stop(&self, app: &AppWindow, jobs: &Jobs) {
+        action(app, jobs, &self.controller, "stop");
+    }
+
+    pub fn open_home(&self) -> bool {
+        let url = {
+            let inner = self.controller.lock();
+            (inner.status == ServiceStatus::Running)
+                .then(|| inner.endpoints.first().map(|endpoint| endpoint.url.clone()))
+                .flatten()
+        };
+        url.is_some_and(|url| open::that(url).is_ok())
+    }
+
     pub fn shutdown(&self) {
         self.controller.shutdown();
     }

@@ -40,8 +40,8 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DecodedSvg, &'static str> {
 
     let image = Image::load_from_svg_data(bytes).map_err(|_| "markdown.image_decode")?;
     let size = image.size();
-    let width = size.width as u32;
-    let height = size.height as u32;
+    let width = size.width;
+    let height = size.height;
     if width == 0
         || height == 0
         || width > MAX_SVG_EDGE

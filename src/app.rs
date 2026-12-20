@@ -2,6 +2,7 @@ mod geometry;
 mod navigation;
 
 use crate::platform::system_info::{HardwareSnapshot, collect, uptime_seconds};
+use crate::platform::tray::{Tray, TrayError, TrayEvent, TrayLabels, TrayStatus, tray_guid_text};
 use crate::services::config::{Config, ConfigWarning, LogLevel, Theme, Window as WindowConfig};
 use crate::services::file_share_store::{self, LoadWarning};
 use crate::services::instance::Instance;
@@ -9,13 +10,14 @@ use crate::services::jobs::Jobs;
 use crate::services::locale::Locale;
 use crate::services::log::Logger;
 use crate::services::path_service::Paths;
+use crate::tools::network::file_share::{Control as ShareControl, ServiceStatus};
 use crate::{AppWindow, ChangeLine, Confirmation, DeviceRow, I18n, ThemeMode};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use tokio::runtime::{Builder, Handle};
+use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 struct State {
@@ -62,6 +64,29 @@ struct RefreshResult {
     snapshot: Option<HardwareSnapshot>,
     timed_out: bool,
     finished: bool,
+}
+
+#[derive(Default)]
+struct TrayRuntime {
+    tray: Option<Tray>,
+    labels: Option<TrayLabels>,
+    status: Option<TrayStatus>,
+    healthy: bool,
+    failure_reported: bool,
+    last_check: Option<Instant>,
+    registry_logged: bool,
+    registry_checked_at: Option<Instant>,
+    registry_error_reported: bool,
+}
+
+#[derive(Clone)]
+struct Lifecycle {
+    jobs: Jobs,
+    share: ShareControl,
+    api: crate::tools::network::api::Session,
+    runtime: Rc<RefCell<Option<Runtime>>>,
+    tray: Rc<RefCell<TrayRuntime>>,
+    exit_from_hidden: Rc<Cell<bool>>,
 }
 
 const LOG_LEVELS: &[(LogLevel, &str)] = &[
@@ -175,6 +200,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 &[("error_kind", &format!("{:?}", error.kind()))],
             );
         })?;
+    let handle = runtime.handle().clone();
+    let runtime_cell = Rc::new(RefCell::new(Some(runtime)));
     let (sender, receiver) = mpsc::unbounded_channel();
     let state = Rc::new(RefCell::new(State {
         paths,
@@ -197,16 +224,25 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let _ = logger.write(LogLevel::Error, "application.window.failed", &[]);
     })?;
     initialize_window(&app, &state);
-    let jobs = Jobs::new(&app, runtime.handle().clone()).with_logger(logger.clone());
+    let jobs = Jobs::new(&app, handle.clone()).with_logger(logger.clone());
+    register_tool_callbacks(&app, &state);
+    let (tools_session, api_session) =
+        install_tool_sessions(&app, &jobs, &file_share_settings, &state);
+    let lifecycle = Lifecycle {
+        jobs: jobs.clone(),
+        share: tools_session.share_control(),
+        api: api_session.clone(),
+        runtime: runtime_cell.clone(),
+        tray: Rc::new(RefCell::new(TrayRuntime::default())),
+        exit_from_hidden: Rc::new(Cell::new(false)),
+    };
     register_callbacks(
         &app,
         &state,
-        runtime.handle().clone(),
+        handle.clone(),
         sender.clone(),
-        jobs.clone(),
+        lifecycle.clone(),
     );
-    let (tools_session, api_session) =
-        install_tool_sessions(&app, &jobs, &file_share_settings, &state);
 
     let (config_warning_text, file_share_warning_text, locale_warning_text) = {
         let state = state.borrow();
@@ -247,7 +283,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     slint::spawn_local({
         let app = app.clone_strong();
         let state = state.clone();
-        let handle = runtime.handle().clone();
+        let handle = handle.clone();
         let error = startup_error.clone();
         let jobs = jobs.clone();
         async move {
@@ -266,12 +302,19 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     .inspect_err(|_| {
         let _ = logger.write(LogLevel::Error, "application.event_loop.unavailable", &[]);
     })?;
+    sync_tray(&app, &state, &lifecycle);
     let _timer = start_timers(&app, &state, receiver);
-    let result = slint::run_event_loop();
+    let _tray_timer = start_tray_timer(&app, &state, &lifecycle);
+    let result = slint::run_event_loop_until_quit();
+    if let Some(tray) = lifecycle.tray.borrow_mut().tray.take() {
+        shutdown_tray(tray, &state);
+    }
     jobs.shutdown();
     tools_session.shutdown();
     let api_save = api_session.shutdown();
-    runtime.shutdown_timeout(Duration::from_secs(2));
+    if let Some(runtime) = runtime_cell.borrow_mut().take() {
+        runtime.shutdown_timeout(Duration::from_secs(2));
+    }
     api_save?;
     result.inspect_err(|_| {
         let _ = logger.write(LogLevel::Error, "application.event_loop.failed", &[]);
@@ -400,31 +443,8 @@ fn register_callbacks(
     shared: &SharedState,
     runtime: Handle,
     sender: UnboundedSender<RefreshResult>,
-    jobs: Jobs,
+    lifecycle: Lifecycle,
 ) {
-    app.global::<crate::Tools>().on_notice({
-        let weak = app.as_weak();
-        let shared = shared.clone();
-        move |text| {
-            if let Some(app) = weak.upgrade() {
-                notify(&app, &shared, text.to_string());
-            }
-        }
-    });
-    app.global::<crate::Tools>().on_issue({
-        let shared = shared.clone();
-        move |reason| {
-            shared
-                .borrow()
-                .log(LogLevel::Warn, "tool.issue", &[("reason", reason.as_str())]);
-        }
-    });
-    app.global::<crate::Tools>().on_settings({
-        let shared = shared.clone();
-        move || {
-            shared.borrow_mut().tool_settings_changed = Some(Instant::now());
-        }
-    });
     app.on_refresh({
         let app = app.as_weak();
         let shared = shared.clone();
@@ -504,9 +524,10 @@ fn register_callbacks(
     app.on_preferences({
         let app = app.as_weak();
         let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
         move || {
             if let Some(app) = app.upgrade() {
-                save_preferences(&app, &shared);
+                save_preferences(&app, &shared, &lifecycle);
             }
         }
     });
@@ -549,54 +570,561 @@ fn register_callbacks(
     app.on_confirm({
         let app = app.as_weak();
         let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
         move |action| {
             let Some(app) = app.upgrade() else { return };
             match action {
-                Confirmation::Reset => reset_preferences(&app, &shared),
-                Confirmation::Exit => {
-                    let mut state = shared.borrow_mut();
-                    state.log(LogLevel::Info, "application.exit.confirmed", &[]);
-                    state.closing = true;
-                    state.generation = state.generation.wrapping_add(1);
-                    state.busy = false;
-                    drop(state);
-                    save_tool_preferences(&app, &shared);
-                    save_window(&app, &shared);
-                    let _ = slint::quit_event_loop();
-                }
-                Confirmation::None => {}
+                Confirmation::Reset => reset_preferences(&app, &shared, &lifecycle),
+                Confirmation::Exit => finish_exit(&app, &shared, &lifecycle),
+                Confirmation::None => cancel_exit(&app, &shared, &lifecycle),
             }
         }
     });
     app.window().on_close_requested({
         let weak = app.as_weak();
         let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
         move || {
             let Some(app) = weak.upgrade() else {
                 return slint::CloseRequestResponse::HideWindow;
             };
-            if shared.borrow().busy || jobs.busy() {
-                shared.borrow().log(
-                    LogLevel::Debug,
-                    "application.exit.confirmation_requested",
-                    &[],
-                );
-                app.set_dialog(Confirmation::Exit);
-                slint::CloseRequestResponse::KeepWindowShown
-            } else {
-                save_tool_preferences(&app, &shared);
+            if hides_to_tray(&shared, &lifecycle) {
                 save_window(&app, &shared);
-                {
-                    let mut state = shared.borrow_mut();
-                    state.closing = true;
-                    state.generation = state.generation.wrapping_add(1);
-                    state.busy = false;
+                shared
+                    .borrow()
+                    .log(LogLevel::Info, "application.hidden_to_tray", &[]);
+                return slint::CloseRequestResponse::HideWindow;
+            }
+            match request_exit(&app, &shared, &lifecycle) {
+                ExitRequest::Confirming => slint::CloseRequestResponse::KeepWindowShown,
+                ExitRequest::Quitting | ExitRequest::AlreadyClosing => {
+                    slint::CloseRequestResponse::HideWindow
                 }
-                let _ = slint::quit_event_loop();
-                slint::CloseRequestResponse::HideWindow
             }
         }
     });
+}
+
+fn register_tool_callbacks(app: &AppWindow, shared: &SharedState) {
+    app.global::<crate::Tools>().on_notice({
+        let weak = app.as_weak();
+        let shared = shared.clone();
+        move |text| {
+            if let Some(app) = weak.upgrade() {
+                notify(&app, &shared, text.to_string());
+            }
+        }
+    });
+    app.global::<crate::Tools>().on_issue({
+        let shared = shared.clone();
+        move |reason| {
+            shared
+                .borrow()
+                .log(LogLevel::Warn, "tool.issue", &[("reason", reason.as_str())]);
+        }
+    });
+    app.global::<crate::Tools>().on_settings({
+        let shared = shared.clone();
+        move || {
+            shared.borrow_mut().tool_settings_changed = Some(Instant::now());
+        }
+    });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExitRequest {
+    Quitting,
+    Confirming,
+    AlreadyClosing,
+}
+
+fn hides_to_tray(shared: &SharedState, lifecycle: &Lifecycle) -> bool {
+    let runtime = lifecycle.tray.borrow();
+    let active = runtime.tray.is_some() && runtime.healthy;
+    let state = shared.borrow();
+    hide_policy(
+        state.config.tray.enabled,
+        state.config.tray.close_to_tray,
+        active,
+    )
+}
+
+fn hide_policy(tray_enabled: bool, close_to_tray: bool, tray_active: bool) -> bool {
+    tray_enabled && close_to_tray && tray_active
+}
+
+fn close_action_value(tray_enabled: bool, close_to_tray: bool) -> bool {
+    tray_enabled && close_to_tray
+}
+
+fn persisted_close_to_tray(
+    previous: bool,
+    shown: bool,
+    tray_enabled: bool,
+    tray_active: bool,
+) -> bool {
+    if !tray_enabled {
+        false
+    } else if tray_active {
+        shown
+    } else {
+        previous
+    }
+}
+
+fn window_is_visible(app: &AppWindow) -> bool {
+    app.window()
+        .with_winit_window(|window| window.is_visible())
+        .flatten()
+        .unwrap_or(false)
+}
+
+fn restore_main_window(app: &AppWindow, page: Option<&str>) {
+    if let Some(page) = page {
+        navigation::navigate(app, page);
+    }
+    let _ = app.show();
+    app.window().with_winit_window(|window| {
+        window.set_minimized(false);
+        window.set_visible(true);
+        window.focus_window();
+    });
+}
+
+fn request_exit(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) -> ExitRequest {
+    if shared.borrow().closing {
+        return ExitRequest::AlreadyClosing;
+    }
+    let downloads = lifecycle.share.snapshot().active_downloads;
+    let tasks = shared.borrow().busy || lifecycle.jobs.busy();
+    if downloads == 0 && !tasks {
+        finish_exit(app, shared, lifecycle);
+        return ExitRequest::Quitting;
+    }
+    let was_hidden = !window_is_visible(app);
+    restore_main_window(app, None);
+    let message = {
+        let state = shared.borrow();
+        match (downloads > 0, tasks) {
+            (true, true) => state
+                .locale
+                .tr("dialog.exit_both")
+                .replace("{count}", &downloads.to_string()),
+            (true, false) => state
+                .locale
+                .tr("dialog.exit_transfers")
+                .replace("{count}", &downloads.to_string()),
+            (false, true) => state.locale.tr("dialog.exit_tasks"),
+            (false, false) => unreachable!(),
+        }
+    };
+    lifecycle.exit_from_hidden.set(was_hidden);
+    app.set_exit_prompt(message.into());
+    app.set_dialog(Confirmation::Exit);
+    shared.borrow().log(
+        LogLevel::Debug,
+        "application.exit.confirmation_requested",
+        &[
+            ("downloads", &downloads.to_string()),
+            ("tasks", &tasks.to_string()),
+        ],
+    );
+    ExitRequest::Confirming
+}
+
+fn cancel_exit(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
+    app.set_exit_prompt(SharedString::default());
+    if lifecycle.exit_from_hidden.replace(false) {
+        shared
+            .borrow()
+            .log(LogLevel::Debug, "application.exit.cancelled", &[]);
+        let _ = app.window().hide();
+    }
+}
+
+fn finish_exit(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
+    let started = {
+        let mut state = shared.borrow_mut();
+        if state.closing {
+            false
+        } else {
+            state.log(LogLevel::Info, "application.exit.confirmed", &[]);
+            state.closing = true;
+            state.generation = state.generation.wrapping_add(1);
+            state.busy = false;
+            true
+        }
+    };
+    if !started {
+        return;
+    }
+    lifecycle.exit_from_hidden.set(false);
+    app.set_exit_prompt(SharedString::default());
+    save_tool_preferences(app, shared);
+    save_window(app, shared);
+    lifecycle.share.shutdown();
+    let _ = lifecycle.api.shutdown();
+    lifecycle.jobs.shutdown();
+    {
+        let mut runtime = lifecycle.tray.borrow_mut();
+        if let Some(tray) = runtime.tray.take() {
+            shutdown_tray(tray, shared);
+        }
+        runtime.labels = None;
+        runtime.status = None;
+        runtime.healthy = false;
+        runtime.failure_reported = false;
+        runtime.last_check = None;
+    }
+    if let Some(runtime) = lifecycle.runtime.borrow_mut().take() {
+        runtime.shutdown_timeout(Duration::from_secs(2));
+    }
+    let _ = slint::quit_event_loop();
+}
+
+fn tray_labels(locale: &Locale) -> TrayLabels {
+    TrayLabels {
+        show: locale.tr("tray.show"),
+        share: locale.tr("nav.file_share"),
+        categories: navigation::tray_categories(locale),
+        open_home: locale.tr("tray.open_home"),
+        settings: locale.tr("tray.settings"),
+        exit: locale.tr("tray.exit"),
+    }
+}
+
+fn tray_status(
+    locale: &Locale,
+    snapshot: &crate::tools::network::file_share::Snapshot,
+) -> TrayStatus {
+    let status = match snapshot.status {
+        ServiceStatus::Stopped => locale.tr("tray.status_stopped"),
+        ServiceStatus::Starting => locale.tr("tray.status_starting"),
+        ServiceStatus::Running => locale
+            .tr("tray.status_running")
+            .replace("{visitors}", &snapshot.visitors.to_string()),
+        ServiceStatus::Stopping => locale.tr("tray.status_stopping"),
+        ServiceStatus::Failed => locale.tr("tray.status_failed"),
+    };
+    TrayStatus {
+        tooltip: crate::product::NAME.into(),
+        status,
+        share_toggle: if matches!(
+            snapshot.status,
+            ServiceStatus::Running | ServiceStatus::Stopping
+        ) {
+            locale.tr("tray.stop")
+        } else {
+            locale.tr("tray.start")
+        },
+        share_toggle_enabled: matches!(
+            snapshot.status,
+            ServiceStatus::Stopped | ServiceStatus::Running | ServiceStatus::Failed
+        ),
+        share_running: snapshot.status == ServiceStatus::Running,
+        open_home_enabled: snapshot.status == ServiceStatus::Running && snapshot.home_url.is_some(),
+    }
+}
+
+fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
+    let (enabled, labels, status) = {
+        let state = shared.borrow();
+        (
+            state.config.tray.enabled,
+            tray_labels(&state.locale),
+            tray_status(&state.locale, &lifecycle.share.snapshot()),
+        )
+    };
+    let mut removed = false;
+    let mut active = false;
+    let mut failed: Option<TrayError> = None;
+    {
+        let mut runtime = lifecycle.tray.borrow_mut();
+        if !enabled {
+            if let Some(tray) = runtime.tray.take() {
+                shutdown_tray(tray, shared);
+                removed = true;
+            }
+            runtime.labels = None;
+            runtime.status = None;
+            runtime.healthy = false;
+            runtime.failure_reported = false;
+            runtime.last_check = None;
+            runtime.registry_logged = false;
+            runtime.registry_checked_at = None;
+            runtime.registry_error_reported = false;
+        } else if runtime.tray.is_some() {
+            let Some(mut tray) = runtime.tray.take() else {
+                unreachable!()
+            };
+            let changed = runtime.labels.as_ref() != Some(&labels)
+                || runtime.status.as_ref() != Some(&status);
+            let check_due = runtime
+                .last_check
+                .is_none_or(|checked| checked.elapsed() >= Duration::from_secs(2));
+            let hidden = !window_is_visible(app);
+            if if runtime.healthy {
+                changed || (hidden && check_due)
+            } else {
+                check_due
+            } {
+                runtime.last_check = Some(Instant::now());
+                match tray.update(&labels, &status) {
+                    Ok(()) => {
+                        runtime.labels = Some(labels);
+                        runtime.status = Some(status);
+                        runtime.healthy = true;
+                        runtime.failure_reported = false;
+                    }
+                    Err(error) => {
+                        runtime.healthy = false;
+                        if !runtime.failure_reported {
+                            runtime.failure_reported = true;
+                            let reason = error.diagnostic().to_owned();
+                            shared.borrow().log(
+                                LogLevel::Warn,
+                                "application.tray.update.failed",
+                                &[("reason", &reason)],
+                            );
+                            failed = Some(error);
+                        }
+                    }
+                }
+            }
+            runtime.tray = Some(tray);
+            active = runtime.healthy;
+        } else if runtime
+            .last_check
+            .is_none_or(|checked| checked.elapsed() >= Duration::from_secs(2))
+        {
+            runtime.last_check = Some(Instant::now());
+            match Tray::create(&labels, &status) {
+                Ok(tray) => {
+                    runtime.tray = Some(tray);
+                    runtime.labels = Some(labels);
+                    runtime.status = Some(status);
+                    runtime.healthy = true;
+                    runtime.failure_reported = false;
+                    runtime.registry_logged = false;
+                    runtime.registry_checked_at = None;
+                    runtime.registry_error_reported = false;
+                    active = true;
+                    shared.borrow().log(
+                        LogLevel::Info,
+                        "application.tray.created",
+                        &[("icon_guid", tray_guid_text())],
+                    );
+                }
+                Err(error) => {
+                    runtime.healthy = false;
+                    if !runtime.failure_reported {
+                        runtime.failure_reported = true;
+                        let reason = error.diagnostic().to_owned();
+                        shared.borrow().log(
+                            LogLevel::Warn,
+                            "application.tray.failed",
+                            &[("reason", &reason)],
+                        );
+                        failed = Some(error);
+                    }
+                }
+            }
+        }
+        if runtime.tray.is_some()
+            && runtime.healthy
+            && !runtime.registry_logged
+            && runtime
+                .registry_checked_at
+                .is_none_or(|checked| checked.elapsed() >= Duration::from_millis(500))
+        {
+            runtime.registry_checked_at = Some(Instant::now());
+            let Some(tray) = runtime.tray.as_ref() else {
+                unreachable!()
+            };
+            match tray.registry_keys() {
+                Ok(keys) if !keys.is_empty() => {
+                    runtime.registry_logged = true;
+                    runtime.registry_error_reported = false;
+                    for registry_key in keys {
+                        shared.borrow().log(
+                            LogLevel::Info,
+                            "application.tray.registry.created",
+                            &[
+                                ("registry_key", &registry_key),
+                                ("icon_guid", tray_guid_text()),
+                            ],
+                        );
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    if !runtime.registry_error_reported {
+                        runtime.registry_error_reported = true;
+                        let reason = error.diagnostic().to_owned();
+                        shared.borrow().log(
+                            LogLevel::Warn,
+                            "application.tray.registry.observe.failed",
+                            &[("reason", &reason)],
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let was_active = app.get_tray_active();
+    if (removed || failed.is_some()) && was_active && !window_is_visible(app) {
+        restore_main_window(app, None);
+        shared
+            .borrow()
+            .log(LogLevel::Debug, "application.window.restored", &[]);
+    }
+    app.set_tray_active(active);
+    {
+        let state = shared.borrow();
+        app.set_tray_enabled(state.config.tray.enabled);
+        app.set_close_to_tray(close_action_value(
+            state.config.tray.enabled,
+            state.config.tray.close_to_tray,
+        ));
+    }
+    if let Some(error) = failed {
+        let message = {
+            let state = shared.borrow();
+            let reason = error
+                .message_key()
+                .map(|key| state.locale.tr(key))
+                .unwrap_or_else(|| error.diagnostic().to_owned());
+            state
+                .locale
+                .tr("tray.unavailable")
+                .replace("{error}", &reason)
+        };
+        notify(app, shared, message);
+    }
+}
+
+fn shutdown_tray(tray: Tray, shared: &SharedState) {
+    let cleanup = tray.shutdown();
+    shared
+        .borrow()
+        .log(LogLevel::Info, "application.tray.removed", &[]);
+    match cleanup {
+        Ok(entries) if entries.is_empty() => shared.borrow().log(
+            LogLevel::Info,
+            "application.tray.registry.absent",
+            &[("icon_guid", tray_guid_text())],
+        ),
+        Ok(entries) => {
+            for entry in entries {
+                if entry.removed {
+                    shared.borrow().log(
+                        LogLevel::Info,
+                        "application.tray.registry.removed",
+                        &[
+                            ("registry_key", &entry.registry_key),
+                            ("icon_guid", tray_guid_text()),
+                            ("removed", "true"),
+                        ],
+                    );
+                } else {
+                    let reason = entry
+                        .reason
+                        .as_ref()
+                        .map(|reason| format!("{reason:?}"))
+                        .unwrap_or_default();
+                    shared.borrow().log(
+                        LogLevel::Warn,
+                        "application.tray.registry.removed",
+                        &[
+                            ("registry_key", &entry.registry_key),
+                            ("icon_guid", tray_guid_text()),
+                            ("removed", "false"),
+                            ("reason", &reason),
+                        ],
+                    );
+                }
+            }
+        }
+        Err(error) => {
+            let reason = error.diagnostic().to_owned();
+            shared.borrow().log(
+                LogLevel::Warn,
+                "application.tray.registry.cleanup.failed",
+                &[("reason", &reason)],
+            );
+        }
+    }
+}
+
+fn start_tray_timer(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) -> slint::Timer {
+    let weak = app.as_weak();
+    let shared = shared.clone();
+    let lifecycle = lifecycle.clone();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(120),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            sync_tray(&app, &shared, &lifecycle);
+            let events = lifecycle
+                .tray
+                .borrow()
+                .tray
+                .as_ref()
+                .map(Tray::poll)
+                .unwrap_or_default();
+            for event in events {
+                if shared.borrow().closing {
+                    break;
+                }
+                handle_tray_event(&app, &shared, &lifecycle, event);
+            }
+        },
+    );
+    timer
+}
+
+fn handle_tray_event(
+    app: &AppWindow,
+    shared: &SharedState,
+    lifecycle: &Lifecycle,
+    event: TrayEvent,
+) {
+    shared.borrow().log(
+        LogLevel::Debug,
+        "application.tray.action",
+        &[("action", &format!("{event:?}"))],
+    );
+    match event {
+        TrayEvent::ShowWindow => restore_main_window(app, None),
+        TrayEvent::ToggleShare => {
+            let snapshot = lifecycle.share.snapshot();
+            match snapshot.status {
+                ServiceStatus::Stopped | ServiceStatus::Failed => {
+                    lifecycle.share.start(app, &lifecycle.jobs);
+                }
+                ServiceStatus::Running => {
+                    if snapshot.active_downloads > 0 {
+                        restore_main_window(app, Some("file_share"));
+                    }
+                    lifecycle.share.stop(app, &lifecycle.jobs);
+                }
+                ServiceStatus::Starting | ServiceStatus::Stopping => {}
+            }
+        }
+        TrayEvent::OpenShareHome => {
+            let _ = lifecycle.share.open_home();
+        }
+        TrayEvent::Navigate(id) => restore_main_window(app, Some(&id)),
+        TrayEvent::OpenSettings => restore_main_window(app, Some("settings")),
+        TrayEvent::Exit => {
+            let _ = request_exit(app, shared, lifecycle);
+        }
+    }
+    if !shared.borrow().closing {
+        sync_tray(app, shared, lifecycle);
+    }
 }
 
 fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
@@ -682,11 +1210,7 @@ fn start_timers(
             }
             if state.instance.take_activation().unwrap_or(false) {
                 state.log(LogLevel::Debug, "application.activated", &[]);
-                app.show().ok();
-                app.window().with_winit_window(|window| {
-                    window.set_minimized(false);
-                    window.focus_window();
-                });
+                restore_main_window(&app, None);
             }
             if state.config.window.remember {
                 if let Some(current) = current_geometry(&app) {
@@ -827,47 +1351,65 @@ fn device_rows(snapshot: &HardwareSnapshot, locale: &Locale) -> Vec<DeviceRow> {
         .collect()
 }
 
-fn save_preferences(app: &AppWindow, shared: &SharedState) {
-    let mut state = shared.borrow_mut();
-    let mut next = state.config.clone();
-    next.theme = match app.get_theme() {
-        ThemeMode::Light => Theme::Light,
-        ThemeMode::Dark => Theme::Dark,
-        ThemeMode::System => Theme::System,
+fn save_preferences(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
+    let tray_active = {
+        let runtime = lifecycle.tray.borrow();
+        runtime.tray.is_some() && runtime.healthy
     };
-    next.pure_black = app.get_pure_black();
-    next.window.remember = app.get_remember();
-    next.sidebar.collapsed = app.get_collapsed();
-    next.sidebar.pinned = app.get_pinned();
-    if let Some(&(level, _)) = LOG_LEVELS.get(app.get_log_level() as usize) {
-        next.log_level = level;
-    }
-    crate::tools::update_preferences(app, &mut next.tools);
-    match state.persist(&next, "preferences") {
-        Ok(()) => {
-            let theme_changed =
-                (state.config.theme, state.config.pure_black) != (next.theme, next.pure_black);
-            let level_changed = state.config.log_level != next.log_level;
-            state.logger.set_level(next.log_level);
-            state.config = next;
-            if level_changed {
-                state.log(
-                    LogLevel::Info,
-                    "log.level.changed",
-                    &[("level", &format!("{:?}", state.config.log_level))],
-                );
+    let saved = {
+        let mut state = shared.borrow_mut();
+        let mut next = state.config.clone();
+        next.theme = match app.get_theme() {
+            ThemeMode::Light => Theme::Light,
+            ThemeMode::Dark => Theme::Dark,
+            ThemeMode::System => Theme::System,
+        };
+        next.pure_black = app.get_pure_black();
+        next.window.remember = app.get_remember();
+        next.sidebar.collapsed = app.get_collapsed();
+        next.sidebar.pinned = app.get_pinned();
+        next.tray.enabled = app.get_tray_enabled();
+        next.tray.close_to_tray = persisted_close_to_tray(
+            state.config.tray.close_to_tray,
+            app.get_close_to_tray(),
+            next.tray.enabled,
+            tray_active,
+        );
+        if let Some(&(level, _)) = LOG_LEVELS.get(app.get_log_level() as usize) {
+            next.log_level = level;
+        }
+        crate::tools::update_preferences(app, &mut next.tools);
+        match state.persist(&next, "preferences") {
+            Ok(()) => {
+                let theme_changed =
+                    (state.config.theme, state.config.pure_black) != (next.theme, next.pure_black);
+                let level_changed = state.config.log_level != next.log_level;
+                state.logger.set_level(next.log_level);
+                state.config = next;
+                if level_changed {
+                    state.log(
+                        LogLevel::Info,
+                        "log.level.changed",
+                        &[("level", &format!("{:?}", state.config.log_level))],
+                    );
+                }
+                state.log(LogLevel::Debug, "preferences.updated", &[]);
+                if theme_changed {
+                    apply_native_theme(app);
+                }
+                true
             }
-            state.log(LogLevel::Debug, "preferences.updated", &[]);
-            if theme_changed {
-                apply_native_theme(app);
+            Err(_) => {
+                let message = state.locale.tr("notice.save_failed");
+                app.set_notice(message.into());
+                state.notice_until = Some(Instant::now() + NOTICE_DURATION);
+                sync_preferences(app, &state);
+                false
             }
         }
-        Err(_) => {
-            let message = state.locale.tr("notice.save_failed");
-            app.set_notice(message.into());
-            state.notice_until = Some(Instant::now() + NOTICE_DURATION);
-            sync_preferences(app, &state);
-        }
+    };
+    if saved {
+        sync_tray(app, shared, lifecycle);
     }
 }
 
@@ -898,6 +1440,11 @@ fn sync_preferences(app: &AppWindow, state: &State) {
     app.set_theme(theme);
     app.set_pure_black(state.config.pure_black);
     app.set_remember(state.config.window.remember);
+    app.set_tray_enabled(state.config.tray.enabled);
+    app.set_close_to_tray(close_action_value(
+        state.config.tray.enabled,
+        state.config.tray.close_to_tray,
+    ));
     app.set_collapsed(state.config.sidebar.collapsed);
     app.set_pinned(state.config.sidebar.pinned);
     if let Some(index) = LOG_LEVELS
@@ -984,7 +1531,7 @@ fn sync_locale(app: &AppWindow, state: &State) {
     app.set_uptime(format_uptime(uptime_seconds(), &state.locale).into());
 }
 
-fn reset_preferences(app: &AppWindow, shared: &SharedState) {
+fn reset_preferences(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
     let mut state = shared.borrow_mut();
     let mut next = Config::default();
     next.tools = state.config.tools.clone();
@@ -1020,6 +1567,9 @@ fn reset_preferences(app: &AppWindow, shared: &SharedState) {
     sync_preferences(app, &state);
     sync_locale(app, &state);
     app.set_dialog(Confirmation::None);
+    drop(state);
+    lifecycle.exit_from_hidden.set(false);
+    sync_tray(app, shared, lifecycle);
 }
 
 fn install_window_events(app: &AppWindow, jobs: Jobs) {
@@ -1149,6 +1699,18 @@ fn parse_changelog(markdown: &str) -> Vec<ChangeLine> {
 }
 
 #[cfg(test)]
+fn test_lifecycle(app: &AppWindow, jobs: Jobs, paths: &Paths) -> Lifecycle {
+    Lifecycle {
+        jobs: jobs.clone(),
+        share: crate::tools::network::file_share::control_for_test(),
+        api: crate::tools::network::api::install(app, &jobs, paths),
+        runtime: Rc::new(RefCell::new(None)),
+        tray: Rc::new(RefCell::new(TrayRuntime::default())),
+        exit_from_hidden: Rc::new(Cell::new(false)),
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn verify_logging_preferences() {
     use crate::services::path_service::fixture;
     use std::fs;
@@ -1173,24 +1735,31 @@ pub(crate) fn verify_logging_preferences() {
     }));
     let app = AppWindow::new().unwrap();
     initialize_window(&app, &state);
+    let runtime = Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let jobs = Jobs::new(&app, runtime.handle().clone());
+    let lifecycle = test_lifecycle(&app, jobs, &paths);
     app.set_log_level(3);
-    save_preferences(&app, &state);
+    save_preferences(&app, &state, &lifecycle);
     assert!(logger.enabled(LogLevel::Debug));
     assert_eq!(Config::load(&paths).unwrap().0.log_level, LogLevel::Debug);
     app.set_log_level(1);
-    save_preferences(&app, &state);
+    save_preferences(&app, &state, &lifecycle);
     assert!(!logger.enabled(LogLevel::Info));
     assert!(logger.enabled(LogLevel::Warn));
     // 保存失败时保留旧级别，并让设置控件退回实际生效值
     fs::remove_file(&paths.config).unwrap();
     fs::create_dir(&paths.config).unwrap();
     app.set_log_level(3);
-    save_preferences(&app, &state);
+    save_preferences(&app, &state, &lifecycle);
     assert_eq!(app.get_log_level(), 1);
     assert_eq!(state.borrow().config.log_level, LogLevel::Warn);
     assert!(!logger.enabled(LogLevel::Debug));
     fs::remove_dir(&paths.config).unwrap();
-    reset_preferences(&app, &state);
+    reset_preferences(&app, &state, &lifecycle);
     assert_eq!(app.get_log_level(), 2);
     assert!(logger.enabled(LogLevel::Info));
     assert!(!logger.enabled(LogLevel::Debug));
@@ -1227,13 +1796,22 @@ pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
     initialize_window(&app, &state);
     let jobs = Jobs::new(&app, runtime.clone()).with_logger(logger);
     let (sender, _receiver) = mpsc::unbounded_channel();
-    register_callbacks(&app, &state, runtime.clone(), sender, jobs.clone());
+    register_tool_callbacks(&app, &state);
     let (tools_session, api_session) = install_tool_sessions(
         &app,
         &jobs,
         &crate::services::config::FileShareSettings::default(),
         &state,
     );
+    let lifecycle = Lifecycle {
+        jobs: jobs.clone(),
+        share: tools_session.share_control(),
+        api: api_session.clone(),
+        runtime: Rc::new(RefCell::new(None)),
+        tray: Rc::new(RefCell::new(TrayRuntime::default())),
+        exit_from_hidden: Rc::new(Cell::new(false)),
+    };
+    register_callbacks(&app, &state, runtime.clone(), sender, lifecycle);
     assert!(
         state.borrow().tool_settings_changed.is_some(),
         "时间戳工具安装时应通知设置已变更"
@@ -1267,5 +1845,69 @@ mod markdown_tests {
             .count();
         assert!(expected > 0);
         assert_eq!(rules, expected);
+    }
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::*;
+
+    #[test]
+    fn close_to_tray_requires_enabled_preference_and_live_icon() {
+        assert!(!super::hide_policy(true, false, true));
+        assert!(!super::hide_policy(true, true, false));
+        assert!(!super::hide_policy(false, true, true));
+        assert!(super::hide_policy(true, true, true));
+    }
+
+    #[test]
+    fn unavailable_tray_does_not_clear_close_preference() {
+        assert!(super::close_action_value(true, true));
+        assert!(!super::close_action_value(false, true));
+        assert!(super::persisted_close_to_tray(true, false, true, false));
+        assert!(super::persisted_close_to_tray(true, true, true, true));
+        assert!(!super::persisted_close_to_tray(true, false, true, true));
+        assert!(!super::persisted_close_to_tray(true, false, false, false));
+    }
+
+    #[test]
+    fn tray_status_tracks_share_state_without_leaking_addresses() {
+        let locale = Locale::builtins();
+        let mut snapshot = crate::tools::network::file_share::Snapshot {
+            status: ServiceStatus::Stopped,
+            home_url: None,
+            active_downloads: 0,
+            visitors: 0,
+        };
+        let stopped = super::tray_status(&locale, &snapshot);
+        assert!(stopped.share_toggle_enabled);
+        assert!(!stopped.share_running);
+        assert!(!stopped.open_home_enabled);
+        assert_eq!(stopped.share_toggle, locale.tr("tray.start"));
+        assert_eq!(stopped.tooltip, crate::product::NAME);
+
+        snapshot.status = ServiceStatus::Running;
+        snapshot.home_url = Some("http://192.168.1.20:8080/".into());
+        snapshot.visitors = 3;
+        let running = super::tray_status(&locale, &snapshot);
+        assert!(running.share_toggle_enabled);
+        assert!(running.share_running);
+        assert!(running.open_home_enabled);
+        assert_eq!(running.share_toggle, locale.tr("tray.stop"));
+        assert!(running.status.contains('3'));
+        assert_eq!(running.tooltip, crate::product::NAME);
+        assert!(
+            !running
+                .tooltip
+                .contains(locale.tr("nav.file_share").as_str())
+        );
+        assert!(!running.tooltip.contains("192.168.1.20"));
+        assert!(!running.status.contains("192.168.1.20"));
+
+        snapshot.status = ServiceStatus::Starting;
+        let starting = super::tray_status(&locale, &snapshot);
+        assert!(!starting.share_toggle_enabled);
+        assert!(!starting.share_running);
+        assert!(!starting.open_home_enabled);
     }
 }

@@ -35,6 +35,7 @@ pub struct Config {
     pub locale: String,
     pub log_level: LogLevel,
     pub window: Window,
+    pub tray: Tray,
     pub sidebar: Sidebar,
     pub tools: ToolPreferences,
 }
@@ -53,6 +54,21 @@ pub struct Window {
 pub struct Sidebar {
     pub pinned: bool,
     pub collapsed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Tray {
+    pub enabled: bool,
+    pub close_to_tray: bool,
+}
+
+impl Default for Tray {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            close_to_tray: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -650,6 +666,7 @@ impl Default for Config {
             locale: default_locale().into(),
             log_level: LogLevel::Info,
             window: Window::default(),
+            tray: Tray::default(),
             sidebar: Sidebar {
                 pinned: true,
                 collapsed: false,
@@ -963,6 +980,7 @@ impl Config {
                 }
                 read!(table, config, theme, pure_black, locale, log_level);
                 read!(window => remember, width, height, x, y, maximized);
+                read!(tray => enabled, close_to_tray);
                 read!(sidebar => pinned, collapsed);
                 if let Some(tools) = table.get("tools") {
                     if let Some(tools) = tools.as_table() {
@@ -1072,8 +1090,11 @@ mod tests {
         assert!(warning.is_none());
         assert!(paths.config.is_file());
         assert!(config.pure_black);
+        assert!(config.tray.enabled);
+        assert!(!config.tray.close_to_tray);
         assert_eq!(config.locale, default_locale());
         config.theme = Theme::Dark;
+        config.tray.close_to_tray = true;
         config.window.x = Some(-1340);
         config.window.y = Some(50);
         config.sidebar.collapsed = true;

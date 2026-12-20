@@ -23,12 +23,6 @@
 
 ## 使用说明
 
-### 快捷搜索
-
-按 `Ctrl + K` 打开搜索框，输入名称、中文拼音或首字母。例如输入 `设置`、`shezhi` 或 `sz` 都能找到设置页
-
-用 `↑` 和 `↓` 选择结果，按 `Enter` 打开，按 `Esc` 关闭搜索框
-
 ### 工具一览
 
 | 分类  | 工具          | 用法                                                   |
@@ -145,7 +139,7 @@ cargo run --locked --no-default-features --bin package -- release 2026.12.14.1
 | [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、布局和主题                            |
 | [src/tools](src/tools)                                        | 工具页面、处理逻辑和公共编辑器                           |
 | [src/services](src/services)                                  | 配置、语言、搜索、编码、后台任务、日志与单实例管理                 |
-| [src/platform](src/platform)                                  | 系统接口与设备信息采集                               |
+| [src/platform](src/platform)                                  | 系统接口、托盘与设备信息采集                            |
 | [src/preview](src/preview) 和 [src/preview.rs](src/preview.rs) | 离屏界面渲染、交互检查与页面截图测试                        |
 | [tests](tests)                                                | 进程级启动自检和跨模块回归测试                           |
 | [assets](assets)                                              | 图标、语言包、导航清单和版本日志                          |
@@ -173,6 +167,7 @@ CasureaTools/
 │   │   └── changelog.md            关于页版本日志
 │   ├── i18n/
 │   │   ├── zh-CN.toml              默认简体中文词典
+│   │   ├── zh-TW.toml              繁体中文词典
 │   │   └── en-US.toml              英文词典
 │   ├── icons/
 │   │   ├── app.ico                 Windows 应用图标
@@ -203,6 +198,7 @@ CasureaTools/
 │   ├── platform/
 │   │   ├── mod.rs                  平台模块入口
 │   │   ├── pinyin.rs               系统拼音转换
+│   │   ├── tray.rs                 系统托盘、菜单事件与窗口恢复
 │   │   ├── system_info.rs          设备信息汇总与格式化
 │   │   └── windows/
 │   │       ├── mod.rs              Windows 采集入口

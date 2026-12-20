@@ -1,5 +1,6 @@
 pub mod pinyin;
 pub mod system_info;
+pub mod tray;
 
 #[derive(Clone, Debug)]
 pub(crate) struct LocalPort {

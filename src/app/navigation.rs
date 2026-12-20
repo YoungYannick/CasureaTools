@@ -1,4 +1,5 @@
 use super::{AppWindow, DeviceRow, Locale, model};
+use crate::platform::tray::{TrayCategory, TrayPage};
 use crate::services::search::Index;
 use crate::{NavGroup, NavPage};
 use serde::Deserialize;
@@ -37,8 +38,11 @@ struct Page {
 }
 
 static NAVIGATION: LazyLock<Navigation> = LazyLock::new(|| {
-    let mut nav: Navigation =
-        toml::from_str(include_str!("../../assets/navigation.toml")).expect("页面清单格式错误");
+    let mut nav: Navigation = toml::from_str(include_str!("../../assets/navigation.toml"))
+        .unwrap_or_else(|_| {
+            eprintln!("navigation.invalid");
+            panic!("navigation.invalid");
+        });
     for group in &mut nav.group {
         for page in &mut group.pages {
             page.group_key = format!("nav.{}", group.id);
@@ -144,6 +148,32 @@ pub(super) fn sync_search(app: &AppWindow, locale: &Locale) {
     });
 }
 
+pub(super) fn navigate(app: &AppWindow, id: &str) -> bool {
+    let Some(page) = NAVIGATION.pages().find(|page| page.id == id) else {
+        return false;
+    };
+    app.set_page(page.item());
+    true
+}
+
+pub(super) fn tray_categories(locale: &Locale) -> Vec<TrayCategory> {
+    NAVIGATION
+        .group
+        .iter()
+        .map(|group| TrayCategory {
+            label: locale.tr(&format!("nav.{}", group.id)),
+            pages: group
+                .pages
+                .iter()
+                .map(|page| TrayPage {
+                    id: page.id.clone(),
+                    label: locale.tr(&format!("nav.{}", page.id)),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,5 +213,40 @@ mod tests {
         let index = nav.index(&locale);
         assert_eq!(index.search(&locale.tr("nav.search"))[0].id, "search");
         assert!(index.search("设置").is_empty());
+    }
+
+    #[test]
+    fn tray_categories_follow_sidebar_groups_and_tools() {
+        let locale = Locale::builtins();
+        let categories = tray_categories(&locale);
+        assert_eq!(categories.len(), 7);
+        assert_eq!(
+            categories
+                .iter()
+                .map(|category| category.label.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "nav.convert",
+                "nav.codec",
+                "nav.generate",
+                "nav.text",
+                "nav.network",
+                "nav.system",
+                "nav.image"
+            ]
+            .into_iter()
+            .map(|key| locale.tr(key))
+            .collect::<Vec<_>>()
+        );
+        let network = &categories[4];
+        assert_eq!(
+            network
+                .pages
+                .iter()
+                .map(|page| page.id.as_str())
+                .collect::<Vec<_>>(),
+            ["proxy_check", "asn_cidr", "open_port", "api", "file_share"]
+        );
+        assert_eq!(network.pages[4].label, locale.tr("nav.file_share"));
     }
 }
