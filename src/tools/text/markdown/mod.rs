@@ -1,5 +1,6 @@
 mod ansi;
 mod parser;
+mod svg;
 mod table;
 
 use self::parser::ViewState;
@@ -13,13 +14,15 @@ use crate::{
 use percent_encoding::percent_decode_str;
 use reqwest::{
     Client, StatusCode,
-    header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION},
+    header::{CONTENT_LENGTH, LOCATION},
     redirect::Policy,
 };
 use slint::{Color, ComponentHandle, Image, SharedPixelBuffer, StyledText};
 use std::{
-    collections::HashSet,
+    cell::RefCell,
+    collections::{HashMap, HashSet, VecDeque},
     fs::File,
+    hash::{DefaultHasher, Hash, Hasher},
     io::{Cursor, Read},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -38,18 +41,100 @@ const REMOTE_REDIRECTS: usize = 4;
 const TABLE_ROWS: usize = 256;
 const TABLE_COLUMNS: usize = 64;
 const TABLE_CELLS: usize = 16_384;
+const MAX_IMAGE_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_UI_IMAGE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 const IMAGE_BLOCKED: i32 = 13;
 const IMAGE_ERROR: i32 = 14;
 
-#[derive(Default)]
 struct Session {
     base: Option<PathBuf>,
     remote_allowed: HashSet<String>,
     view: ViewState,
+    cache: SharedImageCache,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            base: None,
+            remote_allowed: HashSet::new(),
+            view: ViewState::default(),
+            cache: SharedImageCache::default(),
+        }
+    }
 }
 
 type SharedSession = Arc<Mutex<Session>>;
+type SharedImageCache = Arc<Mutex<ImageCache>>;
+
+#[derive(Default)]
+struct ImageCache {
+    entries: HashMap<String, LoadedImage>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+impl ImageCache {
+    fn get(&mut self, key: &str) -> Option<LoadedImage> {
+        let image = self.entries.get(key).cloned()?;
+        if let Some(position) = self.order.iter().position(|entry| entry == key) {
+            self.order.remove(position);
+        }
+        self.order.push_back(key.to_owned());
+        Some(image)
+    }
+
+    fn insert(&mut self, key: String, image: LoadedImage) {
+        let size = image.byte_len();
+        if size > MAX_IMAGE_CACHE_BYTES {
+            return;
+        }
+        if let Some(previous) = self.entries.remove(&key) {
+            self.bytes = self.bytes.saturating_sub(previous.byte_len());
+            if let Some(position) = self.order.iter().position(|entry| entry == &key) {
+                self.order.remove(position);
+            }
+        }
+        while self.bytes.saturating_add(size) > MAX_IMAGE_CACHE_BYTES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.bytes = self.bytes.saturating_sub(removed.byte_len());
+            }
+        }
+        self.bytes = self.bytes.saturating_add(size);
+        self.order.push_back(key.clone());
+        self.entries.insert(key, image);
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.bytes = 0;
+    }
+}
+
+struct UiImageCache {
+    entries: HashMap<u64, (Image, usize)>,
+    order: VecDeque<u64>,
+    bytes: usize,
+}
+
+impl Default for UiImageCache {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+        }
+    }
+}
+
+thread_local! {
+    static UI_IMAGE_CACHE: RefCell<UiImageCache> = RefCell::new(UiImageCache::default());
+}
 
 fn remote_url(source: &str) -> bool {
     source
@@ -173,16 +258,6 @@ fn fetch_remote(
             if response.status() != StatusCode::OK {
                 return Err(FetchError::Failed("markdown.image_remote"));
             }
-            let media_type = response
-                .headers()
-                .get(CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.split(';').next())
-                .map(str::trim)
-                .unwrap_or_default();
-            if !media_type.starts_with("image/") {
-                return Err(FetchError::Failed("markdown.image_type"));
-            }
             if response
                 .headers()
                 .get(CONTENT_LENGTH)
@@ -209,7 +284,15 @@ fn fetch_remote(
     })
 }
 
-fn decode_image(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), &'static str> {
+fn decode_image(bytes: &[u8]) -> Result<LoadedImage, &'static str> {
+    if svg::detect(bytes) {
+        let decoded = svg::decode(bytes)?;
+        return Ok(LoadedImage::raster(
+            decoded.pixels,
+            decoded.width,
+            decoded.height,
+        ));
+    }
     let reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| "markdown.image_decode")?;
@@ -221,6 +304,10 @@ fn decode_image(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), &'static str> {
             | image::ImageFormat::Gif
             | image::ImageFormat::WebP
             | image::ImageFormat::Bmp
+            | image::ImageFormat::Ico
+            | image::ImageFormat::Tiff
+            | image::ImageFormat::Tga
+            | image::ImageFormat::Qoi
     ) {
         return Err("markdown.image_decode");
     }
@@ -241,7 +328,7 @@ fn decode_image(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), &'static str> {
     };
     let pixels = display.to_rgba8();
     let (width, height) = pixels.dimensions();
-    Ok((pixels.into_raw(), width, height))
+    Ok(LoadedImage::raster(pixels.into_raw(), width, height))
 }
 
 fn color(value: Option<[u8; 3]>) -> Color {
@@ -270,6 +357,89 @@ struct PreparedTableCell {
     header: bool,
     alignment: i32,
     link: String,
+    image: Option<LoadedImage>,
+    image_source: String,
+    image_blocked: bool,
+    image_error: bool,
+}
+
+#[derive(Clone)]
+struct LoadedImage {
+    data: Arc<[u8]>,
+    width: u32,
+    height: u32,
+    key: u64,
+}
+
+impl LoadedImage {
+    fn raster(pixels: Vec<u8>, width: u32, height: u32) -> Self {
+        let key = image_key(1, &pixels, width, height);
+        Self {
+            data: pixels.into(),
+            width,
+            height,
+            key,
+        }
+    }
+
+    fn byte_len(&self) -> usize {
+        self.data.len()
+    }
+}
+
+fn image_key(kind: u8, bytes: &[u8], width: u32, height: u32) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    kind.hash(&mut hasher);
+    width.hash(&mut hasher);
+    height.hash(&mut hasher);
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn rgba_image(data: &[u8], width: u32, height: u32) -> Image {
+    Image::from_rgba8(SharedPixelBuffer::clone_from_slice(data, width, height))
+}
+
+fn slint_image(loaded: &LoadedImage) -> Image {
+    UI_IMAGE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let existing = cache
+            .entries
+            .get(&loaded.key)
+            .map(|(image, _)| image.clone());
+        if let Some(existing) = existing {
+            if let Some(position) = cache.order.iter().position(|key| key == &loaded.key) {
+                cache.order.remove(position);
+            }
+            cache.order.push_back(loaded.key);
+            return existing;
+        }
+        let image = rgba_image(&loaded.data, loaded.width, loaded.height);
+        let size = loaded.byte_len();
+        if size <= MAX_UI_IMAGE_CACHE_BYTES {
+            while cache.bytes.saturating_add(size) > MAX_UI_IMAGE_CACHE_BYTES {
+                let Some(oldest) = cache.order.pop_front() else {
+                    break;
+                };
+                if let Some((_, removed_size)) = cache.entries.remove(&oldest) {
+                    cache.bytes = cache.bytes.saturating_sub(removed_size);
+                }
+            }
+            cache.bytes = cache.bytes.saturating_add(size);
+            cache.order.push_back(loaded.key);
+            cache.entries.insert(loaded.key, (image.clone(), size));
+        }
+        image
+    })
+}
+
+fn clear_slint_image_cache() {
+    UI_IMAGE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        cache.entries.clear();
+        cache.order.clear();
+        cache.bytes = 0;
+    });
 }
 
 struct PreparedTabItem {
@@ -283,6 +453,9 @@ struct PreparedBlock {
     level: i32,
     indent: i32,
     quote: i32,
+    grouped: bool,
+    group_first: bool,
+    group_last: bool,
     text: String,
     styled: String,
     anchor: String,
@@ -295,7 +468,7 @@ struct PreparedBlock {
     source_end: i32,
     marker: String,
     language: String,
-    image: Option<(Vec<u8>, u32, u32)>,
+    image: Option<LoadedImage>,
     image_width: i32,
     image_height: i32,
     run_start: i32,
@@ -320,9 +493,20 @@ struct Prepared {
 }
 
 enum ImageOutcome {
-    Loaded(Vec<u8>, u32, u32),
+    Loaded(LoadedImage),
     Blocked(String),
     Failed(&'static str),
+}
+
+enum ImageTarget {
+    Block,
+    Cell(usize),
+}
+
+struct ImageJob {
+    block: usize,
+    source: String,
+    target: ImageTarget,
 }
 
 fn load_image(
@@ -330,33 +514,48 @@ fn load_image(
     source: &str,
     runtime: Option<&tokio::runtime::Handle>,
 ) -> ImageOutcome {
-    if remote_url(source) {
+    if let Some(cached) = session.cache.lock().unwrap().get(source) {
+        return ImageOutcome::Loaded(cached);
+    }
+    let result = if remote_url(source) {
         if !session.remote_allowed.contains(source) {
             return ImageOutcome::Blocked(source.to_owned());
         }
-        return match fetch_remote(source, runtime, &session.remote_allowed)
+        match fetch_remote(source, runtime, &session.remote_allowed)
             .and_then(|bytes| decode_image(&bytes).map_err(FetchError::Failed))
         {
-            Ok((pixels, width, height)) => ImageOutcome::Loaded(pixels, width, height),
+            Ok(image) => ImageOutcome::Loaded(image),
             Err(FetchError::Blocked(target)) => ImageOutcome::Blocked(target),
             Err(FetchError::Failed(reason)) => ImageOutcome::Failed(reason),
-        };
-    }
-    let result = session
-        .base
-        .as_deref()
-        .ok_or("markdown.image_no_base")
-        .and_then(|base| local_image(base, source))
-        .and_then(|bytes| decode_image(&bytes));
+        }
+    } else {
+        match session
+            .base
+            .as_deref()
+            .ok_or("markdown.image_no_base")
+            .and_then(|base| local_image(base, source))
+            .and_then(|bytes| decode_image(&bytes))
+        {
+            Ok(image) => ImageOutcome::Loaded(image),
+            Err(reason) => ImageOutcome::Failed(reason),
+        }
+    };
     match result {
-        Ok((pixels, width, height)) => ImageOutcome::Loaded(pixels, width, height),
-        Err(reason) => ImageOutcome::Failed(reason),
+        ImageOutcome::Loaded(image) => {
+            session
+                .cache
+                .lock()
+                .unwrap()
+                .insert(source.to_owned(), image.clone());
+            ImageOutcome::Loaded(image)
+        }
+        outcome => outcome,
     }
 }
 
 fn load_images(
     session: &Session,
-    jobs: &[(usize, String)],
+    jobs: &[ImageJob],
     runtime: Option<&tokio::runtime::Handle>,
 ) -> Vec<ImageOutcome> {
     std::thread::scope(|scope| {
@@ -364,7 +563,7 @@ fn load_images(
         for chunk in jobs.chunks(MAX_IMAGE_CONCURRENCY) {
             let handles = chunk
                 .iter()
-                .map(|(_, source)| scope.spawn(move || load_image(session, source, runtime)))
+                .map(|job| scope.spawn(move || load_image(session, &job.source, runtime)))
                 .collect::<Vec<_>>();
             for handle in handles {
                 outcomes.push(
@@ -381,37 +580,69 @@ fn load_images(
 fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
     let mut source_blocks = rendered.blocks;
     let mut jobs = Vec::new();
+    let mut cell_outcomes = HashMap::<(usize, usize), ImageOutcome>::new();
     let mut images = 0;
     for (index, block) in source_blocks.iter_mut().enumerate() {
-        if block.kind != parser::IMAGE {
-            continue;
-        }
-        images += 1;
-        if images > MAX_IMAGES {
-            block.kind = IMAGE_ERROR;
-            block.text = "markdown.image_limit".to_owned();
-        } else {
-            jobs.push((index, block.source.clone()));
+        match block.kind {
+            parser::IMAGE if !block.source.is_empty() => {
+                images += 1;
+                if images > MAX_IMAGES {
+                    block.kind = IMAGE_ERROR;
+                    block.text = "markdown.image_limit".to_owned();
+                } else {
+                    jobs.push(ImageJob {
+                        block: index,
+                        source: block.source.clone(),
+                        target: ImageTarget::Block,
+                    });
+                }
+            }
+            parser::TABLE => {
+                let mut position = 0;
+                for cell in &mut block.table_cells {
+                    if cell.image_source.is_empty() {
+                        continue;
+                    }
+                    let current = position;
+                    position += 1;
+                    images += 1;
+                    cell.image_position = Some(current);
+                    if images > MAX_IMAGES {
+                        cell_outcomes.insert(
+                            (index, current),
+                            ImageOutcome::Failed("markdown.image_limit"),
+                        );
+                    } else {
+                        jobs.push(ImageJob {
+                            block: index,
+                            source: cell.image_source.clone(),
+                            target: ImageTarget::Cell(current),
+                        });
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
     let runtime = tokio::runtime::Handle::try_current().ok();
     let mut loaded = (0..source_blocks.len()).map(|_| None).collect::<Vec<_>>();
-    for ((index, _), outcome) in jobs
-        .iter()
-        .zip(load_images(session, &jobs, runtime.as_ref()))
-    {
-        match outcome {
-            ImageOutcome::Loaded(pixels, width, height) => {
-                loaded[*index] = Some((pixels, width, height));
+    let outcomes = load_images(session, &jobs, runtime.as_ref());
+    for (job, outcome) in jobs.into_iter().zip(outcomes) {
+        match (job.target, outcome) {
+            (ImageTarget::Cell(position), outcome) => {
+                cell_outcomes.insert((job.block, position), outcome);
             }
-            ImageOutcome::Blocked(target) => {
-                source_blocks[*index].kind = IMAGE_BLOCKED;
-                source_blocks[*index].source = target;
+            (ImageTarget::Block, ImageOutcome::Loaded(image)) => {
+                loaded[job.block] = Some(image);
             }
-            ImageOutcome::Failed(reason) => {
-                source_blocks[*index].kind = IMAGE_ERROR;
-                source_blocks[*index].text = reason.to_owned();
+            (ImageTarget::Block, ImageOutcome::Blocked(target)) => {
+                source_blocks[job.block].kind = IMAGE_BLOCKED;
+                source_blocks[job.block].source = target;
+            }
+            (ImageTarget::Block, ImageOutcome::Failed(reason)) => {
+                source_blocks[job.block].kind = IMAGE_ERROR;
+                source_blocks[job.block].text = reason.to_owned();
             }
         }
     }
@@ -425,7 +656,7 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
         let image = loaded[index].take();
         let (image_width, image_height) = image
             .as_ref()
-            .map_or((0, 0), |(_, width, height)| (*width as i32, *height as i32));
+            .map_or((0, 0), |image| (image.width as i32, image.height as i32));
         let run_start = runs.len() as i32;
         let line_start = ansi_line_starts.len() as i32;
         if block.kind == parser::ANSI {
@@ -470,13 +701,27 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
         let run_count = block.ansi.len() as i32;
         let table_cell_start = table_cells.len() as i32;
         let table_cell_count = block.table_cells.len() as i32;
+        let block_index = index;
         for cell in block.table_cells {
+            let outcome = cell
+                .image_position
+                .and_then(|position| cell_outcomes.remove(&(block_index, position)));
+            let (image, image_source, image_blocked, image_error) = match outcome {
+                Some(ImageOutcome::Loaded(image)) => (Some(image), cell.image_source, false, false),
+                Some(ImageOutcome::Blocked(target)) => (None, target, true, false),
+                Some(ImageOutcome::Failed(_)) => (None, cell.image_source, false, true),
+                None => (None, cell.image_source, false, false),
+            };
             table_cells.push(PreparedTableCell {
                 styled: cell.styled,
                 raw: cell.raw,
                 header: cell.header,
                 alignment: cell.alignment,
                 link: cell.link,
+                image,
+                image_source,
+                image_blocked,
+                image_error,
             });
         }
         let table_row_count = if block.table_columns > 0 {
@@ -498,6 +743,9 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
             level: block.level,
             indent: block.indent,
             quote: block.quote,
+            grouped: block.group != 0,
+            group_first: block.group_first,
+            group_last: block.group_last,
             text: block.text,
             styled: block.styled,
             anchor: block.anchor,
@@ -558,6 +806,8 @@ fn apply_prepared(app: &AppWindow, prepared: Prepared) {
         .table_cells
         .into_iter()
         .map(|cell| {
+            let cell_image = cell.image.as_ref().map(slint_image).unwrap_or_default();
+            let has_image = cell.image.is_some();
             let styled = if cell.styled.is_empty() {
                 StyledText::from_plain_text("")
             } else {
@@ -570,6 +820,11 @@ fn apply_prepared(app: &AppWindow, prepared: Prepared) {
                 header: cell.header,
                 alignment: cell.alignment,
                 link: cell.link.into(),
+                image: cell_image,
+                has_image,
+                image_source: cell.image_source.into(),
+                image_blocked: cell.image_blocked,
+                image_error: cell.image_error,
             }
         })
         .collect();
@@ -586,12 +841,7 @@ fn apply_prepared(app: &AppWindow, prepared: Prepared) {
         .blocks
         .into_iter()
         .map(|block| {
-            let image = block
-                .image
-                .map(|(pixels, width, height)| {
-                    Image::from_rgba8(SharedPixelBuffer::clone_from_slice(&pixels, width, height))
-                })
-                .unwrap_or_default();
+            let image = block.image.as_ref().map(slint_image).unwrap_or_default();
             let styled = if block.styled.is_empty() {
                 StyledText::from_plain_text(&block.text)
             } else {
@@ -603,12 +853,16 @@ fn apply_prepared(app: &AppWindow, prepared: Prepared) {
                 level: block.level,
                 indent: block.indent,
                 quote: block.quote,
+                grouped: block.grouped,
+                group_first: block.group_first,
+                group_last: block.group_last,
                 text: block.text.into(),
                 styled,
                 anchor: block.anchor.into(),
                 link: block.link.into(),
                 control: block.control,
                 selected: block.selected,
+                checked: block.marker == "☑",
                 source: block.source.into(),
                 raw: block.raw.into(),
                 source_start: block.source_start,
@@ -654,6 +908,7 @@ fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
                 collapsed: session.view.collapsed.clone(),
                 tabs: session.view.tabs.clone(),
             },
+            cache: session.cache.clone(),
         }
     };
     tool.set_parsing(true);
@@ -958,6 +1213,41 @@ fn table_replacement(
     }
 }
 
+fn toggle_task_edit(text: &str, start: i32, end: i32, checked: bool) -> MarkdownEdit {
+    let (Ok(start), Ok(end)) = (usize::try_from(start), usize::try_from(end)) else {
+        return invalid_edit("tool.invalid");
+    };
+    if start > end
+        || end > text.len()
+        || !text.is_char_boundary(start)
+        || !text.is_char_boundary(end)
+    {
+        return invalid_edit("tool.invalid");
+    }
+    let line_start = text[..start].rfind('\n').map_or(0, |index| index + 1);
+    let line_end = text[start..]
+        .find('\n')
+        .map_or(text.len(), |offset| start + offset);
+    let line = &text[line_start..line_end];
+    let marker = if checked {
+        line.find("[x]").or_else(|| line.find("[X]"))
+    } else {
+        line.find("[ ]")
+    };
+    let Some(marker) = marker else {
+        return invalid_edit("tool.invalid");
+    };
+    let start = line_start + marker;
+    let end = start + 3;
+    MarkdownEdit {
+        start: start as i32,
+        end: end as i32,
+        replacement: if checked { "[ ]" } else { "[x]" }.into(),
+        anchor: start as i32,
+        cursor: end as i32,
+    }
+}
+
 fn open_path(app: &AppWindow, jobs: &Jobs, session: &SharedSession, path: PathBuf) {
     let encoding = app.global::<MarkdownTool>().get_encoding();
     let shared = session.clone();
@@ -998,7 +1288,9 @@ fn open_path(app: &AppWindow, jobs: &Jobs, session: &SharedSession, path: PathBu
                     current.base = Some(base);
                     current.remote_allowed.clear();
                     current.view = ViewState::default();
+                    current.cache.lock().unwrap().clear();
                 }
+                clear_slint_image_cache();
                 app.global::<EditorBus>()
                     .invoke_deliver("markdown".into(), text.into());
             }
@@ -1137,30 +1429,45 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
     });
     let weak = app.as_weak();
     let reads = jobs.clone();
+    let export_weak = weak.clone();
+    let export_reads = reads.clone();
     tool.on_export(move || {
-        if let Some(app) = weak.upgrade() {
-            export(&app, &reads);
+        if let Some(app) = export_weak.upgrade() {
+            export(&app, &export_reads);
         }
     });
     let shared = session.clone();
+    let reset_shared = shared.clone();
     tool.on_reset_session(move || {
-        let mut session = shared.lock().unwrap();
+        let mut session = reset_shared.lock().unwrap();
         session.base = None;
         session.remote_allowed.clear();
         session.view = ViewState::default();
+        session.cache.lock().unwrap().clear();
+        clear_slint_image_cache();
     });
-    let weak = app.as_weak();
-    let reads = jobs.clone();
-    let shared = session.clone();
+    let toggle_task_weak = weak.clone();
+    tool.on_toggle_task(move |start, end, checked| {
+        let text = toggle_task_weak.upgrade().map_or_else(String::new, |app| {
+            app.global::<MarkdownTool>().get_text().to_string()
+        });
+        if text.is_empty() {
+            return invalid_edit("tool.invalid");
+        }
+        toggle_task_edit(&text, start, end, checked)
+    });
+    let toggle_weak = weak.clone();
+    let toggle_reads = reads.clone();
+    let toggle_shared = shared.clone();
     tool.on_toggle(move |control, expanded| {
-        shared
+        toggle_shared
             .lock()
             .unwrap()
             .view
             .collapsed
             .insert(control, !expanded);
-        if let Some(app) = weak.upgrade() {
-            bump_and_render(&app, &reads, &shared);
+        if let Some(app) = toggle_weak.upgrade() {
+            bump_and_render(&app, &toggle_reads, &toggle_shared);
         }
     });
     let weak = app.as_weak();
@@ -1353,9 +1660,106 @@ mod tests {
             let mut writer = encoder.write_header().unwrap();
             writer.write_image_data(&[12, 34, 56, 78]).unwrap();
         }
-        let (pixels, width, height) = decode_image(&bytes).unwrap();
-        assert_eq!((width, height), (1, 1));
-        assert_eq!(pixels, [12, 34, 56, 78]);
+        let image = decode_image(&bytes).unwrap();
+        assert_eq!((image.width, image.height), (1, 1));
+        assert_eq!(&*image.data, [12, 34, 56, 78]);
+    }
+
+    #[test]
+    fn ico_images_decode_to_rgba_pixels() {
+        let image = decode_image(include_bytes!("../../../../assets/icons/app.ico")).unwrap();
+        assert!(image.width > 0 && image.height > 0);
+        assert_eq!(
+            image.data.len(),
+            image.width as usize * image.height as usize * 4
+        );
+    }
+
+    #[test]
+    fn svg_images_decode_to_static_rgba_pixels() {
+        let image = decode_image(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="rgba(255,0,0,0.5)"/></svg>"##,
+        )
+        .unwrap();
+        assert_eq!(image.data.len(), 2 * 2 * 4);
+        assert!(image.data[0] > 200);
+        assert!(image.data[3].abs_diff(128) <= 2);
+
+        let animated_markup = decode_image(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"><animate attributeName="opacity" values="1;0;1" dur="1s" repeatCount="indefinite"/></rect></svg>"##,
+        )
+        .unwrap();
+        assert_eq!(animated_markup.data.len(), 2 * 2 * 4);
+    }
+
+    #[test]
+    fn task_toggle_edits_only_the_checkbox_marker() {
+        let unchecked = "- [ ] 未完成\n";
+        let edit = toggle_task_edit(unchecked, 2, unchecked.len() as i32 - 1, false);
+        assert_eq!(
+            (edit.start, edit.end, edit.replacement.as_str()),
+            (2, 5, "[x]")
+        );
+        let checked = "- [X] 已完成\n";
+        let edit = toggle_task_edit(checked, 2, checked.len() as i32 - 1, true);
+        assert_eq!(
+            (edit.start, edit.end, edit.replacement.as_str()),
+            (2, 5, "[ ]")
+        );
+    }
+
+    #[test]
+    fn failed_table_images_leave_the_table_and_alt_text_intact() {
+        let rendered = parser::parse(
+            "| 名称 | 图片 |\n| --- | --- |\n| A | ![替代](missing.png) |\n",
+            false,
+            false,
+            &parser::ViewState::default(),
+        )
+        .unwrap();
+        let prepared = prepare(rendered, &Session::default());
+        assert_eq!(prepared.blocks.len(), 1);
+        assert_eq!(prepared.blocks[0].kind, parser::TABLE);
+        assert!(prepared.table_cells[3].image.is_none());
+        assert_eq!(prepared.table_cells[3].styled, "替代");
+        assert!(prepared.table_cells[3].image_error);
+    }
+
+    #[test]
+    fn blocked_table_images_keep_their_source_for_authorization() {
+        let source = "https://example.org/picture.png";
+        let rendered = parser::parse(
+            &format!("| 图片 |\n| --- |\n| ![替代]({source}) |\n"),
+            false,
+            false,
+            &parser::ViewState::default(),
+        )
+        .unwrap();
+        let prepared = prepare(rendered, &Session::default());
+        let cell = &prepared.table_cells[1];
+        assert!(cell.image.is_none());
+        assert!(cell.image_blocked);
+        assert_eq!(cell.image_source, source);
+        assert_eq!(cell.styled, "替代");
+    }
+
+    #[test]
+    fn image_cache_reuses_decoded_images_without_base_or_runtime() {
+        let session = Session::default();
+        let source = "https://example.org/cached.png";
+        session.cache.lock().unwrap().insert(
+            source.to_owned(),
+            LoadedImage::raster(vec![1, 2, 3, 4], 1, 1),
+        );
+        let ImageOutcome::Loaded(loaded) = load_image(&session, source, None) else {
+            panic!("缓存命中应直接返回已解码图片");
+        };
+        assert_eq!((loaded.width, loaded.height), (1, 1));
+        assert_eq!(&*loaded.data, [1, 2, 3, 4]);
+        assert!(matches!(
+            load_image(&session, "https://example.org/other.png", None),
+            ImageOutcome::Blocked(_)
+        ));
     }
 
     #[test]

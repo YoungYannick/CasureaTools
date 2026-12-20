@@ -344,6 +344,7 @@ CasureaTools/
 │   │   │   │   ├── mod.rs          会话、图片策略、预览任务与编辑回调
 │   │   │   │   ├── page.slint      Markdown 编辑、预览和右键菜单
 │   │   │   │   ├── parser.rs       基础语法、论坛容器与源码范围
+│   │   │   │   ├── svg.rs          静态 SVG 识别与解码
 │   │   │   │   └── table.rs        表格行列编辑与源码保留
 │   │   │   ├── strings/
 │   │   │   │   ├── core.rs         Unicode 转换、排序、统计与分布

@@ -1103,13 +1103,13 @@ fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Jobs) {
         "alpha\n",
         "分栏编辑区打开表格弹窗时不应立即改写正文"
     );
-    click(app, 772., 349.);
+    click(app, 772., 326.);
     select_all(app);
     key(app, "2");
-    click(app, 927., 349.);
+    click(app, 927., 368.);
     select_all(app);
     key(app, "4");
-    click(app, 937., 433.);
+    click(app, 937., 453.);
     settle(jobs);
     let inserted = state.get_text();
     assert!(
@@ -1346,13 +1346,13 @@ fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Jobs) {
         "正文\n",
         "打开表格弹窗时不应立即改写正文"
     );
-    click(app, 772., 349.);
+    click(app, 772., 326.);
     select_all(app);
     key(app, "2");
-    click(app, 927., 349.);
+    click(app, 927., 368.);
     select_all(app);
     key(app, "4");
-    click(app, 937., 433.);
+    click(app, 937., 453.);
     settle(jobs);
     let inserted = state.get_text();
     assert!(

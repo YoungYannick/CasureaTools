@@ -27,6 +27,11 @@ export struct MarkdownTableCell {
     header: bool,
     alignment: int,
     link: string,
+    image: image,
+    has-image: bool,
+    image-source: string,
+    image-blocked: bool,
+    image-error: bool,
 }
 
 export struct MarkdownTabItem {
@@ -48,12 +53,16 @@ export struct MarkdownBlock {
     level: int,
     indent: int,
     quote: int,
+    grouped: bool,
+    group-first: bool,
+    group-last: bool,
     text: string,
     styled: styled-text,
     anchor: string,
     link: string,
     control: int,
     selected: bool,
+    checked: bool,
     source: string,
     raw: string,
     source-start: int,
@@ -97,6 +106,7 @@ export global MarkdownTool {
     callback reset-session();
     callback toggle(int, bool);
     callback select-tab(int, int);
+    callback toggle-task(int, int, bool) -> MarkdownEdit;
     callback follow-link(string);
     callback allow-image(string);
     callback byte-length(string) -> int;
@@ -146,7 +156,14 @@ component MarkdownTableCellView inherits Rectangle {
     in property <MarkdownTableCell> cell;
     in property <int> row-index;
     in property <int> column;
-    out property <length> text-height: display.preferred-height;
+    in property <bool> measure-only;
+    out property <length> text-height: root.cell.has-image
+        ? 0px
+        : max(display.preferred-height, measure.preferred-height);
+    out property <length> cell-height: max(
+        root.cell.has-image ? 144px : root.cell.image-blocked ? 48px : 32px,
+        root.text-height + 14px
+    );
     private property <string> draft: root.cell.raw;
     private property <bool> editing;
     callback edit(int, int, string);
@@ -172,13 +189,30 @@ component MarkdownTableCellView inherits Rectangle {
         x: 7px;
         y: 7px;
         width: max(1px, parent.width - 14px);
-        visible: !root.editing;
+        visible: !root.editing && !root.cell.has-image && !root.cell.image-blocked;
         text: root.cell.styled;
         default-color: Theme.body;
         default-font-size: Theme.type-body;
         horizontal-alignment: root.cell.alignment == 1 ? center
             : root.cell.alignment == 2 ? right : left;
         link-clicked(url) => { MarkdownTool.follow-link(url); }
+    }
+    measure := Text {
+        visible: false;
+        width: max(1px, parent.width - 14px);
+        text: root.cell.raw;
+        font-family: "Microsoft YaHei UI";
+        font-size: Theme.type-body;
+        wrap: char-wrap;
+    }
+    if root.cell.has-image: Image {
+        x: 7px;
+        y: 7px;
+        width: max(1px, parent.width - 14px);
+        height: max(24px, parent.height - 14px);
+        visible: !root.editing;
+        source: root.cell.image;
+        image-fit: contain;
     }
     area := TouchArea {
         enabled: !root.editing;
@@ -202,6 +236,35 @@ component MarkdownTableCellView inherits Rectangle {
             }
         }
     }
+    if root.cell.image-blocked && !root.editing: Rectangle {
+        background: transparent;
+        blocked-copy := InlineText {
+            x: 7px;
+            y: 7px;
+            width: max(1px, parent.width - 95px);
+            visible: parent.width > 118px;
+            text: root.cell.styled;
+            default-color: Theme.body;
+            default-font-size: Theme.type-body;
+            link-clicked(url) => { MarkdownTool.follow-link(url); }
+        }
+        Button {
+            x: max(7px, parent.width - 83px);
+            y: max(4px, (parent.height - 26px) / 2);
+            width: min(76px, max(54px, parent.width - 14px));
+            height: 26px;
+            text: I18n.t("markdown.allow_remote");
+            clicked => { MarkdownTool.allow-image(root.cell.image-source); }
+            context-menu(x, y) => {
+                root.context-menu(
+                    self.absolute-position.x + x * 1px,
+                    self.absolute-position.y + y * 1px,
+                    root.row-index,
+                    root.column
+                );
+            }
+        }
+    }
     input := TextInput {
         x: 7px;
         y: 4px;
@@ -210,13 +273,14 @@ component MarkdownTableCellView inherits Rectangle {
         visible: root.editing;
         enabled: root.editing;
         text <=> root.draft;
-        single-line: true;
+        single-line: false;
+        wrap: char-wrap;
         color: Theme.ink;
         font-family: "Microsoft YaHei UI";
         font-size: Theme.type-body;
         horizontal-alignment: root.cell.alignment == 1 ? center
             : root.cell.alignment == 2 ? right : left;
-        vertical-alignment: center;
+        vertical-alignment: top;
         selection-background-color: Theme.ink;
         selection-foreground-color: Theme.canvas;
         accessible-label: I18n.t("markdown.edit_cell");
@@ -227,6 +291,10 @@ component MarkdownTableCellView inherits Rectangle {
         key-pressed(event) => {
             if event.text == Key.Escape {
                 root.cancel();
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.commit();
                 return accept;
             }
             return reject;
@@ -241,13 +309,28 @@ component MarkdownTableRow inherits Rectangle {
     in property <int> row-index;
     callback edit(int, int, string);
     callback context-menu(length, length, int, int);
-    height: max(32px, row-layout.preferred-height);
-    row-layout := HorizontalLayout {
+    private property <length> row-height: max(32px, row-measure.preferred-height);
+    height: root.row-height;
+    row-measure := HorizontalLayout {
+        visible: false;
         width: parent.width;
         spacing: 0px;
         for column in root.columns: MarkdownTableCellView {
             width: root.column-width;
-            height: max(32px, self.text-height + 14px);
+            height: self.cell-height;
+            cell: MarkdownTool.table-cells[root.start + column];
+            row-index: root.row-index;
+            column: column;
+            measure-only: true;
+        }
+    }
+    row-layout := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+        for column in root.columns: MarkdownTableCellView {
+            width: root.column-width;
+            height: parent.height;
             cell: MarkdownTool.table-cells[root.start + column];
             row-index: root.row-index;
             column: column;
@@ -335,6 +418,10 @@ component PreviewBlock inherits Rectangle {
     callback replace-block(int, int, string);
     callback insert-at(int, int);
     callback create-table(int);
+    callback toggle-task(int, int, bool);
+    function run-toggle-task(start: int, end: int, checked: bool) {
+        root.toggle-task(start, end, checked);
+    }
     function open-menu(x: length, y: length, row: int, column: int) {
         root.menu-x = x - root.absolute-position.x;
         root.menu-y = y - root.absolute-position.y;
@@ -391,15 +478,24 @@ component PreviewBlock inherits Rectangle {
         : root.block.level == 2 ? Icons.flag
         : root.block.level == 3 ? Icons.warning
         : Icons.error;
+    private property <bool> group-header: root.block.kind == 7 || root.block.kind == 8;
+    private property <length> group-inset: root.block.grouped && !root.group-header ? 10px : 0px;
+    private property <length> group-top: root.block.grouped && !root.group-header ? 8px : 0px;
+    private property <length> heading-size: root.block.level == 1 ? Theme.type-h1
+        : root.block.level == 2 ? Theme.type-h2
+        : root.block.level == 3 ? Theme.type-h3
+        : root.block.level == 4 ? Theme.type-h4
+        : root.block.level == 5 ? Theme.type-h5
+        : Theme.type-h6;
     private property <length> quote-width: root.block.quote * 12px;
     private property <length> list-width: root.block.indent * 18px;
-    private property <length> marker-x: root.quote-width + root.list-width;
+    private property <length> marker-x: root.group-inset + root.quote-width + root.list-width;
     private property <length> text-x: root.marker-x + root.marker-width;
     private property <bool> task-marker: root.block.marker == "☑" || root.block.marker == "☐";
     private property <bool> context-overlay: MarkdownTool.view == 2 && root.block.link == ""
         && (root.block.kind == 0 || root.block.kind == 1 || root.block.kind == 2
             || root.block.kind == 3 || root.block.kind == 4 || root.block.kind == 5
-            || root.block.kind == 11 || root.block.kind == 12
+            || root.block.kind == 11 || root.block.kind == 12 || root.block.kind == 14
             || (root.block.kind == 10 && root.block.anchor == ""));
     private property <length> marker-width: root.task-marker ? 22px
         : root.block.marker == "" ? 0px : max(22px, marker-measure.preferred-width + 6px);
@@ -412,9 +508,7 @@ component PreviewBlock inherits Rectangle {
         visible: false;
         width: max(1px, root.width - root.text-x);
         text: root.block.styled;
-        default-font-size: root.block.kind == 1
-            ? (root.block.level == 1 ? Theme.type-heading : root.block.level == 2 ? 15px : Theme.type-body)
-            : Theme.type-body;
+        default-font-size: root.block.kind == 1 ? root.heading-size : Theme.type-body;
     }
     edit-measure := Text {
         visible: false;
@@ -468,7 +562,7 @@ component PreviewBlock inherits Rectangle {
                 - MarkdownTool.ansi-line-starts[root.block.line-start + line];
         }
     }
-    height: root.editing ? root.edit-height
+    private property <length> content-height: root.editing ? root.edit-height
         : root.block.kind == 5 ? 17px
         : root.block.kind == 7 || root.block.kind == 8 || root.block.kind == 9 ? 34px
         : root.block.kind == 11 ? 32px
@@ -481,12 +575,19 @@ component PreviewBlock inherits Rectangle {
         : root.block.kind == 0 || root.block.kind == 3 || root.block.kind == 4
             ? max(24px, measure.preferred-height)
         : max(28px, measure.preferred-height);
+    private property <length> block-height: root.content-height
+        + (root.block.grouped && !root.group-header ? 14px : 0px);
+    private property <bool> trailing-gap: (!root.block.grouped || root.block.group-last)
+        && root.index + 1 < MarkdownTool.blocks.length;
+    height: root.block-height + (root.trailing-gap ? 10px : 0px);
     changed request => {
         if root.block.anchor != "" && root.block.anchor == root.target {
             root.jumped(root.y);
         }
     }
-    changed block => { if !root.editing { root.draft = root.block.raw; } }
+    changed block => {
+        if !root.editing { root.draft = root.block.raw; }
+    }
     changed menu-open => {
         if !root.menu-open && root.edit-pending {
             root.edit-pending = false;
@@ -497,7 +598,7 @@ component PreviewBlock inherits Rectangle {
     context-fallback := TouchArea {
         enabled: MarkdownTool.view == 2 && root.block.kind != 6 && !root.editing;
         width: parent.width;
-        height: parent.height;
+        height: root.block-height;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
                 root.open-menu(
@@ -509,57 +610,48 @@ component PreviewBlock inherits Rectangle {
             }
         }
     }
+    if root.block.grouped: Rectangle {
+        width: parent.width;
+        height: root.block-height;
+        background: Theme.card;
+        border-top-left-radius: root.block.group-first ? 5px : 0px;
+        border-top-right-radius: root.block.group-first ? 5px : 0px;
+        border-bottom-left-radius: root.block.group-last ? 5px : 0px;
+        border-bottom-right-radius: root.block.group-last ? 5px : 0px;
+        clip: true;
+        Rectangle {
+            x: 0px;
+            width: 3px;
+            height: parent.height;
+            background: Theme.control;
+        }
+    }
     if root.block.kind == 5: Rectangle {
         x: root.marker-x;
-        y: 8px;
+        y: root.group-top + 8px;
         width: max(1px, parent.width - self.x);
         height: 1px;
         background: Theme.outline;
     }
     if root.block.kind == 1: heading := InlineText {
         x: root.text-x;
+        y: root.group-top;
         width: max(1px, parent.width - self.x);
         text: root.block.styled;
         default-color: Theme.ink;
-        default-font-size: root.block.level == 1 ? Theme.type-heading : root.block.level == 2 ? 15px : Theme.type-body;
+        default-font-size: root.heading-size;
         link-clicked(url) => { MarkdownTool.follow-link(url); }
     }
     for depth in root.block.quote: Rectangle {
-        x: depth * 12px;
+        visible: !root.block.grouped;
+        x: root.group-inset + depth * 12px;
         width: 2px;
-        height: parent.height;
+        height: root.block-height;
         background: Theme.outline;
-    }
-    if root.task-marker: Rectangle {
-        x: root.marker-x;
-        y: 0px;
-        width: 22px;
-        height: 18px;
-        Rectangle {
-            x: 1px;
-            y: 3px;
-            width: 11px;
-            height: 11px;
-            border-width: 1px;
-            border-color: Theme.secondary;
-            border-radius: 1px;
-            if root.block.marker == "☑": Path {
-                x: 1px;
-                y: 1px;
-                width: 9px;
-                height: 9px;
-                fill: transparent;
-                stroke: Theme.ink;
-                stroke-width: 1.2px;
-                fit: preserve;
-                MoveTo { x: 1; y: 4; }
-                LineTo { x: 3.5; y: 7; }
-                LineTo { x: 8; y: 1; }
-            }
-        }
     }
     if root.block.marker != "" && !root.task-marker: Text {
         x: root.marker-x;
+        y: root.group-top;
         min-width: 22px;
         text: root.block.marker;
         color: Theme.body;
@@ -568,6 +660,7 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 0 || root.block.kind == 3 || root.block.kind == 4: body := InlineText {
         x: root.text-x;
+        y: root.group-top;
         width: parent.width - self.x;
         text: root.block.styled;
         default-color: Theme.body;
@@ -576,8 +669,9 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 2: Rectangle {
         x: root.marker-x;
+        y: root.group-top;
         width: max(1px, parent.width - self.x);
-        height: parent.height;
+        height: root.content-height;
         background: Theme.card;
         border-width: 1px;
         border-color: Theme.divider;
@@ -609,8 +703,9 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 6: table-scroll := ScrollView {
         x: root.marker-x;
+        y: root.group-top;
         width: max(1px, parent.width - self.x);
-        height: parent.height;
+        height: root.content-height;
         horizontal-scrollbar-policy: as-needed;
         vertical-scrollbar-policy: always-off;
         content-width: max(self.visible-width, root.table-column-width * root.table-columns);
@@ -633,65 +728,58 @@ component PreviewBlock inherits Rectangle {
             }
         }
     }
-    if root.block.kind == 7: Rectangle {
+    if root.block.kind == 7: callout-action := Action {
         width: parent.width;
-        height: parent.height;
-        background: Theme.card;
-        border-width: 1px;
-        border-color: Theme.outline;
-        border-radius: 5px;
-        Rectangle {
-            width: 3px;
-            height: parent.height;
-            background: root.block.level == 3 || root.block.level == 4 ? Theme.ink : Theme.control;
+        height: root.block-height;
+        label: root.callout-title;
+        framed: false;
+        border-top-left-radius: root.block.group-first ? 5px : 0px;
+        border-top-right-radius: root.block.group-first ? 5px : 0px;
+        border-bottom-left-radius: root.block.group-last ? 5px : 0px;
+        border-bottom-right-radius: root.block.group-last ? 5px : 0px;
+        context-menu(x, y) => {
+            root.open-menu(
+                callout-action.absolute-position.x + x * 1px,
+                callout-action.absolute-position.y + y * 1px,
+                -1,
+                -1
+            );
         }
-        callout-action := Action {
-            x: 6px;
-            width: parent.width - 12px;
-            height: parent.height;
-            label: root.callout-title;
-            selected: root.block.selected;
-            context-menu(x, y) => {
-                root.open-menu(
-                    callout-action.absolute-position.x + x * 1px,
-                    callout-action.absolute-position.y + y * 1px,
-                    -1,
-                    -1
-                );
-            }
-            Chevron {
-                x: 1px;
-                y: 8px;
-                width: 18px;
-                height: 18px;
-                angle: root.block.selected ? 0deg : -90deg;
-                color: Theme.secondary;
-            }
-            Icon {
-                x: 23px;
-                y: 8px;
-                width: 18px;
-                height: 18px;
-                text: root.callout-icon;
-                color: Theme.ink;
-            }
-            Text {
-                x: 47px;
-                width: parent.width - 55px;
-                text: root.callout-title;
-                color: Theme.ink;
-                font-weight: Theme.weight-strong;
-                vertical-alignment: center;
-            }
-            clicked => { MarkdownTool.toggle(root.block.control, !root.block.selected); }
+        Chevron {
+            x: 10px;
+            y: 8px;
+            width: 18px;
+            height: 18px;
+            angle: root.block.selected ? 0deg : -90deg;
+            color: Theme.secondary;
         }
+        Icon {
+            x: 32px;
+            y: 8px;
+            width: 18px;
+            height: 18px;
+            text: root.callout-icon;
+            color: Theme.ink;
+        }
+        Text {
+            x: 56px;
+            width: max(0px, parent.width - 66px);
+            text: root.callout-title;
+            color: Theme.ink;
+            font-weight: Theme.weight-strong;
+            vertical-alignment: center;
+        }
+        clicked => { MarkdownTool.toggle(root.block.control, !root.block.selected); }
     }
     if root.block.kind == 8: details-action := Action {
         width: parent.width;
-        height: parent.height;
+        height: root.block-height;
         label: root.block.text == "" ? I18n.t("markdown.details") : root.block.text;
-        selected: root.block.selected;
-        framed: true;
+        framed: false;
+        border-top-left-radius: root.block.group-first ? 5px : 0px;
+        border-top-right-radius: root.block.group-first ? 5px : 0px;
+        border-bottom-left-radius: root.block.group-last ? 5px : 0px;
+        border-bottom-right-radius: root.block.group-last ? 5px : 0px;
         context-menu(x, y) => {
             root.open-menu(
                 details-action.absolute-position.x + x * 1px,
@@ -702,7 +790,7 @@ component PreviewBlock inherits Rectangle {
         }
         Chevron {
             x: 10px;
-            y: 7px;
+            y: 8px;
             width: 18px;
             height: 18px;
             angle: root.block.selected ? 0deg : -90deg;
@@ -710,16 +798,18 @@ component PreviewBlock inherits Rectangle {
         }
         Text {
             x: 32px;
-            width: parent.width - 42px;
+            width: max(0px, parent.width - 42px);
             text: root.block.text == "" ? I18n.t("markdown.details") : root.block.text;
             color: Theme.ink;
+            font-weight: Theme.weight-strong;
             vertical-alignment: center;
         }
         clicked => { MarkdownTool.toggle(root.block.control, !root.block.selected); }
     }
     if root.block.kind == 9: tabs-scroll := ScrollView {
         width: parent.width;
-        height: parent.height;
+        y: root.group-top;
+        height: root.content-height;
         horizontal-scrollbar-policy: as-needed;
         vertical-scrollbar-policy: always-off;
         content-width: max(self.visible-width, tabs-row.preferred-width);
@@ -757,6 +847,7 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 10 && root.block.image-width > 0: Image {
         x: root.text-x;
+        y: root.group-top;
         width: root.image-width-fit;
         height: root.image-height-fit;
         source: root.block.image;
@@ -765,6 +856,7 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 10 && root.block.image-width > 0 && root.block.anchor != "": image-action := TouchArea {
         x: root.text-x;
+        y: root.group-top;
         width: root.image-width-fit;
         height: root.image-height-fit;
         mouse-cursor: pointer;
@@ -784,8 +876,9 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 13: Surface {
         x: root.marker-x;
+        y: root.group-top;
         width: max(1px, parent.width - self.x);
-        height: parent.height;
+        height: root.content-height;
         VerticalLayout {
             padding: 10px;
             spacing: 5px;
@@ -807,8 +900,9 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 14: Surface {
         x: root.marker-x;
+        y: root.group-top;
         width: max(1px, parent.width - self.x);
-        height: parent.height;
+        height: root.content-height;
         VerticalLayout {
             padding: 9px;
             spacing: 4px;
@@ -818,6 +912,7 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 11: Label {
         x: root.marker-x;
+        y: root.group-top;
         width: max(1px, parent.width - self.x);
         text: root.block.source == ""
             ? I18n.t(root.block.text)
@@ -827,8 +922,9 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.kind == 12: Rectangle {
         x: root.marker-x;
+        y: root.group-top;
         width: max(1px, parent.width - self.x);
-        height: parent.height;
+        height: root.content-height;
         background: Theme.card;
         border-width: 1px;
         border-color: Theme.divider;
@@ -858,7 +954,9 @@ component PreviewBlock inherits Rectangle {
     }
     if root.context-overlay: TouchArea {
         width: parent.width;
-        height: root.block.kind == 2 || root.block.kind == 12 ? max(1px, parent.height - 14px) : parent.height;
+        height: root.block.kind == 2 || root.block.kind == 12
+            ? max(1px, root.group-top + root.content-height - 14px)
+            : root.block-height;
         mouse-cursor: text;
         clicked => { root.begin-edit(false); }
         pointer-event(event) => {
@@ -876,7 +974,7 @@ component PreviewBlock inherits Rectangle {
         || root.block.kind == 3 || root.block.kind == 4): TouchArea {
         enabled: MarkdownTool.view == 2 && root.context-pass && !root.editing;
         width: parent.width;
-        height: parent.height;
+        height: root.block-height;
         // 左键按下时让位给文本以保留选择与链接点击，禁用后的取消事件再恢复感应区
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
@@ -895,12 +993,60 @@ component PreviewBlock inherits Rectangle {
             }
         }
     }
+    if root.task-marker: task-check := Rectangle {
+        x: root.marker-x;
+        y: root.group-top;
+        width: 22px;
+        height: 18px;
+        checkbox := Rectangle {
+            x: 1px;
+            y: 3px;
+            width: 11px;
+            height: 11px;
+            border-width: 1px;
+            border-color: Theme.secondary;
+            border-radius: 1px;
+            if root.block.checked: Path {
+                x: 1px;
+                y: 1px;
+                width: 9px;
+                height: 9px;
+                fill: transparent;
+                stroke: Theme.ink;
+                stroke-width: 1.2px;
+                fit: preserve;
+                MoveTo { x: 1; y: 4; }
+                LineTo { x: 3.5; y: 7; }
+                LineTo { x: 8; y: 1; }
+            }
+        }
+        task-touch := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: pointer;
+            accessible-role: AccessibleRole.checkbox;
+            accessible-label: root.block.text;
+            accessible-checkable: true;
+            accessible-checked: root.block.checked;
+            clicked => { root.run-toggle-task(root.block.source-start, root.block.source-end, root.block.checked); }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                    root.open-menu(
+                        self.absolute-position.x + self.mouse-x,
+                        self.absolute-position.y + self.mouse-y,
+                        -1,
+                        -1
+                    );
+                }
+            }
+        }
+    }
     edit-shell := Rectangle {
         visible: root.editing;
         x: 0;
         y: 0;
         width: parent.width;
-        height: parent.height;
+        height: root.block-height;
         background: Theme.canvas;
         border-width: 1px;
         border-color: edit-input.has-focus ? Theme.ring : Theme.outline;
@@ -909,7 +1055,7 @@ component PreviewBlock inherits Rectangle {
             x: 8px;
             y: 6px;
             width: max(1px, parent.width - 16px);
-            height: max(24px, parent.height - 12px);
+            height: max(24px, root.block-height - 12px);
             enabled: root.editing;
             text <=> root.draft;
             single-line: false;
@@ -939,7 +1085,7 @@ component PreviewBlock inherits Rectangle {
     }
     menu := PopupWindow {
         x: clamp(root.menu-x, 0px, max(0px, root.width - self.width));
-        y: clamp(root.menu-y, 0px, max(0px, root.height - self.height));
+        y: clamp(root.menu-y, 0px, max(0px, root.block-height - self.height));
         width: 480px;
         height: root.menu-height;
         close-policy: close-on-click-outside;
@@ -1127,6 +1273,14 @@ export component MarkdownPage inherits Rectangle {
             start,
             start + MarkdownTool.byte-length(replacement)
         );
+    }
+    function toggle-task(start: int, end: int, checked: bool) {
+        let edit = MarkdownTool.toggle-task(start, end, checked);
+        if edit.start >= 0 {
+            source.replace-preview(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
+        } else {
+            Tools.notice(I18n.t(edit.replacement));
+        }
     }
     function changed-options() {
         MarkdownTool.invalidate();
@@ -1378,7 +1532,7 @@ export component MarkdownPage inherits Rectangle {
                     preview-content := VerticalLayout {
                         width: preview.visible-width;
                         padding: 18px;
-                        spacing: 10px;
+                        spacing: 0px;
                         for block[index] in MarkdownTool.blocks: PreviewBlock {
                             width: preview-content.width - 36px;
                             block: block;
@@ -1392,6 +1546,7 @@ export component MarkdownPage inherits Rectangle {
                             }
                             insert-at(position, kind) => { root.insert-preview(position, kind); }
                             create-table(position) => { root.open-table(position, position, false); }
+                            toggle-task(start, end, checked) => { root.toggle-task(start, end, checked); }
                         }
                     }
                 }
@@ -1467,7 +1622,7 @@ export component MarkdownPage inherits Rectangle {
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             width: min(440px, max(320px, root.width - 36px));
-            height: 216px;
+            height: 262px;
             close-policy: close-on-click-outside;
             forward-focus: table-keys;
             table-keys := FocusScope {
@@ -1500,16 +1655,23 @@ export component MarkdownPage inherits Rectangle {
                             height: 32px;
                             spacing: 10px;
                             cross-axis-alignment: center;
-                            Label { horizontal-stretch: 2; min-width: 0px; text: I18n.t("markdown.table_rows"); }
+                            Label { width: 92px; text: I18n.t("markdown.table_rows"); }
                             table-rows-field := Field {
-                                width: 76px;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
                                 text <=> root.table-rows-text;
                                 placeholder: "3";
                                 edited(_) => { root.table-error = ""; }
                             }
-                            Label { horizontal-stretch: 1; min-width: 0px; text: I18n.t("markdown.table_columns"); }
+                        }
+                        HorizontalLayout {
+                            height: 32px;
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+                            Label { width: 92px; text: I18n.t("markdown.table_columns"); }
                             Field {
-                                width: 76px;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
                                 text <=> root.table-columns-text;
                                 placeholder: "3";
                                 edited(_) => { root.table-error = ""; }

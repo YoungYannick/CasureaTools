@@ -3,7 +3,11 @@ use super::table;
 use pulldown_cmark::{
     CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeWithOffset,
 };
-use std::{collections::HashMap, fmt::Write, ops::Range};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt::Write,
+    ops::Range,
+};
 
 pub(super) const MAX_CONTAINER_DEPTH: usize = 32;
 const MAX_BLOCKS: usize = 4096;
@@ -31,6 +35,9 @@ pub(super) struct Block {
     pub level: i32,
     pub indent: i32,
     pub quote: i32,
+    pub group: i32,
+    pub group_first: bool,
+    pub group_last: bool,
     pub text: String,
     pub styled: String,
     pub anchor: String,
@@ -56,6 +63,8 @@ pub(super) struct TableCell {
     pub header: bool,
     pub alignment: i32,
     pub link: String,
+    pub image_source: String,
+    pub image_position: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -241,6 +250,7 @@ struct InsertFrame {
     fence: usize,
     open: usize,
     close: Option<usize>,
+    parent: Option<usize>,
 }
 
 fn with_colons(line: &str, columns: usize) -> String {
@@ -313,6 +323,7 @@ pub(super) fn tabs_insertion(
             fence: columns,
             open: index,
             close: None,
+            parent: stack.last().copied(),
         });
         stack.push(frame_index);
     }
@@ -333,7 +344,7 @@ pub(super) fn tabs_insertion(
     }
     let mut child_fence = 4usize;
     let mut child_kind = ContainerKind::Tabs;
-    let mut changed = Vec::<(usize, usize)>::new();
+    let mut changed = BTreeMap::<usize, usize>::new();
     for &index in active.iter().rev() {
         let frame = &frames[index];
         let required = match frame.kind {
@@ -355,17 +366,30 @@ pub(super) fn tabs_insertion(
         };
         let next = frame.fence.max(required);
         if next != frame.fence {
-            changed.push((index, next));
+            changed.insert(index, next);
         }
         child_fence = next;
         child_kind = frame.kind;
+    }
+    let promoted_tabs = changed
+        .iter()
+        .filter_map(|(index, columns)| {
+            (frames[*index].kind == ContainerKind::Tabs).then_some((*index, *columns))
+        })
+        .collect::<Vec<_>>();
+    for (tabs, columns) in promoted_tabs {
+        for (index, frame) in frames.iter().enumerate() {
+            if frame.parent == Some(tabs) && frame.kind == ContainerKind::TabItem {
+                changed.insert(index, columns - 1);
+            }
+        }
     }
     if changed.is_empty() {
         return None;
     }
     let mut edits = Vec::<(usize, usize, String)>::new();
-    for (index, columns) in &changed {
-        let frame = &frames[*index];
+    for (&index, columns) in &changed {
+        let frame = &frames[index];
         for line_index in std::iter::once(frame.open).chain(frame.close) {
             let line = &all[line_index];
             let line_end = line.start + line.text.len();
@@ -458,7 +482,12 @@ impl<'a> Document<'a> {
             if let Some(columns) = closing(line.text)
                 && stack.last().is_some_and(|frame| frame.fence == columns)
             {
-                self.render_segment(&self.source[segment..line.start], segment, visible(&stack))?;
+                self.render_grouped_segment(
+                    &self.source[segment..line.start],
+                    segment,
+                    visible(&stack),
+                    &stack,
+                )?;
                 let closed = stack.pop().ok_or(Failure)?;
                 match closed.kind {
                     ContainerKind::TabItem => {
@@ -483,6 +512,10 @@ impl<'a> Document<'a> {
                                 let mut block = Block {
                                     kind: TAB,
                                     control: closed.id,
+                                    group: stack
+                                        .iter()
+                                        .find(|frame| frame.kind == ContainerKind::Details)
+                                        .map_or(0, |frame| frame.id.saturating_add(1)),
                                     tab_items: closed
                                         .tabs
                                         .iter()
@@ -535,7 +568,12 @@ impl<'a> Document<'a> {
                 continue;
             }
 
-            self.render_segment(&self.source[segment..line.start], segment, parent_visible)?;
+            self.render_grouped_segment(
+                &self.source[segment..line.start],
+                segment,
+                parent_visible,
+                &stack,
+            )?;
             segment = line.start + line.text.len();
             if self.source[segment..].starts_with("\r\n") {
                 segment += 2;
@@ -566,6 +604,10 @@ impl<'a> Document<'a> {
                             text: title,
                             control: id,
                             selected: expanded,
+                            group: stack
+                                .iter()
+                                .find(|frame| frame.kind == ContainerKind::Details)
+                                .map_or(0, |frame| frame.id.saturating_add(1)),
                             ..Default::default()
                         };
                         self.attach_source(&mut block, line.start, line.start + line.text.len());
@@ -622,7 +664,8 @@ impl<'a> Document<'a> {
                 }
             }
         }
-        self.render_segment(&self.source[segment..], segment, visible(&stack))?;
+        self.render_grouped_segment(&self.source[segment..], segment, visible(&stack), &stack)?;
+        self.finalize_groups();
         for frame in stack {
             if frame.kind != ContainerKind::Tabs {
                 self.warning("markdown.unclosed", frame.id)?;
@@ -631,6 +674,50 @@ impl<'a> Document<'a> {
             }
         }
         Ok(())
+    }
+
+    fn render_grouped_segment(
+        &mut self,
+        source: &str,
+        base: usize,
+        parent_visible: bool,
+        stack: &[Frame],
+    ) -> Result<(), Failure> {
+        let start = self.output.len();
+        self.render_segment(source, base, parent_visible)?;
+        if let Some(frame) = stack
+            .iter()
+            .find(|frame| frame.kind == ContainerKind::Details)
+        {
+            let key = frame.id.saturating_add(1);
+            for block in &mut self.output[start..] {
+                block.group = key;
+            }
+        }
+        Ok(())
+    }
+
+    fn finalize_groups(&mut self) {
+        let mut index = 0;
+        while index < self.output.len() {
+            if !matches!(self.output[index].kind, CALLOUT | DETAILS)
+                || self.output[index].group != 0
+            {
+                index += 1;
+                continue;
+            }
+            let key = self.output[index].control.saturating_add(1);
+            self.output[index].group = key;
+            self.output[index].group_first = true;
+            let mut end = index;
+            let mut cursor = index + 1;
+            while cursor < self.output.len() && self.output[cursor].group == key {
+                end = cursor;
+                cursor += 1;
+            }
+            self.output[end].group_last = true;
+            index = cursor;
+        }
     }
 
     fn render_segment(
@@ -710,7 +797,12 @@ impl<'a> Document<'a> {
                 end += 1;
             }
             if expanded && parent_visible && !body.is_empty() {
+                let start = self.output.len();
                 self.render_basic(&body, true, Some(base + lines[index + 1].start))?;
+                let key = id.saturating_add(1);
+                for block in &mut self.output[start..] {
+                    block.group = key;
+                }
             }
             plain_start = end;
             index = end;
@@ -799,6 +891,12 @@ fn visible(stack: &[Frame]) -> bool {
     stack
         .iter()
         .all(|frame| frame.expanded && (frame.kind != ContainerKind::TabItem || frame.expanded))
+}
+
+fn plain_markup(value: &str) -> String {
+    let mut markup = String::with_capacity(value.len());
+    escape(&mut markup, value);
+    markup
 }
 
 fn quote_body(line: &str) -> Option<&str> {
@@ -954,6 +1052,7 @@ struct Draft {
     marker: String,
     inline: Inline,
     range: Range<usize>,
+    task_range: Option<Range<usize>>,
 }
 
 struct List {
@@ -973,7 +1072,10 @@ struct Table {
     rows: Vec<Vec<String>>,
     row: Vec<String>,
     links: Vec<Vec<String>>,
+    images: Vec<Vec<String>>,
     link_row: Vec<String>,
+    image_row: Vec<String>,
+    cell_image: String,
     cell: Inline,
     header: bool,
     alignments: Vec<i32>,
@@ -1001,6 +1103,7 @@ struct Renderer<'a, 'document, 'source> {
     base: Option<usize>,
     current_range: Range<usize>,
     item_range: Option<Range<usize>>,
+    task_range: Option<Range<usize>>,
     draft: Option<Draft>,
     styles: Vec<Style>,
     quotes: usize,
@@ -1009,6 +1112,7 @@ struct Renderer<'a, 'document, 'source> {
     code: Option<Code>,
     table: Option<Table>,
     image: Option<Image>,
+    html: Option<(String, Range<usize>)>,
 }
 
 impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
@@ -1025,6 +1129,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             base,
             current_range: 0..0,
             item_range: None,
+            task_range: None,
             draft: None,
             styles: Vec::new(),
             quotes: 0,
@@ -1033,6 +1138,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             code: None,
             table: None,
             image: None,
+            html: None,
         }
     }
 
@@ -1102,6 +1208,20 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         }
 
         match event {
+            Event::Start(Tag::HtmlBlock) => {
+                self.finish_draft()?;
+                self.html = Some((String::new(), self.current_range.clone()));
+            }
+            Event::End(TagEnd::HtmlBlock) => {
+                if let Some((text, mut range)) = self.html.take() {
+                    range.start = range.start.min(self.current_range.start);
+                    range.end = range.end.max(self.current_range.end);
+                    let previous = std::mem::replace(&mut self.current_range, range);
+                    let result = self.html_block(&text);
+                    self.current_range = previous;
+                    result?;
+                }
+            }
             Event::Start(tag) => self.start(tag)?,
             Event::End(tag) => self.end(tag)?,
             Event::Text(value) => {
@@ -1112,11 +1232,20 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 }
             }
             Event::Code(value) => self.inline().code(&value),
-            Event::InlineHtml(value) | Event::Html(value) => self.inline().literal(&value),
+            Event::InlineHtml(value) => self.inline_html(&value)?,
+            Event::Html(value) => {
+                if let Some((html, range)) = self.html.as_mut() {
+                    html.push_str(&value);
+                    range.start = range.start.min(self.current_range.start);
+                    range.end = range.end.max(self.current_range.end);
+                } else {
+                    self.html_block(&value)?;
+                }
+            }
             Event::SoftBreak => {
                 let inline = self.inline();
-                inline.text.push(' ');
-                inline.markup.push(' ');
+                inline.text.push('\n');
+                inline.markup.push('\n');
             }
             Event::HardBreak => {
                 let inline = self.inline();
@@ -1138,9 +1267,11 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 let marker = if checked { "☑" } else { "☐" };
                 if let Some(draft) = self.draft.as_mut() {
                     draft.marker = marker.to_owned();
+                    draft.task_range = Some(self.current_range.clone());
                 } else {
                     self.item_marker = Some(marker.to_owned());
                     self.item_range = Some(self.current_range.clone());
+                    self.task_range = Some(self.current_range.clone());
                 }
             }
             Event::FootnoteReference(value) => self.inline().literal(&format!("[{value}]")),
@@ -1151,10 +1282,38 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         Ok(())
     }
 
+    fn inline_html(&mut self, value: &str) -> Result<(), Failure> {
+        self.inline().literal(value);
+        Ok(())
+    }
+
+    fn html_block(&mut self, value: &str) -> Result<(), Failure> {
+        self.finish_draft()?;
+        let raw = value.trim();
+        if raw.is_empty() {
+            return Ok(());
+        }
+        let block = Block {
+            kind: BODY,
+            indent: self.lists.len() as i32,
+            quote: self.quotes as i32,
+            text: raw.to_owned(),
+            styled: plain_markup(raw),
+            ..Default::default()
+        };
+        let range = self.current_range.clone();
+        self.push_block(block, &range)
+    }
+
     fn start(&mut self, tag: Tag<'_>) -> Result<(), Failure> {
         match tag {
             Tag::Paragraph => {
                 let marker = self.item_marker.take().unwrap_or_default();
+                let range = if let Some(task) = self.task_range.take() {
+                    task.start.min(self.current_range.start)..task.end.max(self.current_range.end)
+                } else {
+                    self.current_range.clone()
+                };
                 self.item_range = None;
                 let (kind, level) = if self.quotes > 0 {
                     (QUOTE, self.quotes.saturating_sub(1) as i32)
@@ -1170,7 +1329,8 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     quote: self.quotes as i32,
                     marker: marker.trim_end().to_owned(),
                     inline: Inline::default(),
-                    range: self.current_range.clone(),
+                    range,
+                    task_range: None,
                 });
             }
             Tag::Heading { level, .. } => {
@@ -1191,6 +1351,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     marker: String::new(),
                     inline: Inline::default(),
                     range: self.current_range.clone(),
+                    task_range: None,
                 });
             }
             Tag::BlockQuote(_) => self.quotes += 1,
@@ -1268,7 +1429,10 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     rows: Vec::new(),
                     row: Vec::new(),
                     links: Vec::new(),
+                    images: Vec::new(),
                     link_row: Vec::new(),
+                    image_row: Vec::new(),
+                    cell_image: String::new(),
                     cell: Inline::default(),
                     header: false,
                     alignments: alignments
@@ -1337,19 +1501,31 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 let table = self.table.as_mut().ok_or(Failure)?;
                 table.header = true;
                 table.row.clear();
+                table.image_row.clear();
+                table.link_row.clear();
             }
             Event::Start(Tag::TableRow) => {
                 let table = self.table.as_mut().ok_or(Failure)?;
                 table.row.clear();
+                table.image_row.clear();
+                table.link_row.clear();
             }
             Event::Start(Tag::TableCell) => {
-                self.table.as_mut().ok_or(Failure)?.cell = Inline::default();
+                let table = self.table.as_mut().ok_or(Failure)?;
+                table.cell = Inline::default();
+                table.cell_image.clear();
             }
             Event::Start(Tag::Strong) => self.open_table_style(Style::Strong),
             Event::Start(Tag::Emphasis) => self.open_table_style(Style::Emphasis),
             Event::Start(Tag::Strikethrough) => self.open_table_style(Style::Strike),
             Event::Start(Tag::Link { dest_url, .. }) => {
                 self.open_table_style(Style::Link(dest_url.into_string()))
+            }
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                let table = self.table.as_mut().ok_or(Failure)?;
+                if table.cell_image.is_empty() {
+                    table.cell_image = dest_url.into_string();
+                }
             }
             Event::End(TagEnd::TableCell) => {
                 let table = self.table.as_mut().ok_or(Failure)?;
@@ -1362,13 +1538,16 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 }
                 table.row.push(cell.markup);
                 table.link_row.push(cell.link);
+                table.image_row.push(std::mem::take(&mut table.cell_image));
                 table.cells += 1;
             }
             Event::End(TagEnd::TableHead | TagEnd::TableRow) => {
                 let table = self.table.as_mut().ok_or(Failure)?;
                 if !table.row.is_empty() {
+                    table.image_row.resize(table.row.len(), String::new());
                     table.rows.push(std::mem::take(&mut table.row));
                     table.links.push(std::mem::take(&mut table.link_row));
+                    table.images.push(std::mem::take(&mut table.image_row));
                 }
                 if ends_header {
                     table.header = false;
@@ -1526,7 +1705,14 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 quote: self.quotes as i32,
                 marker: marker.trim_end().to_owned(),
                 inline,
-                range: self.current_range.clone(),
+                range: self.task_range.take().map_or_else(
+                    || self.current_range.clone(),
+                    |task| {
+                        task.start.min(self.current_range.start)
+                            ..task.end.max(self.current_range.end)
+                    },
+                ),
+                task_range: None,
             });
         }
         &mut self.draft.as_mut().unwrap().inline
@@ -1536,7 +1722,11 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         let Some(marker) = self.item_marker.take() else {
             return Ok(());
         };
-        let range = self.item_range.take().unwrap_or(0..0);
+        let range = self
+            .task_range
+            .take()
+            .or_else(|| self.item_range.take())
+            .unwrap_or(0..0);
         let block = Block {
             kind: LIST,
             level,
@@ -1650,6 +1840,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             .unwrap_or_default();
         let raw = &raw;
         let links = &table.links;
+        let images = &table.images;
         let table_cells = table
             .rows
             .iter()
@@ -1669,6 +1860,12 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                         .and_then(|row| row.get(column))
                         .cloned()
                         .unwrap_or_default(),
+                    image_source: images
+                        .get(row_index)
+                        .and_then(|row| row.get(column))
+                        .cloned()
+                        .unwrap_or_default(),
+                    image_position: None,
                 })
             })
             .collect();
@@ -1812,6 +2009,106 @@ mod tests {
         )
         .unwrap();
         assert_eq!(paragraph.blocks[0].link, "https://example.org/docs");
+    }
+
+    #[test]
+    fn quote_soft_breaks_and_task_ranges_keep_their_source() {
+        let quoted = parse("> 内容\n> 1123\n", false, false, &ViewState::default()).unwrap();
+        assert_eq!(quoted.blocks[0].text, "内容\n1123");
+        assert_eq!(quoted.blocks[0].styled, "内容\n1123");
+
+        let source = "- [ ] 未完成\n";
+        let task = parse(source, false, false, &ViewState::default()).unwrap();
+        assert_eq!(task.blocks[0].marker, "☐");
+        assert_eq!(task.blocks[0].raw, "[ ] 未完成");
+        assert_eq!(
+            &source[task.blocks[0].source_start..task.blocks[0].source_end],
+            task.blocks[0].raw
+        );
+    }
+
+    #[test]
+    fn raw_html_stays_safe_plain_text() {
+        let source = "<h1>标题</h1>\n\n<div align=\"center\">居中</div>\n\n<img src=\"images/a.ico\" alt=\"图标\">\n\n<div align=\"center\"><img src='images/b.png' alt='居中图'></div>\n\n<script>alert(1)</script>";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        assert!(rendered.blocks.iter().all(|block| block.kind == BODY));
+        let heading = rendered
+            .blocks
+            .iter()
+            .find(|block| block.text.contains("<h1>标题</h1>"))
+            .unwrap();
+        assert!(!heading.styled.contains("<h1>"));
+        let centered = rendered
+            .blocks
+            .iter()
+            .find(|block| block.text.contains("<div align=\"center\">"))
+            .unwrap();
+        assert!(!centered.styled.contains("<div"));
+        let image = rendered
+            .blocks
+            .iter()
+            .find(|block| block.text.contains("<img src=\"images/a.ico\""))
+            .unwrap();
+        assert_eq!(image.source, "");
+        assert!(!image.styled.contains("<img"));
+        let script = rendered
+            .blocks
+            .iter()
+            .find(|block| block.text.contains("<script>"))
+            .unwrap();
+        assert!(!script.styled.contains("<script>"));
+    }
+
+    #[test]
+    fn forum_groups_wrap_headers_and_bodies_in_one_container() {
+        let source = "> [!NOTE]\n> 提示正文\n\n::: details 更多\n详情正文\n\n- 项\n:::\n";
+        let rendered = parse(source, true, false, &ViewState::default()).unwrap();
+        for header_kind in [CALLOUT, DETAILS] {
+            let header_index = rendered
+                .blocks
+                .iter()
+                .position(|block| block.kind == header_kind)
+                .unwrap();
+            let header = &rendered.blocks[header_index];
+            assert_ne!(header.group, 0);
+            assert!(header.group_first);
+            assert!(!header.group_last);
+            let body = &rendered.blocks[header_index + 1];
+            assert_eq!(body.group, header.group);
+            let last = rendered
+                .blocks
+                .iter()
+                .skip(header_index + 1)
+                .take_while(|block| block.group == header.group)
+                .last()
+                .unwrap();
+            assert!(last.group_last);
+        }
+
+        let mut state = ViewState::default();
+        state.collapsed.insert(0, true);
+        let collapsed = parse("::: details 更多\n正文\n:::\n", true, false, &state).unwrap();
+        assert_eq!(collapsed.blocks.len(), 1);
+        assert_ne!(collapsed.blocks[0].group, 0);
+        assert!(collapsed.blocks[0].group_first && collapsed.blocks[0].group_last);
+    }
+
+    #[test]
+    fn table_cells_capture_their_first_image_target() {
+        let rendered = parse(
+            "| 名称 | 图片 |\n| --- | --- |\n| A | ![替代](images/a.png) ![忽略](images/b.png) |\n",
+            false,
+            false,
+            &ViewState::default(),
+        )
+        .unwrap();
+        let table = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == TABLE)
+            .unwrap();
+        assert_eq!(table.table_cells[3].image_source, "images/a.png");
+        assert_eq!(table.table_cells[3].styled, "替代&#32;忽略");
     }
 
     #[test]
@@ -2101,6 +2398,39 @@ mod tests {
             3
         );
         assert!(text(&rendered.blocks).contains("新内容"));
+        assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
+    }
+
+    #[test]
+    fn inserting_tabs_synchronizes_sibling_tab_item_fences() {
+        let source =
+            ":::: tabs\n::: tab-item 新甲\n插入点\n:::\n::: tab-item 新乙\n第二正文\n:::\n::::\n";
+        let offset = source.find("插入点").unwrap();
+        let (result, _) = insert_tabs(source, offset, offset + "插入点".len());
+        assert_eq!(
+            result,
+            ":::::: tabs\n::::: tab-item 新甲\n:::: tabs\n::: tab-item 新甲\n新内容\n:::\n::: tab-item 新乙\n新内容\n:::\n::::\n:::::\n::::: tab-item 新乙\n第二正文\n:::::\n::::::\n"
+        );
+        let rendered = parse(&result, true, false, &ViewState::default()).unwrap();
+        let tabs = rendered
+            .blocks
+            .iter()
+            .filter(|block| block.kind == TAB)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            tabs.iter()
+                .map(|block| block.tab_items.len())
+                .collect::<Vec<_>>(),
+            [2, 2]
+        );
+        assert_eq!(
+            tabs[0]
+                .tab_items
+                .iter()
+                .map(|item| item.title.as_str())
+                .collect::<Vec<_>>(),
+            ["新甲", "新乙"]
+        );
         assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
     }
 
