@@ -17,6 +17,7 @@ dependencies = [
  "gif",
  "hmac",
  "html-escape",
+ "htmlparser",
  "httparse",
  "i-slint-backend-testing",
  "icu_locale_core",

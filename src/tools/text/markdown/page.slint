@@ -51,6 +51,7 @@ export struct MarkdownEdit {
 export struct MarkdownBlock {
     kind: int,
     level: int,
+    align: int,
     indent: int,
     quote: int,
     grouped: bool,
@@ -72,6 +73,12 @@ export struct MarkdownBlock {
     image: image,
     image-width: int,
     image-height: int,
+    image-width-request: int,
+    image-height-request: int,
+    image-width-percent: int,
+    image-max-width: int,
+    image-max-height: int,
+    image-max-width-percent: int,
     run-start: int,
     run-count: int,
     line-start: int,
@@ -500,8 +507,32 @@ component PreviewBlock inherits Rectangle {
     private property <length> marker-width: root.task-marker ? 22px
         : root.block.marker == "" ? 0px : max(22px, marker-measure.preferred-width + 6px);
     private property <length> content-width: max(1px, root.width - root.marker-x);
-    private property <length> image-width-fit: max(1px, root.width - root.text-x);
-    private property <length> image-height-fit: min(320px, root.image-width-fit * root.block.image-height / max(1, root.block.image-width));
+    private property <length> image-available-width: max(1px, root.width - root.text-x);
+    private property <length> image-width-cap: min(
+        root.image-available-width,
+        root.image-available-width * (root.block.image-max-width-percent > 0
+            ? root.block.image-max-width-percent : 100) / 100,
+        root.block.image-max-width > 0 ? root.block.image-max-width * 1px : root.image-available-width
+    );
+    private property <length> image-requested-width: root.block.image-width-percent > 0
+        ? root.image-available-width * root.block.image-width-percent / 100
+        : root.block.image-width-request > 0 ? root.block.image-width-request * 1px
+        : root.block.image-height-request > 0
+            ? root.block.image-height-request * 1px * root.block.image-width / max(1, root.block.image-height)
+        : root.image-available-width;
+    private property <length> image-width-fit: max(1px, min(root.image-requested-width, root.image-width-cap));
+    private property <length> image-height-fit: max(1px, min(
+        320px,
+        root.block.image-height-request > 0
+            ? root.block.image-height-request * 1px
+            : root.image-width-fit * root.block.image-height / max(1, root.block.image-width),
+        root.block.image-max-height > 0 ? root.block.image-max-height * 1px : 320px
+    ));
+    private property <length> image-x: root.block.align == 1
+        ? root.text-x + (root.image-available-width - root.image-width-fit) / 2
+        : root.block.align == 2
+            ? root.text-x + root.image-available-width - root.image-width-fit
+        : root.text-x;
     private property <int> table-columns: max(1, root.block.table-columns);
     private property <length> table-column-width: max(140px, root.content-width / root.table-columns);
     measure := InlineText {
@@ -640,6 +671,8 @@ component PreviewBlock inherits Rectangle {
         text: root.block.styled;
         default-color: Theme.ink;
         default-font-size: root.heading-size;
+        horizontal-alignment: root.block.align == 1 ? center
+            : root.block.align == 2 ? right : left;
         link-clicked(url) => { MarkdownTool.follow-link(url); }
     }
     for depth in root.block.quote: Rectangle {
@@ -665,6 +698,8 @@ component PreviewBlock inherits Rectangle {
         text: root.block.styled;
         default-color: Theme.body;
         default-font-size: Theme.type-body;
+        horizontal-alignment: root.block.align == 1 ? center
+            : root.block.align == 2 ? right : left;
         link-clicked(url) => { MarkdownTool.follow-link(url); }
     }
     if root.block.kind == 2: Rectangle {
@@ -846,16 +881,18 @@ component PreviewBlock inherits Rectangle {
         }
     }
     if root.block.kind == 10 && root.block.image-width > 0: Image {
-        x: root.text-x;
+        x: root.image-x;
         y: root.group-top;
         width: root.image-width-fit;
         height: root.image-height-fit;
         source: root.block.image;
         image-fit: contain;
+        horizontal-alignment: root.block.align == 1 ? center
+            : root.block.align == 2 ? right : left;
         accessible-label: root.block.text;
     }
     if root.block.kind == 10 && root.block.image-width > 0 && root.block.anchor != "": image-action := TouchArea {
-        x: root.text-x;
+        x: root.image-x;
         y: root.group-top;
         width: root.image-width-fit;
         height: root.image-height-fit;
@@ -1208,7 +1245,7 @@ export component MarkdownPage inherits Rectangle {
     private property <int> extension-count: (MarkdownTool.forum ? 7 : 0) + (MarkdownTool.ansi ? 1 : 0);
     private property <length> empty-menu-x;
     private property <length> empty-menu-y;
-    init => { delay.schedule(); }
+    init => { if MarkdownTool.view != 1 { delay.schedule(); } }
     function insert(kind: int) {
         if MarkdownTool.view != 2 {
             let start = min(root.selection-anchor, root.selection-cursor);
@@ -1284,7 +1321,7 @@ export component MarkdownPage inherits Rectangle {
     }
     function changed-options() {
         MarkdownTool.invalidate();
-        delay.schedule();
+        if MarkdownTool.view != 1 { delay.schedule(); } else { delay.cancel(); }
         Tools.settings();
     }
     function minimum-ratio() -> float {
@@ -1322,6 +1359,9 @@ export component MarkdownPage inherits Rectangle {
                         clicked => {
                             MarkdownTool.view = option.view;
                             Tools.settings();
+                            delay.cancel();
+                            MarkdownTool.invalidate();
+                            if option.view != 1 { MarkdownTool.render(); }
                         }
                         Label {
                             width: parent.width - 6px;
@@ -1464,7 +1504,12 @@ export component MarkdownPage inherits Rectangle {
                 encoding: MarkdownTool.encoding;
                 text <=> MarkdownTool.text;
                 markdown-command(kind) => { root.insert(kind); }
-                edited(_) => { MarkdownTool.invalidate(); delay.schedule(); }
+                edited(_) => {
+                    if MarkdownTool.view != 1 {
+                        MarkdownTool.invalidate();
+                        delay.schedule();
+                    }
+                }
                 selection-changed(anchor, cursor) => {
                     root.selection-anchor = anchor;
                     root.selection-cursor = cursor;

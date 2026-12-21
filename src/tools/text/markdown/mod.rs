@@ -1,4 +1,5 @@
 mod ansi;
+mod html;
 mod parser;
 mod svg;
 mod table;
@@ -432,6 +433,7 @@ struct PreparedTabItem {
 struct PreparedBlock {
     kind: i32,
     level: i32,
+    align: i32,
     indent: i32,
     quote: i32,
     grouped: bool,
@@ -452,6 +454,12 @@ struct PreparedBlock {
     image: Option<LoadedImage>,
     image_width: i32,
     image_height: i32,
+    image_width_request: i32,
+    image_height_request: i32,
+    image_width_percent: i32,
+    image_max_width: i32,
+    image_max_height: i32,
+    image_max_width_percent: i32,
     run_start: i32,
     run_count: i32,
     line_start: i32,
@@ -722,6 +730,7 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
         blocks.push(PreparedBlock {
             kind: block.kind,
             level: block.level,
+            align: block.align,
             indent: block.indent,
             quote: block.quote,
             grouped: block.group != 0,
@@ -742,6 +751,12 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
             image,
             image_width,
             image_height,
+            image_width_request: block.image_width_request,
+            image_height_request: block.image_height_request,
+            image_width_percent: block.image_width_percent,
+            image_max_width: block.image_max_width,
+            image_max_height: block.image_max_height,
+            image_max_width_percent: block.image_max_width_percent,
             run_start,
             run_count,
             line_start,
@@ -832,6 +847,7 @@ fn apply_prepared(app: &AppWindow, prepared: Prepared) {
             MarkdownBlock {
                 kind: block.kind,
                 level: block.level,
+                align: block.align,
                 indent: block.indent,
                 quote: block.quote,
                 grouped: block.grouped,
@@ -853,6 +869,12 @@ fn apply_prepared(app: &AppWindow, prepared: Prepared) {
                 image,
                 image_width: block.image_width,
                 image_height: block.image_height,
+                image_width_request: block.image_width_request,
+                image_height_request: block.image_height_request,
+                image_width_percent: block.image_width_percent,
+                image_max_width: block.image_max_width,
+                image_max_height: block.image_max_height,
+                image_max_width_percent: block.image_max_width_percent,
                 run_start: block.run_start,
                 run_count: block.run_count,
                 line_start: block.line_start,
@@ -1396,6 +1418,7 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
         if let Some(app) = weak.upgrade() {
             reads.cancel("markdown.preview");
             let tool = app.global::<MarkdownTool>();
+            tool.set_parsing(false);
             tool.set_revision(tool.get_revision().wrapping_add(1));
             tool.set_issue(Default::default());
         }

@@ -340,6 +340,7 @@ CasureaTools/
 │   │   │   │   └── page.slint      文本对比页面
 │   │   │   ├── markdown/
 │   │   │   │   ├── ansi.rs         ANSI SGR 解析与静态样式
+│   │   │   │   ├── html.rs         基础 HTML 到原生内容块的受控转换
 │   │   │   │   ├── mod.rs          会话、图片策略、预览任务与编辑回调
 │   │   │   │   ├── page.slint      Markdown 编辑、预览和右键菜单
 │   │   │   │   ├── parser.rs       基础语法、论坛容器与源码范围

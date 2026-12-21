@@ -10,11 +10,12 @@ export struct EditorSnapshot { text: string, anchor: int, cursor: int }
 
 export global EditorBus {
     in property <int> revision;
-    pure callback lines(string, bool, color) -> [EditorLine];
+    pure callback lines(string, string, bool, color) -> [EditorLine];
+    pure callback characters(string, string) -> int;
     pure callback find(string, string, int, bool) -> EditorMatch;
     pure callback allowed(string, int) -> bool;
     callback record(string, EditorSnapshot);
-    callback observe(string, EditorSnapshot);
+    callback observe-selection(string, int, int);
     callback replace(string, EditorSnapshot, int, int, string) -> [EditorSnapshot];
     callback replace-selection(string, EditorSnapshot, int, int, string, int, int) -> [EditorSnapshot];
     callback history(string, EditorSnapshot, bool) -> [EditorSnapshot];
@@ -96,7 +97,8 @@ export component Editor inherits Surface {
         13 * 26px) + 10px;
     // 编辑和选择时由原生输入框绘制，其余时间每行只绘制一次完整的高亮文本
     private property <bool> highlight: root.syntax && !input.has-focus && !input.has-selection;
-    private property <[EditorLine]> lines: EditorBus.lines(root.text, root.highlight, Theme.ink);
+    private property <int> characters: EditorBus.characters(root.slot-id, root.text);
+    private property <[EditorLine]> lines: EditorBus.lines(root.slot-id, root.text, root.highlight, Theme.ink);
     private property <length> gutter: max(40px, 16px + count.preferred-width);
     private property <length> line-height: max(1px, count.preferred-height);
     private property <bool> can-wrap: root.lines.length <= 4096;
@@ -121,7 +123,7 @@ export component Editor inherits Surface {
         return { text: root.text, anchor: root.anchor-byte, cursor: root.cursor-byte };
     }
     function selection-updated() {
-        if root.transactional { EditorBus.observe(root.slot-id, root.snapshot()); }
+        if root.transactional { EditorBus.observe-selection(root.slot-id, root.anchor-byte, root.cursor-byte); }
         root.selection-changed(root.anchor-byte, root.cursor-byte);
     }
     function apply(values: [EditorSnapshot], focus: bool) {
@@ -307,7 +309,6 @@ export component Editor inherits Surface {
                 edited => {
                     if !EditorBus.allowed(self.text, root.byte-limit) { self.undo(); Tools.notice(I18n.t(root.byte-limit > 4194304 ? "gzip.base64_limit" : "tool.limit")); }
                     if root.transactional { EditorBus.record(root.slot-id, root.snapshot()); }
-                    EditorBus.invalidate(root.slot-id, root.encoding);
                     root.edited(self.text);
                 }
                 cursor-position-changed(pos) => {
@@ -417,7 +418,7 @@ export component Editor inherits Surface {
             spacing: 4px;
             cross-axis-alignment: center;
             Label {
-                text: root.text.character-count + " " + I18n.t("editor.characters");
+                text: root.characters + " " + I18n.t("editor.characters");
                 color: Theme.muted;
                 font-size: Theme.type-caption;
                 horizontal-stretch: 1;

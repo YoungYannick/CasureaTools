@@ -1,7 +1,22 @@
 use super::{Issue, TEXT_LIMIT};
 use crate::EditorSnapshot;
+use slint::SharedString;
 use std::collections::VecDeque;
 use unicode_segmentation::UnicodeSegmentation;
+
+fn same_text(current: &SharedString, next: &SharedString) -> bool {
+    let current = current.as_str();
+    let next = next.as_str();
+    if current.len() != next.len() {
+        return false;
+    }
+    // 文本在编辑时写时复制，复用同一分配即可确认全文未变，避免逐字节比较大
+    if current.len() > 128 {
+        current.as_ptr() == next.as_ptr()
+    } else {
+        current == next
+    }
+}
 
 // 所有用户编辑与程序替换共用一份历史，替换事务不丢弃先前的输入记录
 #[derive(Default)]
@@ -13,14 +28,13 @@ pub(super) struct History {
 }
 
 impl History {
-    pub fn observe(&mut self, state: EditorSnapshot) {
-        if self.current.text == state.text {
-            self.current = state;
-        }
+    pub fn observe_selection(&mut self, anchor: i32, cursor: i32) {
+        self.current.anchor = anchor;
+        self.current.cursor = cursor;
     }
 
     pub fn record(&mut self, state: EditorSnapshot) {
-        if self.current.text != state.text {
+        if !same_text(&self.current.text, &state.text) {
             self.bytes += self.current.text.len();
             self.undo.push_back(self.current.clone());
             self.redo.clear();
@@ -152,6 +166,32 @@ mod tests {
         assert_eq!(after.text, "aSS\r\n😀");
         let before = history.travel(after, false).unwrap();
         assert_eq!(history.travel(before, false).unwrap().text, "");
+    }
+
+    #[test]
+    fn cursor_updates_and_unchanged_large_snapshots_do_not_scan_or_record_full_text() {
+        let text = SharedString::from("长文本".repeat(4096));
+        let snapshot = EditorSnapshot {
+            text: text.clone(),
+            anchor: 0,
+            cursor: 0,
+        };
+        let mut history = History::default();
+        history.record(snapshot);
+        history.undo.clear();
+        history.bytes = 0;
+        history.observe_selection(12, 24);
+        assert_eq!((history.current.anchor, history.current.cursor), (12, 24));
+        history.record(EditorSnapshot {
+            text: text.clone(),
+            anchor: 30,
+            cursor: 30,
+        });
+        assert!(history.undo.is_empty());
+        assert_eq!(
+            history.current.text.as_str().as_ptr(),
+            text.as_str().as_ptr()
+        );
     }
 
     #[test]

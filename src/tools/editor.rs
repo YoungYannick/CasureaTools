@@ -1,24 +1,165 @@
 use super::{Issue, Jobs, TEXT_LIMIT, decode, encode, model, read, save};
 use crate::{AppWindow, EditorBus, EditorLine, EditorMatch, Tools};
-use slint::{Color, ComponentHandle, Model, ModelRc, ModelTracker, SharedString, StyledText};
+use slint::{
+    Color, ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, SharedString, StyledText,
+};
 use std::{cell::RefCell, collections::HashMap, fmt::Write, ops::Range, path::PathBuf, rc::Rc};
 
-struct Lines {
+struct LinesState {
     text: SharedString,
     starts: Vec<usize>,
     ink: Option<Color>,
+    characters: usize,
+}
+
+struct Lines {
+    state: RefCell<LinesState>,
+    notify: ModelNotify,
 }
 
 impl Lines {
     fn new(text: SharedString, ink: Option<Color>) -> Self {
-        let mut starts = vec![0];
-        for (i, byte) in text.bytes().enumerate() {
-            if byte == b'\n' || (byte == b'\r' && text.as_bytes().get(i + 1) != Some(&b'\n')) {
-                starts.push(i + 1);
+        let characters = text.chars().count();
+        Self {
+            state: RefCell::new(LinesState {
+                starts: line_starts(&text),
+                text,
+                ink,
+                characters,
+            }),
+            notify: ModelNotify::default(),
+        }
+    }
+
+    fn characters(&self) -> i32 {
+        self.state.borrow().characters.min(i32::MAX as usize) as i32
+    }
+
+    fn count_for(&self, text: SharedString) -> i32 {
+        let ink = self.state.borrow().ink;
+        self.update(text, ink);
+        self.characters()
+    }
+
+    fn update(&self, text: SharedString, ink: Option<Color>) {
+        let mut state = self.state.borrow_mut();
+        let same_text = state.text.as_str().as_ptr() == text.as_str().as_ptr();
+        if same_text && state.ink == ink {
+            return;
+        }
+        let old_count = state.starts.len();
+        let style_changed = state.ink != ink;
+        if same_text {
+            state.ink = ink;
+            drop(state);
+            for row in 0..old_count {
+                self.notify.row_changed(row);
+            }
+            return;
+        }
+        let old_starts = std::mem::take(&mut state.starts);
+        let old_characters = state.characters;
+        let old_text = std::mem::replace(&mut state.text, text.clone());
+        let old_len = old_text.len();
+        let new_len = text.len();
+        let old_bytes = old_text.as_bytes();
+        let new_bytes = text.as_bytes();
+        let mut prefix = old_bytes
+            .iter()
+            .zip(new_bytes)
+            .take_while(|(left, right)| left == right)
+            .count();
+        while prefix > 0 && (!old_text.is_char_boundary(prefix) || !text.is_char_boundary(prefix)) {
+            prefix -= 1;
+        }
+        let mut suffix = old_bytes[prefix..]
+            .iter()
+            .rev()
+            .zip(new_bytes[prefix..].iter().rev())
+            .take_while(|(left, right)| left == right)
+            .count();
+        while suffix > 0
+            && (!old_text.is_char_boundary(old_len - suffix)
+                || !text.is_char_boundary(new_len - suffix))
+        {
+            suffix -= 1;
+        }
+        let characters = old_characters - old_text[prefix..old_len - suffix].chars().count()
+            + text[prefix..new_len - suffix].chars().count();
+        let starts = updated_line_starts(
+            &old_starts,
+            &text,
+            prefix,
+            old_len.saturating_sub(suffix),
+            new_len.saturating_sub(suffix),
+            new_len as isize - old_len as isize,
+        );
+        let first = old_starts
+            .partition_point(|start| *start <= prefix)
+            .saturating_sub(1)
+            .min(starts.len().saturating_sub(1));
+        let new_end = starts
+            .partition_point(|start| *start <= new_len.saturating_sub(suffix))
+            .saturating_sub(1)
+            .min(if style_changed {
+                0
+            } else {
+                starts.len().saturating_sub(1)
+            });
+        let new_count = starts.len();
+        state.starts = starts;
+        state.ink = ink;
+        state.characters = characters;
+        drop(state);
+        if style_changed {
+            self.notify.reset();
+        } else if old_count != new_count {
+            self.notify.row_removed(first, old_count - first);
+            self.notify.row_added(first, new_count - first);
+        } else {
+            let first = first.min(new_end);
+            for row in first..=new_end {
+                self.notify.row_changed(row);
             }
         }
-        Self { text, starts, ink }
     }
+}
+
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    for (i, byte) in text.bytes().enumerate() {
+        if byte == b'\n' || (byte == b'\r' && text.as_bytes().get(i + 1) != Some(&b'\n')) {
+            starts.push(i + 1);
+        }
+    }
+    starts
+}
+
+fn updated_line_starts(
+    old: &[usize],
+    text: &str,
+    prefix: usize,
+    old_end: usize,
+    new_end: usize,
+    shift: isize,
+) -> Vec<usize> {
+    let keep = old.partition_point(|start| *start <= prefix);
+    let retained = old.partition_point(|start| *start <= old_end);
+    let mut starts = old[..keep].to_vec();
+    let bytes = text.as_bytes();
+    for (offset, byte) in bytes[prefix..new_end].iter().enumerate() {
+        let index = prefix + offset;
+        if *byte == b'\n' || (*byte == b'\r' && bytes.get(index + 1) != Some(&b'\n')) {
+            starts.push(index + 1);
+        }
+    }
+    starts.extend(
+        old[retained..]
+            .iter()
+            .filter_map(|start| start.checked_add_signed(shift)),
+    );
+    starts.dedup();
+    starts
 }
 
 // 识别当前映射项的键，字符串内部与网址里的冒号不应被识别为分隔符
@@ -142,27 +283,31 @@ fn highlight(line: &str, ink: Color) -> StyledText {
 impl Model for Lines {
     type Data = EditorLine;
     fn row_count(&self) -> usize {
-        self.starts.len()
+        self.state.borrow().starts.len()
     }
     fn row_data(&self, index: usize) -> Option<EditorLine> {
-        let start = *self.starts.get(index)?;
-        let end = self
+        let state = self.state.borrow();
+        let start = *state.starts.get(index)?;
+        let end = state
             .starts
             .get(index + 1)
             .copied()
-            .unwrap_or(self.text.len());
-        let line = self.text[start..end].trim_end_matches(['\r', '\n']);
+            .unwrap_or(state.text.len());
+        let line = state.text[start..end].trim_end_matches(['\r', '\n']);
         Some(EditorLine {
-            text: if self.starts.len() == 1 {
-                self.text.clone()
+            text: if state.starts.len() == 1 {
+                state.text.clone()
             } else {
                 line.into()
             },
-            styled: self.ink.map(|ink| highlight(line, ink)).unwrap_or_default(),
+            styled: state
+                .ink
+                .map(|ink| highlight(line, ink))
+                .unwrap_or_default(),
         })
     }
     fn model_tracker(&self) -> &dyn ModelTracker {
-        &()
+        &self.notify
     }
 }
 
@@ -216,7 +361,38 @@ pub(super) fn drop_file(app: &AppWindow, jobs: &Jobs, slot: &str, path: PathBuf)
 
 pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let bus = app.global::<EditorBus>();
-    bus.on_lines(|text, syntax, ink| ModelRc::new(Lines::new(text, syntax.then_some(ink))));
+    let line_models = Rc::new(RefCell::new(HashMap::<
+        SharedString,
+        (Rc<Lines>, ModelRc<EditorLine>),
+    >::new()));
+    let character_models = line_models.clone();
+    bus.on_characters(move |slot, text| {
+        let mut models = character_models.borrow_mut();
+        let (lines, _) = models
+            .entry(slot)
+            .or_insert_with(|| {
+                let lines = Rc::new(Lines::new(text.clone(), None));
+                let model = ModelRc::new(lines.clone());
+                (lines, model)
+            })
+            .clone();
+        drop(models);
+        lines.count_for(text)
+    });
+    bus.on_lines(move |slot, text, syntax, ink| {
+        let mut models = line_models.borrow_mut();
+        let (lines, model) = models
+            .entry(slot)
+            .or_insert_with(|| {
+                let lines = Rc::new(Lines::new(text.clone(), None));
+                let model = ModelRc::new(lines.clone());
+                (lines, model)
+            })
+            .clone();
+        drop(models);
+        lines.update(text, syntax.then_some(ink));
+        model
+    });
     bus.on_find(|text, needle, offset, back| find(&text, &needle, offset, back));
     bus.on_allowed(|text, limit| text.len() <= limit.clamp(0, 8 * 1024 * 1024) as usize);
     let histories = Rc::new(RefCell::new(HashMap::<
@@ -226,7 +402,13 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let records = histories.clone();
     bus.on_record(move |slot, state| records.borrow_mut().entry(slot).or_default().record(state));
     let records = histories.clone();
-    bus.on_observe(move |slot, state| records.borrow_mut().entry(slot).or_default().observe(state));
+    bus.on_observe_selection(move |slot, anchor, cursor| {
+        records
+            .borrow_mut()
+            .entry(slot)
+            .or_default()
+            .observe_selection(anchor, cursor)
+    });
     let records = histories.clone();
     let weak = app.as_weak();
     bus.on_replace(move |slot, state, start, end, replacement| {
@@ -352,6 +534,26 @@ mod tests {
         assert_eq!(key_prefix(&lines.row_data(3).unwrap().text), "name");
         assert_eq!(lines.row_data(4).unwrap().text, "");
         assert_eq!(key_prefix("https://sample"), "");
+    }
+
+    #[test]
+    fn line_model_updates_changed_rows_and_line_count_in_place() {
+        let model = Lines::new("甲\n乙".into(), None);
+        assert_eq!(model.row_count(), 2);
+        assert_eq!(model.characters(), 3);
+        assert_eq!(model.row_data(0).unwrap().text, "甲");
+        model.update("丙\n乙".into(), None);
+        assert_eq!(model.row_count(), 2);
+        assert_eq!(model.characters(), 3);
+        assert_eq!(model.row_data(0).unwrap().text, "丙");
+        model.update("丙\n乙\n丁".into(), None);
+        assert_eq!(model.row_count(), 3);
+        assert_eq!(model.characters(), 5);
+        assert_eq!(model.row_data(2).unwrap().text, "丁");
+        model.update("甲🐶\n乙".into(), None);
+        assert_eq!(model.characters(), 4);
+        let state = model.state.borrow();
+        assert_eq!(state.starts, line_starts(&state.text));
     }
 
     #[test]

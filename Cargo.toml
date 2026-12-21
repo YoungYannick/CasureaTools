@@ -19,7 +19,7 @@ required-features = ["desktop"]
 default = ["desktop"]
 desktop = [
     "dep:arboard", "dep:base64", "dep:chrono", "dep:croner", "dep:dunce", "dep:encoding_rs", "dep:gif",
-    "dep:hmac", "dep:html-escape", "dep:icu_locale_core", "dep:image", "dep:md-5", "dep:noyalib",
+    "dep:hmac", "dep:html-escape", "dep:htmlparser", "dep:icu_locale_core", "dep:image", "dep:md-5", "dep:noyalib",
     "dep:num-bigint", "dep:open", "dep:pulldown-cmark", "dep:rand", "dep:rfd", "dep:serde",
     "dep:sha1", "dep:similar", "dep:slint", "dep:sysinfo", "dep:tiff", "dep:tokio", "dep:toml", "dep:uuid",
     "dep:libloading", "dep:windows", "dep:wmi", "dep:slint-build", "dep:winres",
@@ -44,6 +44,7 @@ encoding_rs = { version = "0.8", optional = true }
 gif = { version = "0.14", optional = true }
 hmac = { version = "0.12", optional = true }
 html-escape = { version = "0.2", optional = true }
+htmlparser = { version = "0.2.1", optional = true, default-features = false }
 httparse = { version = "1", optional = true }
 icu_locale_core = { version = "2", optional = true, features = ["alloc"] }
 image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tga", "qoi"] }

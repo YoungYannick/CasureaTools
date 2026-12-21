@@ -33,6 +33,7 @@ pub(super) const ANSI: i32 = 12;
 pub(super) struct Block {
     pub kind: i32,
     pub level: i32,
+    pub align: i32,
     pub indent: i32,
     pub quote: i32,
     pub group: i32,
@@ -50,6 +51,12 @@ pub(super) struct Block {
     pub source_end: usize,
     pub marker: String,
     pub language: String,
+    pub image_width_request: i32,
+    pub image_height_request: i32,
+    pub image_width_percent: i32,
+    pub image_max_width: i32,
+    pub image_max_height: i32,
+    pub image_max_width_percent: i32,
     pub ansi: Vec<AnsiSpan>,
     pub table_cells: Vec<TableCell>,
     pub table_columns: i32,
@@ -934,7 +941,23 @@ enum Style {
     Strong,
     Emphasis,
     Strike,
+    Underline,
+    Code,
     Link(String),
+}
+
+#[derive(Clone)]
+enum ActiveStyle {
+    Markdown(Style),
+    Html { tag: String, style: Style },
+}
+
+impl ActiveStyle {
+    fn style(&self) -> &Style {
+        match self {
+            Self::Markdown(style) | Self::Html { style, .. } => style,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -977,6 +1000,8 @@ impl Inline {
             Style::Strong => self.markup.push_str("**"),
             Style::Emphasis => self.markup.push('*'),
             Style::Strike => self.markup.push_str("~~"),
+            Style::Underline => self.markup.push_str("<u>"),
+            Style::Code => self.markup.push('`'),
             Style::Link(_) => self.markup.push('['),
         }
     }
@@ -986,6 +1011,8 @@ impl Inline {
             Style::Strong => self.markup.push_str("**"),
             Style::Emphasis => self.markup.push('*'),
             Style::Strike => self.markup.push_str("~~"),
+            Style::Underline => self.markup.push_str("</u>"),
+            Style::Code => self.markup.push('`'),
             Style::Link(destination) => {
                 if self.link.is_empty() {
                     self.link = destination.clone();
@@ -1047,6 +1074,7 @@ fn slug(value: &str) -> String {
 struct Draft {
     kind: i32,
     level: i32,
+    align: i32,
     indent: i32,
     quote: i32,
     marker: String,
@@ -1105,7 +1133,7 @@ struct Renderer<'a, 'document, 'source> {
     item_range: Option<Range<usize>>,
     task_range: Option<Range<usize>>,
     draft: Option<Draft>,
-    styles: Vec<Style>,
+    styles: Vec<ActiveStyle>,
     quotes: usize,
     lists: Vec<List>,
     item_marker: Option<String>,
@@ -1143,13 +1171,14 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
     }
 
     fn run(&mut self) -> Result<(), Failure> {
+        let protected = super::html::protect_block_blank_lines(self.source);
         let events =
-            TextMergeWithOffset::new(Parser::new_ext(self.source, self.options).into_offset_iter());
+            TextMergeWithOffset::new(Parser::new_ext(&protected, self.options).into_offset_iter());
         for (event, range) in events {
             self.current_range = range;
             self.event(event)?;
         }
-        self.finish_draft()?;
+        self.finish_draft_closed()?;
         Ok(())
     }
 
@@ -1283,7 +1312,57 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
     }
 
     fn inline_html(&mut self, value: &str) -> Result<(), Failure> {
-        self.inline().literal(value);
+        for action in super::html::inline_actions(value) {
+            match action {
+                super::html::InlineAction::Open { tag, kind } => {
+                    let style = match kind {
+                        super::html::InlineKind::Strong => Style::Strong,
+                        super::html::InlineKind::Emphasis => Style::Emphasis,
+                        super::html::InlineKind::Strike => Style::Strike,
+                        super::html::InlineKind::Underline => Style::Underline,
+                        super::html::InlineKind::Code => Style::Code,
+                        super::html::InlineKind::Link(destination) => Style::Link(destination),
+                    };
+                    self.open_html_style(tag, style);
+                }
+                super::html::InlineAction::Close(tag) => self.close_html_style(&tag),
+                super::html::InlineAction::Break => {
+                    let inline = self.inline();
+                    inline.text.push('\n');
+                    inline.markup.push('\n');
+                }
+                super::html::InlineAction::Image { source, alt, size } => {
+                    self.finish_draft()?;
+                    let anchor = self
+                        .styles
+                        .iter()
+                        .rev()
+                        .find_map(|style| match style.style() {
+                            Style::Link(destination) => Some(destination.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                    let block = Block {
+                        kind: IMAGE,
+                        indent: self.lists.len() as i32,
+                        quote: self.quotes as i32,
+                        text: alt,
+                        source,
+                        anchor,
+                        image_width_request: size.width,
+                        image_height_request: size.height,
+                        image_width_percent: size.width_percent,
+                        image_max_width: size.max_width,
+                        image_max_height: size.max_height,
+                        image_max_width_percent: size.max_width_percent,
+                        ..Default::default()
+                    };
+                    let range = self.current_range.clone();
+                    self.push_block(block, &range)?;
+                }
+                super::html::InlineAction::Literal(value) => self.inline().literal(&value),
+            }
+        }
         Ok(())
     }
 
@@ -1293,15 +1372,42 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         if raw.is_empty() {
             return Ok(());
         }
+        let leading = value.len() - value.trim_start().len();
+        let range = self.current_range.clone();
+        let control_base = self
+            .base
+            .unwrap_or(0)
+            .saturating_add(range.start)
+            .saturating_add(leading);
+        if let Some(mut blocks) = super::html::block(
+            raw,
+            control_base,
+            self.document.state,
+            self.document.forum,
+            self.document.ansi,
+        ) {
+            if !blocks.is_empty() {
+                if let (Some(base), Some(raw_source)) = (self.base, self.source.get(range.clone()))
+                    && let Some(first) = blocks.first_mut()
+                {
+                    first.source_start = base + range.start;
+                    first.source_end = base + range.end;
+                    first.raw = raw_source.to_owned();
+                }
+                for block in blocks {
+                    self.document.push(block)?;
+                }
+                return Ok(());
+            }
+        }
         let block = Block {
             kind: BODY,
             indent: self.lists.len() as i32,
             quote: self.quotes as i32,
-            text: raw.to_owned(),
-            styled: plain_markup(raw),
+            text: raw.replace(super::html::BLANK_LINE_SENTINEL, "\n"),
+            styled: plain_markup(&raw.replace(super::html::BLANK_LINE_SENTINEL, "\n")),
             ..Default::default()
         };
-        let range = self.current_range.clone();
         self.push_block(block, &range)
     }
 
@@ -1325,6 +1431,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 self.draft = Some(Draft {
                     kind,
                     level,
+                    align: 0,
                     indent: self.lists.len() as i32,
                     quote: self.quotes as i32,
                     marker: marker.trim_end().to_owned(),
@@ -1346,6 +1453,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 self.draft = Some(Draft {
                     kind: HEADING,
                     level,
+                    align: 0,
                     indent: self.lists.len() as i32,
                     quote: self.quotes as i32,
                     marker: String::new(),
@@ -1412,7 +1520,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                         .styles
                         .iter()
                         .rev()
-                        .find_map(|style| match style {
+                        .find_map(|style| match style.style() {
                             Style::Link(destination) => Some(destination.clone()),
                             _ => None,
                         })
@@ -1464,7 +1572,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
 
     fn end(&mut self, tag: TagEnd) -> Result<(), Failure> {
         match tag {
-            TagEnd::Paragraph | TagEnd::Heading(_) => self.finish_draft()?,
+            TagEnd::Paragraph | TagEnd::Heading(_) => self.finish_draft_closed()?,
             TagEnd::BlockQuote(_) => self.quotes = self.quotes.saturating_sub(1),
             TagEnd::CodeBlock => self.finish_code()?,
             TagEnd::List(_) => {
@@ -1557,8 +1665,12 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             Event::End(
                 TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough | TagEnd::Link,
             ) => {
-                if let Some(style) = self.styles.pop() {
-                    self.table.as_mut().ok_or(Failure)?.cell.close(&style);
+                if let Some(active) = self.styles.pop() {
+                    self.table
+                        .as_mut()
+                        .ok_or(Failure)?
+                        .cell
+                        .close(active.style());
                 }
             }
             Event::Text(value) => {
@@ -1584,21 +1696,41 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         if let Some(table) = self.table.as_mut() {
             table.cell.style(&style);
         }
-        self.styles.push(style);
+        self.styles.push(ActiveStyle::Markdown(style));
     }
 
     fn open_style(&mut self, style: Style) {
         if let Some(draft) = self.draft.as_mut() {
             draft.inline.style(&style);
         }
-        self.styles.push(style);
+        self.styles.push(ActiveStyle::Markdown(style));
     }
 
     fn close_style(&mut self) {
-        if let Some(style) = self.styles.pop()
-            && let Some(draft) = self.draft.as_mut()
-        {
-            draft.inline.close(&style);
+        if matches!(self.styles.last(), Some(ActiveStyle::Markdown(_))) {
+            let active = self.styles.pop().unwrap();
+            if let Some(draft) = self.draft.as_mut() {
+                draft.inline.close(active.style());
+            }
+        }
+    }
+
+    fn open_html_style(&mut self, tag: String, style: Style) {
+        if let Some(draft) = self.draft.as_mut() {
+            draft.inline.style(&style);
+        }
+        self.styles.push(ActiveStyle::Html { tag, style });
+    }
+
+    fn close_html_style(&mut self, tag: &str) {
+        let matches = self.styles.last().is_some_and(
+            |active| matches!(active, ActiveStyle::Html { tag: open, .. } if open == tag),
+        );
+        if matches {
+            let active = self.styles.pop().unwrap();
+            if let Some(draft) = self.draft.as_mut() {
+                draft.inline.close(active.style());
+            }
         }
     }
 
@@ -1606,7 +1738,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         if self
             .styles
             .iter()
-            .any(|style| matches!(style, Style::Link(_)))
+            .any(|style| matches!(style.style(), Style::Link(_)))
         {
             self.inline().literal(value);
             return;
@@ -1696,11 +1828,12 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             };
             let mut inline = Inline::default();
             for style in &self.styles {
-                inline.style(style);
+                inline.style(style.style());
             }
             self.draft = Some(Draft {
                 kind,
                 level,
+                align: 0,
                 indent: self.lists.len() as i32,
                 quote: self.quotes as i32,
                 marker: marker.trim_end().to_owned(),
@@ -1755,6 +1888,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         let block = Block {
             kind: draft.kind,
             level: draft.level,
+            align: draft.align,
             indent: draft.indent,
             quote: draft.quote,
             text,
@@ -1768,6 +1902,15 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             ..Default::default()
         };
         self.push_block(block, &range)
+    }
+
+    fn finish_draft_closed(&mut self) -> Result<(), Failure> {
+        while let Some(active) = self.styles.pop() {
+            if let Some(draft) = self.draft.as_mut() {
+                draft.inline.close(active.style());
+            }
+        }
+        self.finish_draft()
     }
 
     fn finish_code(&mut self) -> Result<(), Failure> {
@@ -2028,35 +2171,325 @@ mod tests {
     }
 
     #[test]
-    fn raw_html_stays_safe_plain_text() {
-        let source = "<h1>标题</h1>\n\n<div align=\"center\">居中</div>\n\n<img src=\"images/a.ico\" alt=\"图标\">\n\n<div align=\"center\"><img src='images/b.png' alt='居中图'></div>\n\n<script>alert(1)</script>";
+    fn basic_html_renders_as_native_markdown_blocks_without_executing_scripts() {
+        let source = "<h1>标题</h1>\n\n<div align=\"center\">居中</div>\n\n<img src=\"images/a.ico\" alt=\"图标\" width=\"\">\n\n<div align=\"center\"><img src='images/b.png' alt='居中图' style='width: 120px; height: auto; max-width: 100%'></div>\n\n<script>alert(1)</script>";
         let rendered = parse(source, false, false, &ViewState::default()).unwrap();
-        assert!(rendered.blocks.iter().all(|block| block.kind == BODY));
         let heading = rendered
             .blocks
             .iter()
-            .find(|block| block.text.contains("<h1>标题</h1>"))
+            .find(|block| block.kind == HEADING)
             .unwrap();
-        assert!(!heading.styled.contains("<h1>"));
+        assert_eq!(heading.text, "标题");
+        assert_eq!(heading.level, 1);
+        assert_eq!(heading.align, 0);
         let centered = rendered
             .blocks
             .iter()
-            .find(|block| block.text.contains("<div align=\"center\">"))
+            .find(|block| block.kind == BODY && block.text == "居中")
             .unwrap();
-        assert!(!centered.styled.contains("<div"));
+        assert_eq!(centered.align, 1);
         let image = rendered
             .blocks
             .iter()
-            .find(|block| block.text.contains("<img src=\"images/a.ico\""))
+            .find(|block| block.kind == IMAGE && block.source == "images/a.ico")
             .unwrap();
-        assert_eq!(image.source, "");
-        assert!(!image.styled.contains("<img"));
+        assert_eq!(image.text, "图标");
+        assert_eq!(image.image_width_request, 0);
+        let centered_image = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == IMAGE && block.source == "images/b.png")
+            .unwrap();
+        assert_eq!(centered_image.align, 1);
+        assert_eq!(centered_image.text, "居中图");
+        assert_eq!(centered_image.image_width_request, 120);
+        assert_eq!(centered_image.image_height_request, 0);
+        assert_eq!(centered_image.image_max_width_percent, 100);
         let script = rendered
             .blocks
             .iter()
             .find(|block| block.text.contains("<script>"))
             .unwrap();
-        assert!(!script.styled.contains("<script>"));
+        assert_eq!(script.kind, BODY);
+        assert!(script.styled.contains("alert"));
+    }
+
+    #[test]
+    fn inline_html_uses_native_styles_links_breaks_and_images() {
+        let source = "前 <b>粗体</b>、<strong>强调</strong>、<i>斜体</i>、<em>重点</em>、<u>下划线</u>、<s>删除</s>、<del>旧值</del>、<code>x()</code>、<a href=\"https://example.org/a?b=1&amp;c=2\">链接</a><br>换行 <span>普通</span><img src=\"images/c.png\" alt=\"行内图\" width=\"96\" style=\"max-width: 100%\">";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        let block = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == BODY)
+            .unwrap();
+        assert!(block.styled.contains("**粗体**"));
+        assert!(block.styled.contains("**强调**"));
+        assert!(block.styled.contains("*斜体*"));
+        assert!(block.styled.contains("*重点*"));
+        assert!(block.styled.contains("<u>下划线</u>"));
+        assert!(block.styled.contains("~~删除~~"));
+        assert!(block.styled.contains("~~旧值~~"));
+        assert!(block.styled.contains("`x&#40;&#41;`"));
+        assert!(
+            block
+                .styled
+                .contains("[链接](<https://example.org/a?b=1&amp;c=2>)")
+        );
+        assert!(block.text.contains('\n'));
+        assert!(block.text.contains("普通"));
+        assert_eq!(block.link, "https://example.org/a?b=1&c=2");
+        let image = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == IMAGE)
+            .unwrap();
+        assert_eq!(image.source, "images/c.png");
+        assert_eq!(image.text, "行内图");
+        assert_eq!(image.image_width_request, 96);
+        assert_eq!(image.image_max_width_percent, 100);
+    }
+
+    #[test]
+    fn html_headings_lists_quotes_code_rules_and_details_map_to_native_blocks() {
+        let source = "<h2 align=\"right\">标题</h2><blockquote>引用 <b>重点</b></blockquote><ul><li>甲</li><li>乙</li></ul><ol start=\"3\"><li>丙</li></ol><pre>fn main() {}</pre><hr><details open><summary>更多</summary><p align=\"center\">正文</p></details><details><summary>默认折叠</summary><p>隐藏内容</p></details>";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        let heading = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == HEADING)
+            .unwrap();
+        assert_eq!(
+            (heading.level, heading.align, heading.text.as_str()),
+            (2, 2, "标题")
+        );
+        let quote = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == QUOTE)
+            .unwrap();
+        assert_eq!(quote.quote, 1);
+        assert!(quote.styled.contains("**重点**"));
+        let lists = rendered
+            .blocks
+            .iter()
+            .filter(|block| block.kind == LIST)
+            .collect::<Vec<_>>();
+        assert_eq!(lists.len(), 3);
+        assert_eq!(lists[0].marker, "•");
+        assert_eq!(lists[2].marker, "3.");
+        assert!(
+            rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind == CODE && block.text == "fn main() {}")
+        );
+        assert!(rendered.blocks.iter().any(|block| block.kind == RULE));
+        let details = rendered
+            .blocks
+            .iter()
+            .filter(|block| block.kind == DETAILS)
+            .collect::<Vec<_>>();
+        assert_eq!(details.len(), 2);
+        assert!(details[0].selected);
+        assert!(!details[1].selected);
+        assert!(
+            rendered
+                .blocks
+                .iter()
+                .any(|block| block.text == "正文" && block.align == 1)
+        );
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.text.contains("隐藏内容"))
+        );
+        let mut state = ViewState::default();
+        state.collapsed.insert(details[1].control, false);
+        let expanded = parse(source, false, false, &state).unwrap();
+        assert!(
+            expanded
+                .blocks
+                .iter()
+                .any(|block| block.text.contains("隐藏内容"))
+        );
+    }
+
+    #[test]
+    fn html_images_keep_center_and_width_across_remote_sources_and_container_blank_lines() {
+        let source = "<img src=\"https://images.invalid/one.png\" align=\"center\" width=\"100\">\n\n<div align=\"center\">\n\n<img src=\"https://images.invalid/two.png\" width=\"50\">\n\n</div>\n\n<details open>\n<summary>更多</summary>\n\n<p align=\"center\">正文</p>\n\n</details>";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        let images = rendered
+            .blocks
+            .iter()
+            .filter(|block| block.kind == IMAGE)
+            .collect::<Vec<_>>();
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0].source, "https://images.invalid/one.png");
+        assert_eq!((images[0].align, images[0].image_width_request), (1, 100));
+        assert_eq!(images[1].source, "https://images.invalid/two.png");
+        assert_eq!((images[1].align, images[1].image_width_request), (1, 50));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.text.contains("<div") || block.text.contains("</div>"))
+        );
+        let details = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == DETAILS)
+            .unwrap();
+        assert!(details.selected);
+        assert_eq!(details.text, "更多");
+        assert!(
+            rendered
+                .blocks
+                .iter()
+                .any(|block| block.text == "正文" && block.align == 1)
+        );
+    }
+
+    #[test]
+    fn html_container_keeps_markdown_and_image_order() {
+        let source = "<div align=\"center\">\n\n<img src=\"https://images.invalid/logo.png\">\n\n# Casurea Tools\n\n多功能 **重点** 工具箱\n\n[快速开始](#快速开始) · [使用说明](#使用说明)\n\n</div>\n\n<div align=\"center\">\n\n<img src=\"https://images.invalid/body.png\">\n\n\n12\n12\n12\n\n</div>";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        assert_eq!(
+            kinds(&rendered.blocks),
+            [IMAGE, HEADING, BODY, BODY, IMAGE, BODY]
+        );
+        assert_eq!(rendered.blocks[0].source, "https://images.invalid/logo.png");
+        assert_eq!(rendered.blocks[1].text, "Casurea Tools");
+        assert!(rendered.blocks[2].styled.contains("**重点**"));
+        assert!(
+            rendered.blocks[3]
+                .styled
+                .contains("[快速开始](<#快速开始>)")
+        );
+        assert_eq!(rendered.blocks[4].source, "https://images.invalid/body.png");
+        assert!(rendered.blocks[5].text.contains("12\n12\n12"));
+        assert!(rendered.blocks.iter().all(|block| block.align == 1));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.text.contains("<div") || block.text.contains("</div>"))
+        );
+    }
+
+    #[test]
+    fn html_list_items_keep_mixed_image_and_markdown_order() {
+        let source = "<ul><li><img src=\"https://images.invalid/first.png\"> **甲**</li><li>乙 <img src=\"https://images.invalid/second.png\"> 丙</li></ul>";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        assert_eq!(kinds(&rendered.blocks), [IMAGE, BODY, LIST, IMAGE, BODY]);
+        assert_eq!(
+            rendered.blocks[0].source,
+            "https://images.invalid/first.png"
+        );
+        assert_eq!(rendered.blocks[0].marker, "•");
+        assert!(rendered.blocks[1].styled.contains("**甲**"));
+        assert_eq!(rendered.blocks[2].text, "• 乙");
+        assert_eq!(
+            rendered.blocks[3].source,
+            "https://images.invalid/second.png"
+        );
+        assert_eq!(rendered.blocks[4].text, "丙");
+        assert_eq!(
+            rendered
+                .blocks
+                .iter()
+                .filter(|block| block.marker == "•")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn html_blank_line_protection_does_not_change_fenced_code() {
+        let source = "```html\n<div align=\"center\">\n\n正文\n\n</div>\n```\n";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        let code = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == CODE)
+            .unwrap();
+        assert_eq!(code.text, "<div align=\"center\">\n\n正文\n\n</div>");
+    }
+
+    #[test]
+    fn html_details_renders_nested_markdown_fences_after_blank_lines() {
+        let source = "<details>\n<summary>展开完整源码目录</summary>\n\n```text\nfn main() {\n\n}\n```\n\n</details>";
+        let collapsed = parse(source, false, false, &ViewState::default()).unwrap();
+        let header = collapsed
+            .blocks
+            .iter()
+            .find(|block| block.kind == DETAILS)
+            .unwrap();
+        assert!(!header.selected);
+        let mut state = ViewState::default();
+        state.collapsed.insert(header.control, false);
+        let expanded = parse(source, false, false, &state).unwrap();
+        let details = expanded
+            .blocks
+            .iter()
+            .find(|block| block.kind == DETAILS)
+            .unwrap();
+        assert!(details.selected);
+        let code = expanded
+            .blocks
+            .iter()
+            .find(|block| block.kind == CODE)
+            .unwrap();
+        assert_eq!(code.text, "fn main() {\n\n}");
+        assert_eq!(code.group, details.group);
+        assert!(
+            !expanded
+                .blocks
+                .iter()
+                .any(|block| block.text.contains("```"))
+        );
+    }
+
+    #[test]
+    fn html_inline_styles_recover_crossed_end_tags_without_leaking_styles() {
+        let source = "<b><i><u><s>111</s></u></i></b> <b><i>222</b></i>";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        let block = rendered
+            .blocks
+            .iter()
+            .find(|block| block.kind == BODY)
+            .unwrap();
+        assert_eq!(block.text, "111 222");
+        assert!(block.styled.contains("***<u>~~111~~</u>***"));
+        assert!(block.styled.contains("***222***"));
+        assert!(!block.styled.contains("</b>"));
+        assert!(!block.styled.contains("</i>"));
+    }
+
+    #[test]
+    fn html_block_stack_never_skips_an_unclosed_inner_container() {
+        let source = "<div align=\"center\">外层<div>内层</div>";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        let bodies = rendered
+            .blocks
+            .iter()
+            .filter(|block| block.kind == BODY)
+            .collect::<Vec<_>>();
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(
+            bodies
+                .iter()
+                .map(|block| (block.text.as_str(), block.align))
+                .collect::<Vec<_>>(),
+            [("外层", 1), ("内层", 1)]
+        );
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.text.contains("<div") || block.text.contains("</div>"))
+        );
     }
 
     #[test]
