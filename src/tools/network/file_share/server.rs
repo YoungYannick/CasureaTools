@@ -6,14 +6,17 @@ use super::{
 };
 use crate::services::{
     config::{LogLevel, SharedPathKind},
-    locale::public_text,
+    locale::{LanguageCatalog, LanguageText},
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::{
     io::{self, SeekFrom},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::atomic::Ordering,
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 use tokio::{
@@ -27,11 +30,61 @@ use tokio::{
 const HEADER_LIMIT: usize = 32 * 1024;
 const TARGET_LIMIT: usize = 8192;
 const BUFFER_SIZE: usize = 64 * 1024;
+const STREAM_BUFFER_SIZE: usize = 512 * 1024;
+const FILE_CHECK_INTERVAL: u64 = 4 * 1024 * 1024;
 const TEXT_PREVIEW_LIMIT: u64 = 2 * 1024 * 1024;
+const STREAM_BUFFER_POOL_LIMIT: usize = 32;
 const NO_PROGRESS_TIMEOUT: Duration = Duration::from_secs(60);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
+const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECTION_QUEUE: usize = 128;
 const CONNECTION_LIMIT: usize = 256;
+const APP_MARK: &[u8] = include_bytes!("../../../../assets/icons/app-mark.png");
+const APP_ICON: &[u8] = include_bytes!("../../../../assets/icons/app.ico");
+
+static STREAM_BUFFER_POOL: LazyLock<Mutex<Vec<Vec<u8>>>> =
+    LazyLock::new(|| Mutex::new(Vec::with_capacity(STREAM_BUFFER_POOL_LIMIT)));
+
+struct StreamBuffer(Option<Vec<u8>>);
+
+impl StreamBuffer {
+    fn take() -> Self {
+        let buffer = STREAM_BUFFER_POOL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pop()
+            .unwrap_or_else(|| vec![0; STREAM_BUFFER_SIZE]);
+        Self(Some(buffer))
+    }
+
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.0
+            .as_mut()
+            .expect("stream buffer is present until drop")
+            .as_mut_slice()
+    }
+
+    fn filled(&self, len: usize) -> &[u8] {
+        &self
+            .0
+            .as_ref()
+            .expect("stream buffer is present until drop")[..len]
+    }
+}
+
+impl Drop for StreamBuffer {
+    fn drop(&mut self) {
+        let Some(buffer) = self.0.take() else {
+            return;
+        };
+        let mut pool = STREAM_BUFFER_POOL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if pool.len() < STREAM_BUFFER_POOL_LIMIT {
+            pool.push(buffer);
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct StartError {
@@ -495,152 +548,84 @@ impl Request {
             .find(|(key, _)| key.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.as_str())
     }
-}
 
-#[derive(Clone, Copy)]
-struct WebText(&'static str);
-
-impl WebText {
-    fn from_request(request: &Request) -> Self {
-        Self(visitor_language(request.header("accept-language")))
-    }
-
-    fn get(self, key: &'static str) -> &'static str {
-        public_text(self.0, key)
-    }
-
-    fn format(self, key: &'static str, name: &str, value: impl ToString) -> String {
-        self.get(key)
-            .replace(&format!("{{{name}}}"), &value.to_string())
+    fn allows_keep_alive(&self) -> bool {
+        !self
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("connection"))
+            .flat_map(|(_, value)| value.split(','))
+            .any(|token| token.trim().eq_ignore_ascii_case("close"))
     }
 }
 
-fn visitor_language(header: Option<&str>) -> &'static str {
-    let mut languages = header
-        .unwrap_or_default()
-        .split(',')
-        .enumerate()
-        .map(|(order, item)| {
-            let mut parts = item.trim().split(';');
-            let tag = parts.next().unwrap_or_default().trim().to_ascii_lowercase();
-            let quality = parts
-                .find_map(|part| part.trim().strip_prefix("q="))
-                .and_then(|value| value.parse::<f32>().ok())
-                .unwrap_or(1.0);
-            (quality, order, tag)
-        })
-        .collect::<Vec<_>>();
-    languages.sort_by(|left, right| {
-        right
-            .0
-            .total_cmp(&left.0)
-            .then_with(|| left.1.cmp(&right.1))
-    });
-    for (_, _, tag) in languages {
-        let tag = tag.as_str();
-        if tag.starts_with("zh-tw") || tag.starts_with("zh-hk") || tag.starts_with("zh-hant") {
-            return "zh-TW";
-        }
-        if tag == "zh" || tag.starts_with("zh-cn") || tag.starts_with("zh-hans") {
-            return "zh-CN";
-        }
-        if tag == "en" || tag.starts_with("en-") {
-            return "en-US";
-        }
-    }
-    "zh-CN"
-}
-
-async fn handle_connection(
+struct Connection {
     stream: TcpStream,
-    peer: SocketAddr,
-    controller: Controller,
-    mut stop: watch::Receiver<bool>,
-) {
-    let peer_ip = crate::services::cidr::normalize(peer.ip());
-    let request = match read_request(stream).await {
-        Ok((stream, Some(request))) => (stream, request),
-        Ok((mut stream, None)) => {
-            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
-            return;
+    incoming: Vec<u8>,
+    keep_alive: bool,
+}
+
+enum ReadRequest {
+    Request(Request),
+    Malformed,
+    Closed,
+}
+
+impl Connection {
+    fn new(stream: TcpStream) -> Self {
+        Self {
+            stream,
+            incoming: Vec::with_capacity(4096),
+            keep_alive: false,
         }
-        Err(_) => return,
-    };
-    let (mut stream, request) = request;
-    let config = controller.config();
-    if !config.allows(peer_ip) {
-        controller.log(
-            LogLevel::Debug,
-            "share.request.denied",
-            &[("reason", "source_policy")],
-        );
-        let _ = write_headers(&mut stream, 403, "Forbidden", &[], 0).await;
-        return;
     }
-    if request.target.len() > TARGET_LIMIT || !request.target.starts_with('/') {
-        let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
-        return;
-    }
-    if request.method != "GET" && request.method != "HEAD" {
-        let _ = write_simple(
-            &mut stream,
-            405,
-            "Method Not Allowed",
-            b"Method not allowed",
-        )
-        .await;
-        return;
-    }
-    if request.header("transfer-encoding").is_some()
-        || request
-            .header("content-length")
-            .is_some_and(|value| value.trim() != "0")
-    {
-        let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
-        return;
-    }
-    let result = route(
-        &mut stream,
-        &request,
-        peer_ip,
-        &controller,
-        &config,
-        &mut stop,
-    )
-    .await;
-    if result.is_err() {
-        controller.log(LogLevel::Debug, "share.request.failed", &[("reason", "io")]);
+
+    async fn read_request(&mut self, idle: bool) -> io::Result<ReadRequest> {
+        loop {
+            if let Some(position) = self
+                .incoming
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+            {
+                let end = position + 4;
+                if end > HEADER_LIMIT {
+                    return Ok(ReadRequest::Malformed);
+                }
+                let request = parse_request(&self.incoming[..end]);
+                if request.is_some() {
+                    self.incoming.drain(..end);
+                }
+                return Ok(request.map_or(ReadRequest::Malformed, ReadRequest::Request));
+            }
+            if self.incoming.len() >= HEADER_LIMIT {
+                return Ok(ReadRequest::Malformed);
+            }
+            let mut chunk = [0u8; 4096];
+            let wait = if idle && self.incoming.is_empty() {
+                KEEP_ALIVE_TIMEOUT
+            } else {
+                HEADER_TIMEOUT
+            };
+            let length = timeout(wait, self.stream.read(&mut chunk))
+                .await
+                .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "header timeout"))??;
+            if length == 0 {
+                return Ok(ReadRequest::Closed);
+            }
+            self.incoming.extend_from_slice(&chunk[..length]);
+        }
     }
 }
 
-async fn read_request(mut stream: TcpStream) -> io::Result<(TcpStream, Option<Request>)> {
-    let mut bytes = Vec::with_capacity(4096);
-    let header_end = loop {
-        if bytes.len() >= HEADER_LIMIT {
-            return Ok((stream, None));
-        }
-        let mut chunk = [0u8; 4096];
-        let length = timeout(HEADER_TIMEOUT, stream.read(&mut chunk))
-            .await
-            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "header timeout"))??;
-        if length == 0 {
-            return Ok((stream, None));
-        }
-        bytes.extend_from_slice(&chunk[..length]);
-        if let Some(position) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
-            break position;
-        }
-    };
+fn parse_request(bytes: &[u8]) -> Option<Request> {
     let mut headers = [httparse::EMPTY_HEADER; 96];
     let mut parsed = httparse::Request::new(&mut headers);
-    if !matches!(
-        parsed.parse(&bytes[..header_end + 4]),
-        Ok(httparse::Status::Complete(_))
-    ) || parsed.method.is_none()
+    if !matches!(parsed.parse(bytes), Ok(httparse::Status::Complete(_)))
+        || parsed.method.is_none()
         || parsed.path.is_none()
         || parsed.version != Some(1)
     {
-        return Ok((stream, None));
+        return None;
     }
     let method = parsed.method.unwrap_or_default().to_owned();
     let target = parsed.path.unwrap_or_default().to_owned();
@@ -653,21 +638,151 @@ async fn read_request(mut stream: TcpStream) -> io::Result<(TcpStream, Option<Re
                 .map(|value| (header.name.to_ascii_lowercase(), value.trim().to_owned()))
         })
         .collect::<Vec<_>>();
-    if headers.len() != parsed.headers.len() {
-        return Ok((stream, None));
+    (headers.len() == parsed.headers.len()).then_some(Request {
+        method,
+        target,
+        headers,
+    })
+}
+
+#[derive(Clone, Copy)]
+struct WebText<'a>(LanguageText<'a>);
+
+impl<'a> WebText<'a> {
+    fn from_request(request: &Request, language: &'a LanguageCatalog) -> Self {
+        Self(language.resolve(request.header("accept-language")))
     }
-    Ok((
-        stream,
-        Some(Request {
-            method,
-            target,
-            headers,
-        }),
-    ))
+
+    fn code(self) -> &'a str {
+        self.0.code()
+    }
+
+    fn get(self, key: &'static str) -> &'a str {
+        self.0.get(key)
+    }
+
+    fn format(self, key: &'static str, name: &str, value: impl ToString) -> String {
+        self.get(key)
+            .replace(&format!("{{{name}}}"), &value.to_string())
+    }
+}
+
+struct PageData {
+    title: String,
+    summary: String,
+    content: String,
+}
+
+struct LoadedPage {
+    data: PageData,
+    tracked: Option<(String, String)>,
+}
+
+fn page_json(data: &PageData) -> io::Result<Vec<u8>> {
+    serde_json::to_vec(&serde_json::json!({
+        "title": data.title,
+        "summary": data.summary,
+        "content": data.content,
+    }))
+    .map_err(io::Error::other)
+}
+
+fn page_target(query: &str) -> Option<(String, DirectoryQuery)> {
+    let value = query
+        .split('&')
+        .find_map(|part| part.strip_prefix("path="))?;
+    let target = percent_decode_str(value).decode_utf8().ok()?;
+    if !target.starts_with('/') || target.len() > TARGET_LIMIT {
+        return None;
+    }
+    let (path, query) = target
+        .split_once('?')
+        .map_or((target.as_ref(), ""), |(path, query)| (path, query));
+    Some((path.to_owned(), DirectoryQuery::parse(query)))
+}
+
+async fn handle_connection(
+    stream: TcpStream,
+    peer: SocketAddr,
+    controller: Controller,
+    mut stop: watch::Receiver<bool>,
+) {
+    let mut stream = Connection::new(stream);
+    let _ = stream.stream.set_nodelay(true);
+    let peer_ip = crate::services::cidr::normalize(peer.ip());
+    let mut idle = false;
+    loop {
+        if *stop.borrow() {
+            break;
+        }
+        let request = match stream.read_request(idle).await {
+            Ok(ReadRequest::Request(request)) => request,
+            Ok(ReadRequest::Malformed) => {
+                stream.keep_alive = false;
+                let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
+                break;
+            }
+            Ok(ReadRequest::Closed) | Err(_) => break,
+        };
+        idle = true;
+        stream.keep_alive = request.allows_keep_alive();
+        let config = controller.config();
+        if !config.allows(peer_ip) {
+            controller.log(
+                LogLevel::Debug,
+                "share.request.denied",
+                &[("reason", "source_policy")],
+            );
+            stream.keep_alive = false;
+            let _ = write_headers(&mut stream, 403, "Forbidden", &[], 0).await;
+            break;
+        }
+        if request.target.len() > TARGET_LIMIT || !request.target.starts_with('/') {
+            stream.keep_alive = false;
+            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
+            break;
+        }
+        if request.method != "GET" && request.method != "HEAD" {
+            stream.keep_alive = false;
+            let _ = write_simple(
+                &mut stream,
+                405,
+                "Method Not Allowed",
+                b"Method not allowed",
+            )
+            .await;
+            break;
+        }
+        if request.header("transfer-encoding").is_some()
+            || request
+                .header("content-length")
+                .is_some_and(|value| value.trim() != "0")
+        {
+            stream.keep_alive = false;
+            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
+            break;
+        }
+        let result = route(
+            &mut stream,
+            &request,
+            peer_ip,
+            &controller,
+            &config,
+            &mut stop,
+        )
+        .await;
+        if result.is_err() {
+            controller.log(LogLevel::Debug, "share.request.failed", &[("reason", "io")]);
+            break;
+        }
+        if !stream.keep_alive {
+            break;
+        }
+    }
 }
 
 async fn route(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     request: &Request,
     peer: IpAddr,
     controller: &Controller,
@@ -678,19 +793,11 @@ async fn route(
         .target
         .split_once('?')
         .map_or((request.target.as_str(), ""), |(path, query)| (path, query));
-    let directory_query = DirectoryQuery::parse(query);
     let head = request.method == "HEAD";
-    let text = WebText::from_request(request);
-    if raw_path == "/" {
-        return write_page(
-            stream,
-            200,
-            "OK",
-            home_page(config, text),
-            head,
-            &html_headers(),
-        )
-        .await;
+    let language = controller.language();
+    let text = WebText::from_request(request, &language);
+    if raw_path == "/" || raw_path.starts_with("/view/") {
+        return write_page(stream, 200, "OK", spa_shell(text), head, &html_headers()).await;
     }
     if let Some(name) = raw_path.strip_prefix("/assets/") {
         return match name {
@@ -703,7 +810,10 @@ async fn route(
                     head,
                     &[
                         ("Content-Type", "text/css; charset=utf-8".into()),
-                        ("Cache-Control", "no-store".into()),
+                        (
+                            "Cache-Control",
+                            "public, max-age=31536000, immutable".into(),
+                        ),
                     ],
                 )
                 .await
@@ -717,12 +827,71 @@ async fn route(
                     head,
                     &[
                         ("Content-Type", "text/javascript; charset=utf-8".into()),
-                        ("Cache-Control", "no-store".into()),
+                        (
+                            "Cache-Control",
+                            "public, max-age=31536000, immutable".into(),
+                        ),
+                    ],
+                )
+                .await
+            }
+            "app-mark.png" => {
+                write_page(
+                    stream,
+                    200,
+                    "OK",
+                    APP_MARK.to_vec(),
+                    head,
+                    &[
+                        ("Content-Type", "image/png".into()),
+                        (
+                            "Cache-Control",
+                            "public, max-age=31536000, immutable".into(),
+                        ),
+                    ],
+                )
+                .await
+            }
+            "app.ico" => {
+                write_page(
+                    stream,
+                    200,
+                    "OK",
+                    APP_ICON.to_vec(),
+                    head,
+                    &[
+                        ("Content-Type", "image/x-icon".into()),
+                        (
+                            "Cache-Control",
+                            "public, max-age=31536000, immutable".into(),
+                        ),
                     ],
                 )
                 .await
             }
             _ => write_simple(stream, 404, "Not Found", b"Not found").await,
+        };
+    }
+    if raw_path == "/api/page" {
+        let Some((page_path, directory_query)) = page_target(query) else {
+            return write_simple(stream, 400, "Bad Request", b"Bad request").await;
+        };
+        let loaded = match load_page(config, &page_path, directory_query, text).await {
+            Ok(loaded) => loaded,
+            Err(()) => return write_simple(stream, 404, "Not Found", b"Not found").await,
+        };
+        let body = page_json(&loaded.data)?;
+        let headers = [
+            ("Content-Type", "application/json; charset=utf-8".into()),
+            ("Cache-Control", "no-store".into()),
+        ];
+        return if let Some((share_id, name)) = loaded.tracked {
+            write_tracked_page(
+                stream, head, body, &headers, &share_id, &name, peer, controller, stop,
+            )
+            .await
+        } else {
+            write_page(stream, 200, "OK", body, head, &headers).await
         };
     }
     if raw_path == "/api/heartbeat" {
@@ -746,11 +915,23 @@ async fn route(
         .await;
     }
     if raw_path == "/favicon.ico" {
-        return write_simple(stream, 204, "No Content", &[]).await;
+        return write_page(
+            stream,
+            200,
+            "OK",
+            APP_ICON.to_vec(),
+            head,
+            &[
+                ("Content-Type", "image/x-icon".into()),
+                (
+                    "Cache-Control",
+                    "public, max-age=31536000, immutable".into(),
+                ),
+            ],
+        )
+        .await;
     }
-    let route_kind = if raw_path.starts_with("/view/") {
-        Some(RouteKind::View)
-    } else if raw_path.starts_with("/s/") {
+    let route_kind = if raw_path.starts_with("/s/") {
         Some(RouteKind::Resource)
     } else if raw_path.starts_with("/d/") {
         Some(RouteKind::Download)
@@ -761,7 +942,6 @@ async fn route(
         return write_simple(stream, 404, "Not Found", b"Not found").await;
     };
     let prefix = match route_kind {
-        RouteKind::View => "/view/",
         RouteKind::Resource => "/s/",
         RouteKind::Download => "/d/",
     };
@@ -774,20 +954,6 @@ async fn route(
         return write_simple(stream, 404, "Not Found", b"Not found").await;
     };
     match route_kind {
-        RouteKind::View => {
-            preview_page(
-                stream,
-                head,
-                &share,
-                &relative,
-                directory_query,
-                peer,
-                controller,
-                stop,
-                text,
-            )
-            .await
-        }
         RouteKind::Resource => {
             resource(
                 stream, request, head, &share, &relative, peer, controller, stop, text, false,
@@ -805,7 +971,6 @@ async fn route(
 
 #[derive(Clone, Copy)]
 enum RouteKind {
-    View,
     Resource,
     Download,
 }
@@ -913,44 +1078,49 @@ fn resource_name(share: &Share, relative: &[String]) -> String {
         .unwrap_or_else(|| share.name.clone())
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn preview_page(
-    stream: &mut TcpStream,
-    head: bool,
-    share: &Share,
-    relative: &[String],
+async fn load_page(
+    config: &RuntimeConfig,
+    raw_path: &str,
     query: DirectoryQuery,
-    peer: IpAddr,
-    controller: &Controller,
-    stop: &mut watch::Receiver<bool>,
-    text: WebText,
-) -> io::Result<()> {
-    let opened = match path::resolve(&share.path, share.kind, relative) {
-        Ok(opened) => opened,
-        Err(()) => return write_simple(stream, 404, "Not Found", b"Not found").await,
-    };
-    let body = match opened {
-        Opened::Directory(entries) => directory_page(share, relative, entries, query, text),
+    text: WebText<'_>,
+) -> Result<LoadedPage, ()> {
+    if raw_path == "/" {
+        return Ok(LoadedPage {
+            data: home_page(config, text),
+            tracked: None,
+        });
+    }
+    let suffix = raw_path.strip_prefix("/view/").ok_or(())?;
+    let (id, relative) = split_share_path(suffix)?;
+    let share = config.share(&id).ok_or(())?;
+    let opened = path::resolve(&share.path, share.kind, &relative)?;
+    let data = match opened {
+        Opened::Directory(entries) => {
+            return Ok(LoadedPage {
+                data: directory_page(share, &relative, entries, query, text),
+                tracked: None,
+            });
+        }
         Opened::File(file) => {
-            let name = resource_name(share, relative);
-            let encoded = encoded_relative(relative);
+            let name = resource_name(share, &relative);
+            let encoded = encoded_relative(&relative);
             let download = format!("/d/{}/{}", share.id, encoded);
             let raw = format!("/s/{}/{}", share.id, encoded);
             let size = file.len;
             match preview_kind(&name) {
                 PreviewKind::Text => match read_text_preview(file).await {
                     Ok(content) => {
-                        let body = text_preview_page(
-                            share, relative, &name, &content, size, &download, text,
+                        let data = text_preview_page(
+                            share, &relative, &name, &content, size, &download, text,
                         );
-                        return write_tracked_page(
-                            stream, head, body, &share.id, &name, peer, controller, stop,
-                        )
-                        .await;
+                        return Ok(LoadedPage {
+                            data,
+                            tracked: Some((share.id.clone(), name)),
+                        });
                     }
                     Err(reason) => unsupported_preview_page(
                         share,
-                        relative,
+                        &relative,
                         &name,
                         text.get(reason),
                         &download,
@@ -958,17 +1128,17 @@ async fn preview_page(
                     ),
                 },
                 PreviewKind::Image(mime) => media_preview_page(
-                    share, relative, &name, &raw, size, &download, "img", mime, text,
+                    share, &relative, &name, &raw, size, &download, "img", mime, text,
                 ),
                 PreviewKind::Video(mime) => media_preview_page(
-                    share, relative, &name, &raw, size, &download, "video", mime, text,
+                    share, &relative, &name, &raw, size, &download, "video", mime, text,
                 ),
                 PreviewKind::Audio(mime) => media_preview_page(
-                    share, relative, &name, &raw, size, &download, "audio", mime, text,
+                    share, &relative, &name, &raw, size, &download, "audio", mime, text,
                 ),
                 PreviewKind::Unsupported(reason) => unsupported_preview_page(
                     share,
-                    relative,
+                    &relative,
                     &name,
                     text.get(reason),
                     &download,
@@ -977,7 +1147,10 @@ async fn preview_page(
             }
         }
     };
-    write_page(stream, 200, "OK", body, head, &html_headers()).await
+    Ok(LoadedPage {
+        data,
+        tracked: None,
+    })
 }
 
 async fn read_text_preview(mut file: SecureFile) -> Result<String, &'static str> {
@@ -1032,7 +1205,7 @@ fn decode_text(bytes: &[u8]) -> Result<String, &'static str> {
 
 #[allow(clippy::too_many_arguments)]
 async fn resource(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     request: &Request,
     head: bool,
     share: &Share,
@@ -1040,7 +1213,7 @@ async fn resource(
     peer: IpAddr,
     controller: &Controller,
     stop: &mut watch::Receiver<bool>,
-    text: WebText,
+    text: WebText<'_>,
     force_download: bool,
 ) -> io::Result<()> {
     let opened = match path::resolve(&share.path, share.kind, relative) {
@@ -1112,19 +1285,19 @@ async fn resource(
 
 #[allow(clippy::too_many_arguments)]
 async fn write_tracked_page(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     head: bool,
     body: Vec<u8>,
+    headers: &[(&'static str, String)],
     share_id: &str,
     name: &str,
     peer: IpAddr,
     controller: &Controller,
     stop: &mut watch::Receiver<bool>,
 ) -> io::Result<()> {
-    let headers = html_headers();
     let length = body.len() as u64;
     if head {
-        return write_headers(stream, 200, "OK", &headers, length).await;
+        return write_headers(stream, 200, "OK", headers, length).await;
     }
     let Some(handle) = controller.activity.register(
         controller.generation(),
@@ -1136,13 +1309,13 @@ async fn write_tracked_page(
     ) else {
         return write_simple(stream, 503, "Service Unavailable", b"Busy").await;
     };
-    if let Err(error) = write_headers(stream, 200, "OK", &headers, length).await {
+    if let Err(error) = write_headers(stream, 200, "OK", headers, length).await {
         finish_io_error(&controller.activity, handle.id, &error);
         return Err(error);
     }
     let mut sent = 0u64;
     for chunk in body.chunks(BUFFER_SIZE) {
-        match guarded(stream.write_all(chunk), &handle.cancel, stop).await {
+        match guarded(stream.stream.write_all(chunk), &handle.cancel, stop).await {
             Guarded::Done(Ok(())) => {
                 sent += chunk.len() as u64;
                 controller.activity.update(handle.id, sent);
@@ -1172,7 +1345,7 @@ async fn write_tracked_page(
 
 #[allow(clippy::too_many_arguments)]
 async fn memory_preview(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     head: bool,
     bytes: &[u8],
     share_id: &str,
@@ -1218,7 +1391,7 @@ async fn memory_preview(
     };
     let mut sent = 0usize;
     for chunk in body.chunks(BUFFER_SIZE) {
-        match guarded(stream.write_all(chunk), &handle.cancel, stop).await {
+        match guarded(stream.stream.write_all(chunk), &handle.cancel, stop).await {
             Guarded::Done(Ok(())) => {
                 sent += chunk.len();
                 controller.activity.update(handle.id, sent as u64);
@@ -1248,7 +1421,7 @@ async fn memory_preview(
 
 #[allow(clippy::too_many_arguments)]
 async fn stream_file(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     head: bool,
     mut file: SecureFile,
     name: &str,
@@ -1299,101 +1472,128 @@ async fn stream_file(
         finish_io_error(&controller.activity, handle.id, &error);
         return Err(error);
     }
+    let progress = AtomicU64::new(0);
+    let result = guarded_transfer(
+        stream_file_body(
+            &mut stream.stream,
+            &mut file,
+            start,
+            length,
+            &controller.activity,
+            handle.id,
+            &progress,
+        ),
+        &handle.cancel,
+        stop,
+        &progress,
+    )
+    .await;
+    match result {
+        Guarded::Done(Ok(())) => {
+            controller
+                .activity
+                .finish(handle.id, TransferState::Completed);
+            Ok(())
+        }
+        Guarded::Done(Err(error)) => {
+            finish_io_error(&controller.activity, handle.id, &error);
+            Err(error)
+        }
+        Guarded::Cancelled => {
+            controller.activity.finish(
+                handle.id,
+                if controller.is_stopping() {
+                    TransferState::Stopped
+                } else {
+                    TransferState::Revoked
+                },
+            );
+            Ok(())
+        }
+    }
+}
+
+async fn stream_file_body(
+    stream: &mut TcpStream,
+    file: &mut SecureFile,
+    start: u64,
+    length: u64,
+    activity: &Activity,
+    id: u64,
+    progress: &AtomicU64,
+) -> io::Result<()> {
+    if length == 0 {
+        return Ok(());
+    }
     if start != 0 {
-        match guarded(file.file.seek(SeekFrom::Start(start)), &handle.cancel, stop).await {
-            Guarded::Done(Ok(_)) => {}
-            Guarded::Done(Err(error)) => {
-                finish_io_error(&controller.activity, handle.id, &error);
-                return Err(error);
-            }
-            Guarded::Cancelled => {
-                controller.activity.finish(
-                    handle.id,
-                    if controller.is_stopping() {
-                        TransferState::Stopped
-                    } else {
-                        TransferState::Revoked
-                    },
-                );
-                return Ok(());
-            }
-        }
+        file.file.seek(SeekFrom::Start(start)).await?;
+        progress.fetch_add(1, Ordering::Relaxed);
     }
+
     let mut sent = 0u64;
-    let mut buffer = vec![0u8; BUFFER_SIZE];
-    while sent < length {
-        let wanted =
-            usize::try_from((length - sent).min(BUFFER_SIZE as u64)).unwrap_or(BUFFER_SIZE);
-        let read = match guarded(file.file.read(&mut buffer[..wanted]), &handle.cancel, stop).await
-        {
-            Guarded::Done(Ok(read)) => read,
-            Guarded::Done(Err(error)) => {
-                finish_io_error(&controller.activity, handle.id, &error);
-                return Err(error);
+    let mut checked_at = 0u64;
+    let mut current = StreamBuffer::take();
+    let first_wanted =
+        usize::try_from(length.min(STREAM_BUFFER_SIZE as u64)).unwrap_or(STREAM_BUFFER_SIZE);
+    let mut current_len = file
+        .file
+        .read(&mut current.as_mut()[..first_wanted])
+        .await?;
+    if current_len == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "file ended before its declared length",
+        ));
+    }
+    progress.fetch_add(1, Ordering::Relaxed);
+
+    loop {
+        let remaining = length.saturating_sub(sent + current_len as u64);
+        if remaining == 0 {
+            stream.write_all(current.filled(current_len)).await?;
+            sent += current_len as u64;
+            progress.fetch_add(1, Ordering::Relaxed);
+            activity.update(id, sent);
+        } else {
+            let mut next = StreamBuffer::take();
+            let wanted = usize::try_from(remaining.min(STREAM_BUFFER_SIZE as u64))
+                .unwrap_or(STREAM_BUFFER_SIZE);
+            let (write_result, read_result) = tokio::join!(
+                stream.write_all(current.filled(current_len)),
+                file.file.read(&mut next.as_mut()[..wanted]),
+            );
+            write_result?;
+            sent += current_len as u64;
+            progress.fetch_add(1, Ordering::Relaxed);
+            activity.update(id, sent);
+            let read = read_result?;
+            progress.fetch_add(1, Ordering::Relaxed);
+            if read == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "file ended before its declared length",
+                ));
             }
-            Guarded::Cancelled => {
-                controller.activity.finish(
-                    handle.id,
-                    if controller.is_stopping() {
-                        TransferState::Stopped
-                    } else {
-                        TransferState::Revoked
-                    },
-                );
-                return Ok(());
-            }
-        };
-        if read == 0 {
-            controller.activity.finish(handle.id, TransferState::Failed);
-            return Ok(());
+            current = next;
+            current_len = read;
         }
-        match guarded(stream.write_all(&buffer[..read]), &handle.cancel, stop).await {
-            Guarded::Done(Ok(())) => {
-                sent += read as u64;
-                controller.activity.update(handle.id, sent);
+
+        // 大文件无需每块查询元数据，周期性确认传输期间文件未被替换或改写
+        if sent >= checked_at + FILE_CHECK_INTERVAL || sent == length {
+            let metadata = file.file.metadata().await?;
+            if metadata.len() != file.len || metadata.modified().ok() != file.modified {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "file changed during transfer",
+                ));
             }
-            Guarded::Done(Err(error)) => {
-                finish_io_error(&controller.activity, handle.id, &error);
-                return Err(error);
-            }
-            Guarded::Cancelled => {
-                controller.activity.finish(
-                    handle.id,
-                    if controller.is_stopping() {
-                        TransferState::Stopped
-                    } else {
-                        TransferState::Revoked
-                    },
-                );
-                return Ok(());
-            }
+            progress.fetch_add(1, Ordering::Relaxed);
+            checked_at = sent;
         }
-        let metadata = match guarded(file.file.metadata(), &handle.cancel, stop).await {
-            Guarded::Done(Ok(metadata)) => metadata,
-            Guarded::Done(Err(_)) => {
-                controller.activity.finish(handle.id, TransferState::Failed);
-                return Ok(());
-            }
-            Guarded::Cancelled => {
-                controller.activity.finish(
-                    handle.id,
-                    if controller.is_stopping() {
-                        TransferState::Stopped
-                    } else {
-                        TransferState::Revoked
-                    },
-                );
-                return Ok(());
-            }
-        };
-        if metadata.len() != file.len || metadata.modified().ok() != file.modified {
-            controller.activity.finish(handle.id, TransferState::Failed);
-            return Ok(());
+        if sent == length {
+            break;
         }
     }
-    controller
-        .activity
-        .finish(handle.id, TransferState::Completed);
     Ok(())
 }
 
@@ -1501,6 +1701,43 @@ async fn guarded<T>(
     }
 }
 
+async fn guarded_transfer<T>(
+    future: impl std::future::Future<Output = io::Result<T>>,
+    cancel: &std::sync::atomic::AtomicBool,
+    stop: &mut watch::Receiver<bool>,
+    progress: &AtomicU64,
+) -> Guarded<io::Result<T>> {
+    tokio::pin!(future);
+    let mut ticker = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_millis(100),
+        Duration::from_millis(100),
+    );
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut observed = progress.load(Ordering::Relaxed);
+    let mut changed_at = std::time::Instant::now();
+    loop {
+        if cancel.load(Ordering::Acquire) || *stop.borrow() {
+            return Guarded::Cancelled;
+        }
+        tokio::select! {
+            biased;
+            result = &mut future => return Guarded::Done(result),
+            _ = ticker.tick() => {
+                let current = progress.load(Ordering::Relaxed);
+                if current != observed {
+                    observed = current;
+                    changed_at = std::time::Instant::now();
+                } else if changed_at.elapsed() >= NO_PROGRESS_TIMEOUT {
+                    return Guarded::Done(Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "no-progress timeout",
+                    )));
+                }
+            }
+        }
+    }
+}
+
 fn finish_io_error(activity: &Activity, id: u64, error: &io::Error) {
     let state = if matches!(
         error.kind(),
@@ -1526,12 +1763,12 @@ fn html_headers() -> Vec<(&'static str, String)> {
         ),
         ("X-Content-Type-Options", "nosniff".into()),
         ("Referrer-Policy", "no-referrer".into()),
-        ("Cache-Control", "no-store".into()),
+        ("Cache-Control", "no-cache".into()),
     ]
 }
 
 async fn write_page(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     status: u16,
     reason: &'static str,
     body: Vec<u8>,
@@ -1541,13 +1778,13 @@ async fn write_page(
     let length = body.len() as u64;
     write_headers(stream, status, reason, headers, length).await?;
     if !head {
-        stream.write_all(&body).await?;
+        stream.stream.write_all(&body).await?;
     }
     Ok(())
 }
 
 async fn write_simple(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     status: u16,
     reason: &'static str,
     body: &[u8],
@@ -1568,14 +1805,18 @@ async fn write_simple(
 }
 
 async fn write_headers(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     status: u16,
     reason: &'static str,
     headers: &[(&'static str, String)],
     length: u64,
 ) -> io::Result<()> {
     let mut output = format!("HTTP/1.1 {status} {reason}\r\n");
-    output.push_str("Connection: close\r\n");
+    output.push_str(if stream.keep_alive {
+        "Connection: keep-alive\r\n"
+    } else {
+        "Connection: close\r\n"
+    });
     output.push_str("X-Content-Type-Options: nosniff\r\n");
     output.push_str(&format!("Content-Length: {length}\r\n"));
     for (name, value) in headers {
@@ -1591,12 +1832,15 @@ async fn write_headers(
         output.push_str("\r\n");
     }
     output.push_str("\r\n");
-    timeout(NO_PROGRESS_TIMEOUT, stream.write_all(output.as_bytes()))
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "write timeout"))?
+    timeout(
+        NO_PROGRESS_TIMEOUT,
+        stream.stream.write_all(output.as_bytes()),
+    )
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "write timeout"))?
 }
 
-fn home_page(config: &RuntimeConfig, text: WebText) -> Vec<u8> {
+fn home_page(config: &RuntimeConfig, text: WebText<'_>) -> PageData {
     let title = text.get("share.web_home_title");
     let directories = config
         .shares
@@ -1696,7 +1940,11 @@ fn home_page(config: &RuntimeConfig, text: WebText) -> Vec<u8> {
         }
         content.push_str("</tbody></table></section>");
     }
-    page_shell(title, &summary, &content, text)
+    PageData {
+        title: title.to_owned(),
+        summary,
+        content,
+    }
 }
 
 fn directory_page(
@@ -1704,8 +1952,8 @@ fn directory_page(
     relative: &[String],
     mut entries: Vec<path::DirectoryEntry>,
     query: DirectoryQuery,
-    text: WebText,
-) -> Vec<u8> {
+    text: WebText<'_>,
+) -> PageData {
     entries.sort_by(|left, right| {
         right
             .directory
@@ -1885,7 +2133,11 @@ fn directory_page(
             content.push_str(&pagination(&current, page, pages, query.size, text));
         }
     }
-    page_shell(&share.name, &summary, &content, text)
+    PageData {
+        title: share.name.clone(),
+        summary,
+        content,
+    }
 }
 
 fn text_preview_page(
@@ -1895,9 +2147,9 @@ fn text_preview_page(
     body: &str,
     size: u64,
     download: &str,
-    text: WebText,
-) -> Vec<u8> {
-    let crumbs = preview_crumbs(share, relative, text.get("share.web_text_preview"), text);
+    text: WebText<'_>,
+) -> PageData {
+    let crumbs = preview_crumbs(share, relative, name, text);
     let content = format!(
         "<div class=\"page-head\">{crumbs}<a class=\"button\" href=\"{}\">{}<span>{}</span></a></div><section class=\"panel\"><div class=\"panel-head\"><h1>{}</h1><span>UTF-8 · {}</span></div><pre class=\"text-preview\">{}</pre></section>",
         escape(download),
@@ -1907,12 +2159,11 @@ fn text_preview_page(
         escape(&human_size(size)),
         escape(body)
     );
-    page_shell(
-        name,
-        text.get("share.web_read_only_preview"),
-        &content,
-        text,
-    )
+    PageData {
+        title: name.to_owned(),
+        summary: text.get("share.web_read_only_preview").to_owned(),
+        content,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1925,23 +2176,14 @@ fn media_preview_page(
     download: &str,
     tag: &str,
     mime: &str,
-    text: WebText,
-) -> Vec<u8> {
-    let (label, kind) = match tag {
-        "img" => (
-            text.get("share.web_image_preview"),
-            text.get("share.web_kind_image"),
-        ),
-        "audio" => (
-            text.get("share.web_audio_preview"),
-            text.get("share.web_kind_audio"),
-        ),
-        _ => (
-            text.get("share.web_video_preview"),
-            text.get("share.web_kind_video"),
-        ),
+    text: WebText<'_>,
+) -> PageData {
+    let kind = match tag {
+        "img" => text.get("share.web_kind_image"),
+        "audio" => text.get("share.web_kind_audio"),
+        _ => text.get("share.web_kind_video"),
     };
-    let crumbs = preview_crumbs(share, relative, label, text);
+    let crumbs = preview_crumbs(share, relative, name, text);
     let media = match tag {
         "img" => format!("<img src=\"{raw}\" alt=\"{}\">", escape(name)),
         "audio" => format!("<audio controls preload=\"metadata\" src=\"{raw}\"></audio>"),
@@ -1957,12 +2199,11 @@ fn media_preview_page(
         escape(kind),
         escape(&human_size(size))
     );
-    page_shell(
-        name,
-        text.get("share.web_read_only_preview"),
-        &content,
-        text,
-    )
+    PageData {
+        title: name.to_owned(),
+        summary: text.get("share.web_read_only_preview").to_owned(),
+        content,
+    }
 }
 
 fn unsupported_preview_page(
@@ -1971,8 +2212,8 @@ fn unsupported_preview_page(
     name: &str,
     reason: &str,
     download: &str,
-    text: WebText,
-) -> Vec<u8> {
+    text: WebText<'_>,
+) -> PageData {
     let crumbs = preview_crumbs(share, relative, name, text);
     let content = format!(
         "<div class=\"page-head\">{crumbs}<a class=\"button\" href=\"{}\">{}<span>{}</span></a></div><section class=\"panel\"><div class=\"empty\"><p>{}</p></div></section>",
@@ -1981,27 +2222,34 @@ fn unsupported_preview_page(
         escape(text.get("share.web_download_file")),
         escape(reason),
     );
-    page_shell(
-        name,
-        text.get("share.web_read_only_preview"),
-        &content,
-        text,
-    )
+    PageData {
+        title: name.to_owned(),
+        summary: text.get("share.web_read_only_preview").to_owned(),
+        content,
+    }
 }
 
-fn page_shell(title: &str, summary: &str, content: &str, text: WebText) -> Vec<u8> {
+fn spa_shell(text: WebText<'_>) -> Vec<u8> {
+    let version = env!("CARGO_PKG_VERSION");
+    let loading = escape(text.get("share.web_loading"));
+    let load_failed = escape(text.get("share.web_load_failed"));
+    let theme = escape(text.get("share.web_theme"));
     format!(
-        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>{} · Casurea Tools</title><link rel=\"stylesheet\" href=\"/assets/file-share.css?v=2\"></head><body><header class=\"topbar\"><div class=\"topbar-inner\"><a class=\"brand\" href=\"/\"><span class=\"brand-mark\">cts</span><span>Casurea Tools</span></a><span class=\"top-title\">{}</span></div></header><main>{}<footer class=\"site-footer\"><span>{}</span><span>Casurea Tools</span></footer></main><script src=\"/assets/file-share.js?v=2\"></script></body></html>",
-        text.0,
-        escape(title),
-        escape(text.get("share.web_home_title")),
-        content,
-        escape(summary)
+        r#"<!doctype html><html lang="{lang}" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>{home} · Casurea Tools</title><link rel="icon" href="/assets/app.ico?v={version}"><link rel="stylesheet" href="/assets/file-share.css?v={version}"><script src="/assets/file-share.js?v={version}"></script></head><body data-loading="{loading}" data-load-failed="{load_failed}"><div class="route-progress" aria-hidden="true"></div><header class="topbar"><div class="topbar-inner"><a class="brand" href="/"><img class="brand-logo" src="/assets/app-mark.png?v={version}" width="28" height="28" alt=""><span>Casurea Tools</span></a><div class="top-actions"><div class="theme-controls"><div class="select-control"><label class="sr-only" for="theme-select">{theme}</label><select id="theme-select" aria-label="{theme}"><option value="system">{system}</option><option value="light">{light}</option><option value="dark">{dark}</option></select><svg class="select-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.25 6.25 8 10l3.75-3.75"></path></svg></div><label class="switch-control" for="pure-black"><input id="pure-black" class="switch-input" type="checkbox" role="switch" checked><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span>{pure_black}</span></label></div></div></div></header><main id="app" tabindex="-1" aria-live="polite" aria-busy="true"><div class="route-loading" role="status"><span class="loading-mark" aria-hidden="true"></span><span>{loading}</span></div></main><footer class="site-footer"><span id="page-summary"></span><span>Casurea Tools <span class="version">v{version}</span></span></footer></body></html>"#,
+        lang = text.code(),
+        home = escape(text.get("share.web_home_title")),
+        theme = theme,
+        system = escape(text.get("share.web_theme_system")),
+        light = escape(text.get("share.web_theme_light")),
+        dark = escape(text.get("share.web_theme_dark")),
+        pure_black = escape(text.get("share.web_pure_black")),
+        loading = loading,
+        load_failed = load_failed,
     )
     .into_bytes()
 }
 
-fn count_summary(directories: usize, files: usize, text: WebText) -> String {
+fn count_summary(directories: usize, files: usize, text: WebText<'_>) -> String {
     format!(
         "{} · {}",
         text.format("share.web_directory_count", "count", directories),
@@ -2009,7 +2257,7 @@ fn count_summary(directories: usize, files: usize, text: WebText) -> String {
     )
 }
 
-fn pagination(current: &str, page: usize, pages: usize, size: usize, text: WebText) -> String {
+fn pagination(current: &str, page: usize, pages: usize, size: usize, text: WebText<'_>) -> String {
     let previous = if page > 1 {
         action_link(
             &format!("{current}?page={}&size={size}", page - 1),
@@ -2057,7 +2305,7 @@ fn pagination(current: &str, page: usize, pages: usize, size: usize, text: WebTe
     )
 }
 
-fn page_size_form(current: &str, size: usize, text: WebText) -> String {
+fn page_size_form(current: &str, size: usize, text: WebText<'_>) -> String {
     let mut form = format!(
         "<form class=\"page-size\" action=\"{}\" method=\"get\"><label for=\"page-size\">{}</label><select id=\"page-size\" name=\"size\" data-page-size aria-label=\"{}\">",
         escape(current),
@@ -2150,7 +2398,7 @@ fn icon(name: &str) -> &'static str {
     }
 }
 
-fn preview_label(kind: &PreviewKind, text: WebText) -> &'static str {
+fn preview_label<'a>(kind: &PreviewKind, text: WebText<'a>) -> &'a str {
     match kind {
         PreviewKind::Text => text.get("share.web_kind_text"),
         PreviewKind::Image(_) => text.get("share.web_kind_image"),
@@ -2160,7 +2408,7 @@ fn preview_label(kind: &PreviewKind, text: WebText) -> &'static str {
     }
 }
 
-fn preview_crumbs(share: &Share, relative: &[String], current: &str, text: WebText) -> String {
+fn preview_crumbs(share: &Share, relative: &[String], current: &str, text: WebText<'_>) -> String {
     let mut crumbs = format!(
         "<nav class=\"crumbs\"><a href=\"/\">{}</a>",
         escape(text.get("share.web_all_shares"))
@@ -2346,28 +2594,183 @@ fn human_size(bytes: u64) -> String {
 }
 
 const STYLE: &str = r#"
-:root{color-scheme:light dark;--canvas:#fff;--sidebar:#f8f8f8;--card:#fcfcfc;--hover:#f0f0f0;--selected:#e7e7e7;--ink:#202020;--body:#353535;--secondary:#626262;--muted:#686868;--disabled:#858585;--divider:#eaeaea;--outline:#dcdcdc;--ring:#5c5c5c}
-@media(prefers-color-scheme:dark){:root{--canvas:#000;--sidebar:#060606;--card:#090909;--hover:#151515;--selected:#242424;--ink:#ededed;--body:#d6d6d6;--secondary:#b3b3b3;--muted:#acacac;--disabled:#757575;--divider:#202020;--outline:#343434;--ring:#acacac}}
-*{box-sizing:border-box}html{min-height:100%}body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--canvas);color:var(--body);font:13px/1.5 "Microsoft YaHei UI","Segoe UI",sans-serif}a{color:inherit}
-.topbar{background:var(--sidebar);border-bottom:1px solid var(--divider)}.topbar-inner{height:50px;width:min(1010px,calc(100% - 40px));margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}.brand-mark{font:600 11px/1 Consolas,"SFMono-Regular",monospace}.top-title{color:var(--secondary);font-size:13px;white-space:nowrap}
-main{width:min(1010px,calc(100% - 40px));margin:0 auto;padding-top:28px;flex:1;display:flex;flex-direction:column}.page-head{min-height:36px;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}.page-head h1{margin:0;color:var(--ink);font-size:16px;line-height:1.35;font-weight:600;overflow-wrap:anywhere}.crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;color:var(--secondary);font-size:13px}.crumbs a{color:var(--body);text-decoration:none}.crumbs a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}.crumbs [aria-current]{color:var(--ink)}
-.icon{display:block;width:16px;height:16px;flex:none}.icon-button,.row-action{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body);text-decoration:none}.row-action{width:30px;height:30px;border-color:transparent;background:transparent}.icon-button:hover,.row-action:hover{background:var(--hover);color:var(--ink)}
+:root{color-scheme:light;--canvas:#fff;--sidebar:#f8f8f8;--card:#fcfcfc;--hover:#f0f0f0;--selected:#e7e7e7;--ink:#202020;--body:#353535;--secondary:#626262;--muted:#686868;--disabled:#858585;--divider:#eaeaea;--outline:#dcdcdc;--control:#898989;--ring:#5c5c5c;--overlay:#00000054}
+:root[data-theme=dark]{color-scheme:dark;--canvas:#181818;--sidebar:#1c1c1c;--card:#222;--hover:#2b2b2b;--selected:#393939;--ink:#ededed;--body:#d6d6d6;--secondary:#b3b3b3;--muted:#acacac;--disabled:#888;--divider:#313131;--outline:#414141;--control:#777;--ring:#acacac;--overlay:#000000a6}
+:root[data-theme=black]{color-scheme:dark;--canvas:#000;--sidebar:#060606;--card:#090909;--hover:#151515;--selected:#242424;--ink:#ededed;--body:#d6d6d6;--secondary:#b3b3b3;--muted:#acacac;--disabled:#757575;--divider:#202020;--outline:#343434;--control:#666;--ring:#acacac;--overlay:#000000a6}
+*{box-sizing:border-box}html{min-height:100%;background:var(--canvas)}body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--canvas);color:var(--body);font:13px/1.5 "Microsoft YaHei UI","Segoe UI",sans-serif}a{color:inherit}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.route-progress{position:fixed;z-index:20;inset:0 0 auto;height:2px;opacity:0;background:var(--ink);transform:translateX(-100%);pointer-events:none}.is-loading .route-progress{opacity:1;animation:route-progress 1.05s ease-in-out infinite}
+.topbar{background:var(--sidebar);border-bottom:1px solid var(--divider)}.topbar-inner{min-height:50px;width:85%;margin:0 auto;padding:8px 0;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:flex;align-items:center;gap:9px;min-width:0;color:var(--ink);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}.brand-logo{display:block;width:28px;height:28px;object-fit:contain;mix-blend-mode:multiply}:root[data-theme=dark] .brand-logo,:root[data-theme=black] .brand-logo{filter:invert(1);mix-blend-mode:screen}.top-actions{display:flex;align-items:center;justify-content:flex-end;gap:14px;min-width:0}.theme-controls{display:flex;align-items:center;gap:12px;flex:none;color:var(--secondary);font-size:12px}.select-control{position:relative;flex:none}.select-control::after{content:"";position:absolute;left:7px;right:7px;bottom:1px;height:1px;background:var(--control);pointer-events:none;transition:opacity .11s ease}.select-control:focus-within::after{opacity:0}.theme-controls select{appearance:none;-webkit-appearance:none;width:104px;height:32px;padding:0 39px 0 11px;border:1px solid var(--outline);border-radius:6px;background:var(--card);color:var(--body);font:inherit;cursor:pointer;outline:none;transition:border-color .11s ease,background-color .11s ease}.theme-controls select:hover{background:var(--hover)}.theme-controls select:focus{border-color:var(--ring)}.theme-controls select option{background:var(--card);color:var(--body)}.select-chevron{position:absolute;top:8px;right:11px;width:16px;height:16px;color:var(--secondary);pointer-events:none;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}.switch-control{display:inline-flex;align-items:center;gap:6px;height:32px;color:var(--secondary);white-space:nowrap;cursor:pointer}.switch-input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}.switch-track{position:relative;display:block;flex:none;width:38px;height:20px;border:1px solid var(--control);border-radius:10px;background:var(--card);transition:background-color .13s ease,border-color .13s ease}.switch-thumb{position:absolute;top:2px;left:3px;width:14px;height:14px;border-radius:7px;background:var(--ink);transition:transform .13s ease,background-color .13s ease}.switch-input:checked+.switch-track{border-color:var(--ink);background:var(--ink)}.switch-input:checked+.switch-track .switch-thumb{transform:translateX(18px);background:var(--canvas)}.switch-input:focus-visible+.switch-track{outline:2px solid var(--ring);outline-offset:3px}
+main{width:85%;margin:0 auto;padding-top:28px;flex:1;display:flex;flex-direction:column;transition:opacity .14s ease}main:focus{outline:none}main.is-refreshing{opacity:.58}main.page-enter{animation:page-enter .16s ease-out}.route-loading{min-height:220px;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--secondary)}.loading-mark{width:18px;height:18px;border:2px solid var(--outline);border-top-color:var(--ink);border-radius:50%;animation:spin .8s linear infinite}
+.page-head{min-height:36px;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}.page-head h1{min-width:0;margin:0;color:var(--ink);font-size:16px;line-height:1.35;font-weight:600;overflow-wrap:anywhere;word-break:break-word}.crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;max-width:100%;color:var(--secondary);font-size:13px}.crumbs a,.crumbs span{min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word}.crumbs a{color:var(--body);text-decoration:none}.crumbs a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}.crumbs [aria-current]{color:var(--ink)}
+.icon{display:block;width:16px;height:16px;flex:none}.icon-button,.row-action{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body);text-decoration:none}.row-action{width:30px;height:30px;border-color:transparent;background:transparent}.icon-button:hover,.row-action:hover{background:var(--hover);color:var(--ink)}
 .icon-button:focus-visible,.row-action:focus-visible,.button:focus-visible,.page-button:focus-visible,.page-jump input:focus-visible,.page-size select:focus-visible,.page-size-submit:focus-visible,.crumbs a:focus-visible,.file-name:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .panel{background:var(--card);border:1px solid var(--outline);border-radius:4px;overflow:hidden}.listing{width:100%;border-collapse:collapse;table-layout:fixed}.listing th{height:36px;padding:0 14px;background:var(--sidebar);color:var(--secondary);font-size:12px;font-weight:400;text-align:left;border-bottom:1px solid var(--divider)}.listing td{height:54px;padding:8px 14px;vertical-align:middle;border-bottom:1px solid var(--divider)}.listing tbody tr:last-child td{border-bottom:0}.listing tbody tr:hover{background:var(--hover)}.listing .type{width:180px}.listing .size{width:120px}.listing .modified{width:160px}.listing .actions{width:92px;text-align:right;white-space:nowrap}
-.file-cell{display:flex;align-items:center;gap:10px;min-width:0}.file-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;color:var(--body)}.file-icon .icon{width:18px;height:18px}.file-copy{min-width:0;display:flex;flex-direction:column;gap:1px}.file-name{color:var(--ink);font-size:14px;line-height:1.4;text-decoration:none;overflow-wrap:anywhere}a.file-name:hover{text-decoration:underline;text-underline-offset:3px}.mobile-meta{display:none;color:var(--secondary);font-size:12px}.unavailable{color:var(--secondary)}.unavailable .file-name{color:var(--secondary)}
+.file-cell{display:flex;align-items:center;gap:10px;min-width:0}.file-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;color:var(--body)}.file-icon .icon{width:18px;height:18px}.file-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}.file-name{display:block;min-width:0;max-width:100%;color:var(--ink);font-size:14px;line-height:1.4;text-decoration:none;overflow-wrap:anywhere;word-break:break-word}a.file-name:hover{text-decoration:underline;text-underline-offset:3px}.mobile-meta{display:none;color:var(--secondary);font-size:12px}.unavailable{color:var(--secondary)}.unavailable .file-name{color:var(--secondary)}
 .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 12px;border:1px solid var(--ink);border-radius:4px;background:var(--ink);color:var(--canvas);font-weight:600;text-decoration:none;white-space:nowrap}.button .icon{width:15px;height:15px}.button:hover{opacity:.84}.pagination-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px}.page-size{display:flex;align-items:center;gap:8px;color:var(--secondary);font-size:12px}.page-size select{height:30px;min-width:72px;padding:0 8px;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body);font:inherit}.page-size-submit{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body)}.pager{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:10px 0}.pagination-bar .pager{padding:0}.page-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body);font-size:12px;text-decoration:none}.page-button:hover{background:var(--hover);color:var(--ink)}.page-button.disabled{color:var(--disabled);background:var(--card)}.page-jump{display:flex;align-items:center;gap:6px}.page-jump input[type=number]{width:58px;height:30px;padding:0 6px;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body);font:inherit;text-align:center}.page-jump .page-button{padding:0 8px}.page-status{color:var(--secondary);font-size:12px;white-space:nowrap}
-.empty{min-height:150px;display:flex;align-items:center;justify-content:center;padding:28px;text-align:center;color:var(--secondary)}.empty p{margin:0}.panel-head{height:36px;padding:0 14px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--divider);color:var(--secondary);font-size:12px}.panel-head h1{margin:0;color:var(--body);font-size:13px;font-weight:400}.text-preview{margin:0;padding:18px 20px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);color:var(--body);font:12px/1.7 Consolas,"SFMono-Regular",monospace}
-.media{min-height:220px;display:grid;place-items:center;background:var(--canvas)}.media img,.media video{display:block;max-width:100%;max-height:75vh}.media audio{display:block;width:min(520px,calc(100% - 32px))}.media-meta{margin:8px 0 0;color:var(--secondary);font-size:12px}.site-footer{margin-top:auto;min-height:48px;padding:14px 0;border-top:1px solid var(--divider);display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--secondary);font-size:12px}
-@media(max-width:640px){.topbar-inner,main{width:calc(100% - 24px)}main{padding-top:18px}.page-head{align-items:flex-start}.crumbs{gap:6px;padding-top:6px}.listing .type,.listing .size,.listing .modified{display:none}.listing th,.listing td{padding-left:10px;padding-right:10px}.listing td{height:60px}.listing .actions{width:72px}.mobile-meta{display:block}.button{height:32px;padding:0 10px}.pagination-bar{flex-wrap:wrap;gap:8px}.pagination-bar .pager{flex:1;justify-content:flex-end}.pager{justify-content:space-between}.text-preview{padding:14px}.site-footer{padding:12px 0}}
+.empty{min-height:150px;display:flex;align-items:center;justify-content:center;padding:28px;text-align:center;color:var(--secondary)}.empty p{margin:0}.panel-head{min-height:36px;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--divider);color:var(--secondary);font-size:12px}.panel-head h1{min-width:0;margin:0;color:var(--body);font-size:13px;font-weight:400;overflow-wrap:anywhere}.text-preview{margin:0;padding:18px 20px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);color:var(--body);font:12px/1.7 Consolas,"SFMono-Regular",monospace}
+.media{min-height:220px;display:grid;place-items:center;background:var(--canvas)}.media img,.media video{display:block;max-width:100%;max-height:75vh}.media audio{display:block;width:min(520px,calc(100% - 32px))}.media-meta{margin:8px 0 0;color:var(--secondary);font-size:12px}.site-footer{width:85%;min-height:48px;margin:auto auto 0;padding:14px 0;border-top:1px solid var(--divider);display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--secondary);font-size:12px}.site-footer>span{min-width:0;overflow-wrap:anywhere}.version{color:var(--muted);white-space:nowrap}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes route-progress{0%{transform:translateX(-100%)}50%{transform:translateX(20%)}100%{transform:translateX(100%)}}@keyframes page-enter{from{opacity:.58}to{opacity:1}}
+@media(max-width:640px){.topbar-inner,main,.site-footer{width:calc(100% - 24px)}.topbar-inner{gap:10px}.top-actions{gap:8px}.brand{gap:7px}.theme-controls{gap:6px}main{padding-top:18px}.page-head{align-items:flex-start}.crumbs{gap:5px 6px;padding-top:6px}.listing .type,.listing .size,.listing .modified{display:none}.listing th,.listing td{padding-left:10px;padding-right:10px}.listing td{height:60px}.listing .actions{width:72px}.mobile-meta{display:block}.button{height:32px;padding:0 10px}.pagination-bar{flex-wrap:wrap;gap:8px}.pagination-bar .pager{flex:1;justify-content:flex-end}.pager{justify-content:space-between}.text-preview{padding:14px}.site-footer{padding:12px 0}}
+@media(max-width:360px){.topbar-inner{flex-wrap:wrap}.top-actions{width:100%}.theme-controls{width:100%;justify-content:space-between}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 "#;
 
 const SCRIPT: &str = r#"
-(()=>{const name="casurea_visitor";let memory="";function fresh(){return crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")}function read(){try{const hit=document.cookie.split(";").map(v=>v.trim()).find(v=>v.startsWith(name+"="));return hit?decodeURIComponent(hit.slice(name.length+1)):""}catch(_){return ""}}function id(){let value=read();if(!value){value=memory||fresh();memory=value;try{document.cookie=name+"="+encodeURIComponent(value)+"; Path=/; SameSite=Lax"}catch(_){}}return value}function beat(){fetch("/api/heartbeat?id="+encodeURIComponent(id()),{cache:"no-store",credentials:"same-origin"}).catch(()=>{})}for(const select of document.querySelectorAll("select[data-page-size]"))select.addEventListener("change",()=>select.form?.submit());beat();setInterval(beat,15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)beat()})})();
+(()=>{
+const storageKey="casurea.file-share.theme";
+const root=document.documentElement;
+const systemDark=window.matchMedia("(prefers-color-scheme: dark)");
+let preferences={theme:"system",pureBlack:true};
+try{
+const saved=JSON.parse(localStorage.getItem(storageKey)||"null");
+if(saved&&["system","light","dark"].includes(saved.theme))preferences.theme=saved.theme;
+if(saved&&typeof saved.pureBlack==="boolean")preferences.pureBlack=saved.pureBlack;
+}catch(_){}
+function isDark(){return preferences.theme==="dark"||(preferences.theme==="system"&&systemDark.matches)}
+function applyTheme(){
+root.dataset.theme=isDark()?(preferences.pureBlack?"black":"dark"):"light";
+const select=document.getElementById("theme-select");
+const pureBlack=document.getElementById("pure-black");
+if(select)select.value=preferences.theme;
+if(pureBlack)pureBlack.checked=preferences.pureBlack;
+}
+function saveTheme(){
+try{localStorage.setItem(storageKey,JSON.stringify(preferences))}catch(_){}
+applyTheme();
+}
+applyTheme();
+function bindTheme(){
+const select=document.getElementById("theme-select");
+const pureBlack=document.getElementById("pure-black");
+select.addEventListener("change",()=>{preferences.theme=select.value;saveTheme()});
+pureBlack.addEventListener("change",()=>{preferences.pureBlack=pureBlack.checked;saveTheme()});
+const onSystemTheme=()=>{if(preferences.theme==="system")applyTheme()};
+if(systemDark.addEventListener)systemDark.addEventListener("change",onSystemTheme);
+else systemDark.addListener(onSystemTheme);
+applyTheme();
+}
+const visitorName="casurea_visitor";
+let visitorMemory="";
+function freshVisitor(){return crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")}
+function readVisitor(){try{const hit=document.cookie.split(";").map(v=>v.trim()).find(v=>v.startsWith(visitorName+"="));return hit?decodeURIComponent(hit.slice(visitorName.length+1)):""}catch(_){return ""}}
+function visitorId(){let value=readVisitor();if(!value){value=visitorMemory||freshVisitor();visitorMemory=value;try{document.cookie=visitorName+"="+encodeURIComponent(value)+"; Path=/; SameSite=Lax"}catch(_){}}return value}
+function heartbeat(){fetch("/api/heartbeat?id="+encodeURIComponent(visitorId()),{cache:"no-store",credentials:"same-origin"}).catch(()=>{})}
+function targetUrl(value){
+let url;
+try{url=new URL(value,location.href)}catch(_){return null}
+if(url.origin!==location.origin)return null;
+if(url.pathname!=="/"&&!url.pathname.startsWith("/view/"))return null;
+return url;
+}
+let activeRequest=null;
+let requestSerial=0;
+function requestText(panel,message){
+panel.className="panel";
+const empty=document.createElement("div");
+empty.className="empty";
+const paragraph=document.createElement("p");
+paragraph.textContent=message;
+empty.append(paragraph);
+panel.append(empty);
+return panel;
+}
+async function navigate(destination,restoreScroll){
+const url=targetUrl(destination);
+if(!url){location.assign(destination);return}
+if(activeRequest)activeRequest.abort();
+activeRequest=new AbortController();
+const serial=++requestSerial;
+const app=document.getElementById("app");
+const summary=document.getElementById("page-summary");
+root.classList.add("is-loading");
+app.classList.add("is-refreshing");
+app.setAttribute("aria-busy","true");
+try{
+const response=await fetch("/api/page?path="+encodeURIComponent(url.pathname+url.search),{signal:activeRequest.signal,cache:"no-store",credentials:"same-origin",headers:{Accept:"application/json"}});
+if(!response.ok)throw new Error("page");
+const page=await response.json();
+if(serial!==requestSerial)return;
+app.innerHTML=page.content;
+summary.textContent=page.summary||"";
+document.title=page.title+" · Casurea Tools";
+}catch(error){
+if(error&&error.name==="AbortError")return;
+if(serial!==requestSerial)return;
+app.replaceChildren(requestText(document.createElement("section"),document.body.dataset.loadFailed||""));
+summary.textContent="";
+document.title="Casurea Tools";
+}finally{
+if(serial===requestSerial){
+root.classList.remove("is-loading");
+app.classList.remove("is-refreshing");
+app.classList.remove("page-enter");
+void app.offsetWidth;
+app.classList.add("page-enter");
+app.setAttribute("aria-busy","false");
+try{app.focus({preventScroll:true})}catch(_){}
+requestAnimationFrame(()=>window.scrollTo(0,restoreScroll));
+}
+}
+}
+function routeTo(url){
+const next=url.pathname+url.search+url.hash;
+if(next!==location.pathname+location.search+location.hash){
+history.replaceState(Object.assign({},history.state||{},{scrollY:window.scrollY}),"",location.href);
+history.pushState({scrollY:0},"",next);
+}
+navigate(url.href,0);
+}
+function submitForm(form){
+const params=new URLSearchParams();
+for(const entry of new FormData(form).entries())if(typeof entry[1]==="string")params.set(entry[0],entry[1]);
+const url=new URL(form.getAttribute("action")||location.href,location.href);
+url.search=params.toString();
+const target=targetUrl(url.href);
+if(target)routeTo(target);
+else form.submit();
+}
+function start(){
+bindTheme();
+if("scrollRestoration" in history)history.scrollRestoration="manual";
+history.replaceState(Object.assign({},history.state||{},{scrollY:0}),"",location.href);
+document.addEventListener("click",event=>{
+if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+const link=event.target instanceof Element?event.target.closest("a[href]"):null;
+if(!link||link.target&&link.target!=="_self")return;
+const url=targetUrl(link.href);
+if(!url)return;
+event.preventDefault();
+routeTo(url);
+});
+document.addEventListener("change",event=>{
+const select=event.target instanceof Element?event.target.closest("select[data-page-size]"):null;
+if(select&&select.form)submitForm(select.form);
+});
+document.addEventListener("submit",event=>{
+const form=event.target instanceof Element?event.target.closest("form.page-jump,form.page-size"):null;
+if(!form)return;
+event.preventDefault();
+submitForm(form);
+});
+window.addEventListener("popstate",event=>{
+const saved=event.state&&Number.isFinite(event.state.scrollY)?event.state.scrollY:0;
+navigate(location.href,saved);
+});
+heartbeat();
+setInterval(heartbeat,15000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)heartbeat()});
+navigate(location.pathname+location.search,0);
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});
+else start();
+})();
 "#;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::locale::{LanguageCatalog, Locale};
     use crate::tools::network::file_share::model::Share;
 
     fn free_port() -> u16 {
@@ -2398,6 +2801,84 @@ mod tests {
             .parse()
             .unwrap();
         (status, head, response[split + 4..].to_vec())
+    }
+
+    struct TestConnection {
+        stream: TcpStream,
+        pending: Vec<u8>,
+    }
+
+    impl TestConnection {
+        async fn connect(port: u16) -> Self {
+            Self {
+                stream: TcpStream::connect(("127.0.0.1", port)).await.unwrap(),
+                pending: Vec::new(),
+            }
+        }
+
+        async fn write(&mut self, bytes: &[u8]) {
+            self.stream.write_all(bytes).await.unwrap();
+        }
+
+        async fn response(&mut self) -> (u16, String, Vec<u8>) {
+            let mut chunk = [0u8; 4096];
+            loop {
+                if let Some(split) = self
+                    .pending
+                    .windows(4)
+                    .position(|window| window == b"\r\n\r\n")
+                {
+                    let head = std::str::from_utf8(&self.pending[..split]).unwrap();
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("Content-Length: "))
+                        .unwrap()
+                        .parse::<usize>()
+                        .unwrap();
+                    let expected = split + 4 + length;
+                    while self.pending.len() < expected {
+                        let count = self.stream.read(&mut chunk).await.unwrap();
+                        assert!(count > 0);
+                        self.pending.extend_from_slice(&chunk[..count]);
+                    }
+                    let response = self.pending.drain(..expected).collect::<Vec<_>>();
+                    let head = String::from_utf8_lossy(&response[..split]).into_owned();
+                    let status = head
+                        .lines()
+                        .next()
+                        .unwrap()
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap()
+                        .parse()
+                        .unwrap();
+                    return (status, head, response[split + 4..].to_vec());
+                }
+                if self.pending.len() >= HEADER_LIMIT {
+                    panic!("test response did not contain a header terminator");
+                }
+                let count = self.stream.read(&mut chunk).await.unwrap();
+                assert!(count > 0);
+                self.pending.extend_from_slice(&chunk[..count]);
+            }
+        }
+    }
+
+    async fn page(port: u16, target: &str) -> serde_json::Value {
+        let encoded = utf8_percent_encode(target, NON_ALPHANUMERIC);
+        let (status, _, body) = exchange(
+            port,
+            &format!(
+                "GET /api/page?path={encoded} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert_eq!(status, 200);
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    fn page_content(value: &serde_json::Value) -> &str {
+        value["content"].as_str().unwrap()
     }
 
     async fn fixture() -> (
@@ -2674,45 +3155,125 @@ mod tests {
             .unwrap();
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn large_files_pipeline_chunks_and_ranges_with_pooled_buffers() {
+        let (directory, controller, port, worker) = fixture().await;
+        let length = STREAM_BUFFER_SIZE * 3 + 12_345;
+        let data = (0..length)
+            .map(|index| (index % 251) as u8)
+            .collect::<Vec<_>>();
+        std::fs::write(directory.path().join("large.bin"), &data).unwrap();
+
+        let (status, head, body) = exchange(
+            port,
+            "GET /d/shared/large.bin HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(head.contains(&format!("Content-Length: {length}")));
+        assert_eq!(body, data);
+
+        let start = STREAM_BUFFER_SIZE - 128;
+        let end = STREAM_BUFFER_SIZE * 2 + 4096;
+        let (status, head, body) = exchange(
+            port,
+            &format!(
+                "GET /d/shared/large.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes={start}-{end}\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert_eq!(status, 206);
+        assert!(head.contains(&format!("Content-Range: bytes {start}-{end}/{length}")));
+        assert_eq!(body, data[start..=end]);
+        assert!(
+            STREAM_BUFFER_POOL
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .len()
+                <= STREAM_BUFFER_POOL_LIMIT
+        );
+
+        controller.stop();
+        timeout(Duration::from_secs(3), worker)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn keep_alive_reuses_a_pipelined_connection_until_close() {
+        let (_directory, controller, port, worker) = fixture().await;
+        let mut connection = TestConnection::connect(port).await;
+        connection
+            .write(
+                b"GET /assets/file-share.css HTTP/1.1\r\nHost: localhost\r\n\r\n\
+                  GET /assets/app.ico HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+
+        let (status, head, body) = connection.response().await;
+        assert_eq!(status, 200);
+        assert!(head.contains("Connection: keep-alive"));
+        assert!(!body.is_empty());
+
+        let (status, head, body) = connection.response().await;
+        assert_eq!(status, 200);
+        assert!(head.contains("Connection: close"));
+        assert!(!body.is_empty());
+
+        let mut byte = [0u8; 1];
+        assert_eq!(connection.stream.read(&mut byte).await.unwrap(), 0);
+
+        controller.stop();
+        timeout(Duration::from_secs(3), worker)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn browser_pages_escape_names_and_active_content_only_downloads() {
         let (directory, controller, port, worker) = fixture().await;
         std::fs::write(directory.path().join("song.mp3"), b"mp3").unwrap();
         std::fs::write(directory.path().join("album.flac"), b"flac").unwrap();
-        let (status, _, body) = exchange(
-            port,
-            "GET /view/shared/?size=200 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-        )
-        .await;
-        assert_eq!(status, 200);
-        let page = String::from_utf8(body).unwrap();
-        assert!(page.contains("%E6%8A%A5%E5%91%8A%20%E4%B8%80.txt"));
-        assert!(!page.contains("<script>alert(1)</script>"));
+        std::fs::write(directory.path().join("clip.mp4"), b"mp4").unwrap();
+        let directory_data = page(port, "/view/shared/?size=200").await;
+        let content = page_content(&directory_data);
+        assert!(content.contains("%E6%8A%A5%E5%91%8A%20%E4%B8%80.txt"));
+        assert!(!content.contains("<script>alert(1)</script>"));
 
-        let (status, _, body) = exchange(
+        let (status, head, body) = exchange(
             port,
-            "GET / HTTP/1.1\r\nHost: localhost\r\nAccept-Language: en-US\r\nConnection: close\r\n\r\n",
+            "GET /view/shared/ HTTP/1.1\r\nHost: localhost\r\nAccept-Language: en-US\r\nConnection: close\r\n\r\n",
         )
         .await;
         assert_eq!(status, 200);
-        let page = String::from_utf8(body).unwrap();
-        assert!(page.contains("<html lang=\"en-US\">"));
-        assert!(page.contains("File sharing"));
-        assert!(page.contains("/assets/file-share.css?v=2"));
-        assert!(!page.contains("fonts.googleapis"));
+        assert!(head.contains("Cache-Control: no-cache"));
+        let shell = String::from_utf8(body).unwrap();
+        assert!(shell.contains("<html lang=\"en-US\" data-theme=\"light\">"));
+        assert!(shell.contains("File sharing"));
+        assert!(shell.contains("/assets/file-share.css?v=0.0.12"));
+        assert!(shell.contains("/assets/file-share.js?v=0.0.12"));
+        assert!(shell.contains("/assets/app-mark.png?v=0.0.12"));
+        assert!(shell.contains("id=\"theme-select\""));
+        assert!(shell.contains("class=\"select-control\""));
+        assert!(shell.contains("class=\"select-chevron\""));
+        assert!(shell.contains(
+            "id=\"pure-black\" class=\"switch-input\" type=\"checkbox\" role=\"switch\" checked"
+        ));
+        assert!(!shell.contains("class=\"top-title\""));
+        assert!(shell.contains("<span class=\"version\">v0.0.12</span>"));
+        assert_eq!(shell.matches("<script").count(), 1);
+        assert_eq!(shell.matches("<link rel=\"stylesheet\"").count(), 1);
+        assert!(!shell.contains("fonts.googleapis"));
 
         for (name, mime) in [("song.mp3", "audio/mpeg"), ("album.flac", "audio/flac")] {
-            let (status, _, body) = exchange(
-                port,
-                &format!(
-                    "GET /view/shared/{name} HTTP/1.1\r\nHost: localhost\r\nAccept-Language: en-US\r\nConnection: close\r\n\r\n"
-                ),
-            )
-            .await;
-            assert_eq!(status, 200);
-            let page = String::from_utf8(body).unwrap();
-            assert!(page.contains("<audio controls"));
-            assert!(page.contains("Audio preview"));
+            let data = page(port, &format!("/view/shared/{name}")).await;
+            assert_eq!(data["title"], name);
+            let content = page_content(&data);
+            assert!(content.contains("<audio controls"));
+            assert!(content.contains(&format!("<span aria-current=\"page\">{name}</span>")));
+            assert!(!content.contains("Audio preview"));
 
             let (status, head, _) = exchange(
                 port,
@@ -2725,6 +3286,11 @@ mod tests {
             assert!(head.contains(&format!("Content-Type: {mime}")));
             assert!(head.contains("Content-Disposition: inline;"));
         }
+        let video = page(port, "/view/shared/clip.mp4").await;
+        let content = page_content(&video);
+        assert!(content.contains("<video controls"));
+        assert!(content.contains("<span aria-current=\"page\">clip.mp4</span>"));
+        assert!(!content.contains("Video preview"));
 
         let (status, head, body) = exchange(
             port,
@@ -2759,19 +3325,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn web_pages_use_external_packs_loaded_by_the_application() {
+        let (_directory, controller, port, worker) = fixture().await;
+        let (_locale_directory, paths) = crate::services::path_service::fixture();
+        std::fs::write(
+            paths.locales.join("web.toml"),
+            "[meta]\nlocale = 'qaa-x-1'\nname = 'Web custom'\nschema_version = 1\naliases = ['qaa-x-web']\n[share]\nweb_home_title = 'External file sharing'\n",
+        )
+        .unwrap();
+        let (locale, warnings) = Locale::load(&paths, "qaa-x-1");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        controller.set_language(LanguageCatalog::from_locale(&locale));
+
+        let (status, _, body) = exchange(
+            port,
+            "GET /view/shared/ HTTP/1.1\r\nHost: localhost\r\nAccept-Language: qaa-x-web\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 200);
+        let shell = String::from_utf8(body).unwrap();
+        assert!(shell.contains(&format!(
+            "<html lang=\"{}\" data-theme=\"light\">",
+            locale.code()
+        )));
+        assert!(shell.contains("External file sharing"));
+
+        controller.stop();
+        timeout(Duration::from_secs(3), worker)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
         let (directory, controller, port, worker) = fixture().await;
         for index in 0..205 {
             std::fs::write(directory.path().join(format!("entry-{index:03}.txt")), b"x").unwrap();
         }
 
-        let (status, _, body) = exchange(
-            port,
-            "GET /view/shared/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-        )
-        .await;
-        assert_eq!(status, 200);
-        let first = String::from_utf8(body).unwrap();
+        let data = page(port, "/view/shared/").await;
+        let first = page_content(&data);
         assert!(first.contains("entry-000.txt"));
         assert!(!first.contains("entry-204.txt"));
         assert!(first.contains("?page=2"));
@@ -2782,32 +3376,17 @@ mod tests {
         assert!(first.contains("class=\"page-jump\""));
         assert!(first.contains("type=\"number\" name=\"page\" min=\"1\" max=\"5\" value=\"1\""));
 
-        let (status, _, body) = exchange(
-            port,
-            "GET /view/shared/?page=2&size=200 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-        )
-        .await;
-        assert_eq!(status, 200);
-        let second = String::from_utf8(body).unwrap();
+        let data = page(port, "/view/shared/?page=2&size=200").await;
+        let second = page_content(&data);
         assert!(second.contains("entry-204.txt"));
         assert!(!second.contains("entry-000.txt"));
         assert!(second.contains("?page=1"));
 
-        let (status, _, body) = exchange(
-            port,
-            "GET /view/shared/?page=999&size=200 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-        )
-        .await;
-        assert_eq!(status, 200);
-        assert!(String::from_utf8(body).unwrap().contains("entry-204.txt"));
+        let data = page(port, "/view/shared/?page=999&size=200").await;
+        assert!(page_content(&data).contains("entry-204.txt"));
 
-        let (status, _, body) = exchange(
-            port,
-            "GET /view/shared/?size=20 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-        )
-        .await;
-        assert_eq!(status, 200);
-        let smaller = String::from_utf8(body).unwrap();
+        let data = page(port, "/view/shared/?size=20").await;
+        let smaller = page_content(&data);
         assert!(smaller.contains("entry-019.txt"));
         assert!(!smaller.contains("entry-020.txt"));
         assert!(smaller.contains("<option value=\"20\" selected>20</option>"));
@@ -2822,9 +3401,91 @@ mod tests {
         let style = String::from_utf8(body).unwrap();
         assert!(style.contains("--canvas:#fff"));
         assert!(style.contains("--ink:#202020"));
+        assert!(style.contains(":root[data-theme=dark]"));
+        assert!(style.contains(":root[data-theme=black]"));
+        assert!(style.contains("overflow-wrap:anywhere"));
+        assert!(style.contains(".topbar-inner{min-height:50px;width:85%"));
+        assert!(style.contains("main{width:85%"));
+        assert!(style.contains(".site-footer{width:85%"));
+        assert!(style.contains(".topbar-inner,main,.site-footer{width:calc(100% - 24px)}"));
+        assert!(style.contains("appearance:none"));
+        assert!(style.contains(".switch-input:checked+.switch-track"));
+        assert!(style.contains(".switch-input:focus-visible+.switch-track"));
+        assert!(style.contains("prefers-reduced-motion"));
         assert!(!style.contains("#146c4c"));
         assert!(!style.contains("#65c59a"));
         assert!(!style.contains("fonts.googleapis"));
+
+        let (status, head, body) = exchange(
+            port,
+            "GET /assets/file-share.js HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(head.contains("immutable"));
+        let script = String::from_utf8(body).unwrap();
+        assert!(script.contains("casurea.file-share.theme"));
+        assert!(script.contains("prefers-color-scheme: dark"));
+        assert!(script.contains("\"/api/page?path=\""));
+        assert!(script.contains("localStorage.setItem"));
+        assert!(!script.contains("pureBlack.disabled"));
+        assert!(script.contains("popstate"));
+
+        for asset in ["app-mark.png", "app.ico"] {
+            let (status, head, body) = exchange(
+                port,
+                &format!(
+                    "GET /assets/{asset} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+                ),
+            )
+            .await;
+            assert_eq!(status, 200);
+            assert!(head.contains("immutable"));
+            assert!(!body.is_empty());
+        }
+
+        controller.stop();
+        timeout(Duration::from_secs(3), worker)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn spa_data_routes_keep_long_names_and_reject_invalid_paths() {
+        let (directory, controller, port, worker) = fixture().await;
+        let folder = "长".repeat(24);
+        let name = format!("{}.txt", "long-name-".repeat(14));
+        std::fs::create_dir(directory.path().join(&folder)).unwrap();
+        std::fs::write(directory.path().join(&folder).join(&name), b"long path").unwrap();
+
+        let target = format!("/view/shared/{folder}/{name}");
+        let data = page(port, &target).await;
+        assert_eq!(data["title"].as_str(), Some(name.as_str()));
+        let content = page_content(&data);
+        assert!(content.contains(&folder));
+        assert!(content.contains(&name));
+        assert!(content.contains(&format!("<span aria-current=\"page\">{name}</span>")));
+        assert_eq!(page(port, "/").await["title"].as_str(), Some("文件共享"));
+
+        let (status, _, _) = exchange(
+            port,
+            "GET /api/page HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 400);
+        let (status, _, _) = exchange(
+            port,
+            "GET /api/page?path=%2Foutside HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 404);
+        let (status, _, _) = exchange(
+            port,
+            "GET /api/page?path=%2Fview%2Fshared%2F%252e%252e%2Fx HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 404);
 
         controller.stop();
         timeout(Duration::from_secs(3), worker)

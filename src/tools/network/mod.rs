@@ -7,13 +7,14 @@ mod results;
 
 use super::Jobs;
 use crate::AppWindow;
-use crate::services::{config::FileShareSettings, path_service::Paths};
+use crate::services::{config::FileShareSettings, locale::LanguageCatalog, path_service::Paths};
 
 pub(super) fn install(
     app: &AppWindow,
     jobs: &Jobs,
     settings: &FileShareSettings,
     paths: &Paths,
+    language: LanguageCatalog,
 ) -> file_share::Session {
     // 沿用 Windows MSVC 构建环境，不增加 CMake 和 NASM 依赖
     #[expect(
@@ -25,5 +26,5 @@ pub(super) fn install(
     results::install(app, jobs);
     asn_cidr::install(app, jobs);
     open_port::install(app, jobs);
-    file_share::install(app, jobs, settings, paths)
+    file_share::install(app, jobs, settings, paths, language)
 }

@@ -7,7 +7,7 @@ use crate::services::config::{Config, ConfigWarning, LogLevel, Theme, Window as 
 use crate::services::file_share_store::{self, LoadWarning};
 use crate::services::instance::Instance;
 use crate::services::jobs::Jobs;
-use crate::services::locale::Locale;
+use crate::services::locale::{LanguageCatalog, Locale};
 use crate::services::log::Logger;
 use crate::services::path_service::Paths;
 use crate::tools::network::file_share::{Control as ShareControl, ServiceStatus};
@@ -336,11 +336,22 @@ fn install_tool_sessions(
     crate::tools::ToolsSession,
     crate::tools::network::api::Session,
 ) {
-    let (preferences, paths) = {
+    let (preferences, paths, language) = {
         let state = state.borrow();
-        (state.config.tools.clone(), state.paths.clone())
+        (
+            state.config.tools.clone(),
+            state.paths.clone(),
+            LanguageCatalog::from_locale(&state.locale),
+        )
     };
-    let tools_session = crate::tools::install(app, jobs, &preferences, file_share_settings, &paths);
+    let tools_session = crate::tools::install(
+        app,
+        jobs,
+        &preferences,
+        file_share_settings,
+        &paths,
+        language,
+    );
     let api_session = crate::tools::network::api::install(app, jobs, &paths);
     (tools_session, api_session)
 }
@@ -531,18 +542,20 @@ fn register_callbacks(
     app.on_select_language({
         let app = app.as_weak();
         let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
         move |index| {
             if let Some(app) = app.upgrade() {
-                select_language(&app, &shared, index);
+                select_language(&app, &shared, &lifecycle, index);
             }
         }
     });
     app.on_rescan({
         let app = app.as_weak();
         let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
         move || {
             if let Some(app) = app.upgrade() {
-                rescan_locales(&app, &shared);
+                rescan_locales(&app, &shared, &lifecycle);
             }
         }
     });
@@ -1363,7 +1376,7 @@ fn sync_preferences(app: &AppWindow, state: &State) {
     }
 }
 
-fn select_language(app: &AppWindow, shared: &SharedState, index: i32) {
+fn select_language(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle, index: i32) {
     let mut state = shared.borrow_mut();
     let old_index = state.locale.index();
     state.locale.select(index);
@@ -1379,9 +1392,10 @@ fn select_language(app: &AppWindow, shared: &SharedState, index: i32) {
         state.log(LogLevel::Info, "locale.selected", &[]);
     }
     sync_locale(app, &state);
+    sync_share_language(lifecycle, &state.locale);
 }
 
-fn rescan_locales(app: &AppWindow, shared: &SharedState) {
+fn rescan_locales(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
     let mut state = shared.borrow_mut();
     let (locale, warnings) = Locale::load(&state.paths, &state.config.locale);
     let missing = !locale.code().eq_ignore_ascii_case(&state.config.locale);
@@ -1394,6 +1408,7 @@ fn rescan_locales(app: &AppWindow, shared: &SharedState) {
         }
     }
     sync_locale(app, &state);
+    sync_share_language(lifecycle, &state.locale);
     state.log(
         if warnings.is_empty() {
             LogLevel::Info
@@ -1436,6 +1451,12 @@ fn sync_locale(app: &AppWindow, state: &State) {
     app.set_uptime(format_uptime(uptime_seconds(), &state.locale).into());
 }
 
+fn sync_share_language(lifecycle: &Lifecycle, locale: &Locale) {
+    lifecycle
+        .share
+        .update_language(LanguageCatalog::from_locale(locale));
+}
+
 fn reset_preferences(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
     let mut state = shared.borrow_mut();
     let mut next = Config::default();
@@ -1471,6 +1492,7 @@ fn reset_preferences(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycl
     state.locale = locale;
     sync_preferences(app, &state);
     sync_locale(app, &state);
+    sync_share_language(lifecycle, &state.locale);
     app.set_dialog(Confirmation::None);
     drop(state);
     lifecycle.exit_from_hidden.set(false);

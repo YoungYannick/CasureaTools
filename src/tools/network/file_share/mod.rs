@@ -14,6 +14,7 @@ use crate::{
         config::{FileShareSettings, LogLevel, SharedPathKind},
         file_share_store,
         jobs::Jobs,
+        locale::LanguageCatalog,
         path_service::Paths,
     },
     tools::{Issue, model, tr},
@@ -41,6 +42,7 @@ enum EditOutcome {
 
 struct Inner {
     config: RuntimeConfig,
+    language: LanguageCatalog,
     status: ServiceStatus,
     generation: u64,
     endpoints: Vec<Endpoint>,
@@ -73,6 +75,7 @@ impl Controller {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 config,
+                language: LanguageCatalog::builtins(),
                 status: ServiceStatus::Stopped,
                 generation: 0,
                 endpoints: Vec::new(),
@@ -99,6 +102,14 @@ impl Controller {
 
     pub(super) fn config(&self) -> RuntimeConfig {
         self.lock().config.clone()
+    }
+
+    pub(super) fn language(&self) -> LanguageCatalog {
+        self.lock().language.clone()
+    }
+
+    pub(super) fn set_language(&self, language: LanguageCatalog) {
+        self.lock().language = language;
     }
 
     pub(super) fn generation(&self) -> u64 {
@@ -340,6 +351,10 @@ impl Control {
         start(app, jobs, &self.controller);
     }
 
+    pub fn update_language(&self, language: LanguageCatalog) {
+        self.controller.set_language(language);
+    }
+
     pub fn stop(&self, app: &AppWindow, jobs: &Jobs) {
         action(app, jobs, &self.controller, "stop");
     }
@@ -364,10 +379,12 @@ pub fn install(
     jobs: &Jobs,
     settings: &FileShareSettings,
     paths: &Paths,
+    language: LanguageCatalog,
 ) -> Session {
     let controller = Controller {
         inner: Arc::new(Mutex::new(Inner {
             config: RuntimeConfig::from_settings(settings),
+            language,
             status: ServiceStatus::Stopped,
             generation: 0,
             endpoints: Vec::new(),
@@ -1024,6 +1041,7 @@ mod tests {
         let controller = Controller {
             inner: Arc::new(Mutex::new(Inner {
                 config: initial,
+                language: LanguageCatalog::builtins(),
                 status: ServiceStatus::Stopped,
                 generation: 0,
                 endpoints: Vec::new(),
@@ -1070,6 +1088,7 @@ mod tests {
         let controller = Controller {
             inner: Arc::new(Mutex::new(Inner {
                 config: initial.clone(),
+                language: LanguageCatalog::builtins(),
                 status: ServiceStatus::Stopped,
                 generation: 0,
                 endpoints: Vec::new(),

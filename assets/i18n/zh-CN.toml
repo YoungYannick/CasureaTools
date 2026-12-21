@@ -3,6 +3,7 @@ locale = "zh-CN"
 default = true
 name = "简体中文"
 schema_version = 1
+aliases = ["zh", "zh-Hans", "zh-SG"]
 
 [nav]
 markdown = "Markdown"
@@ -1091,6 +1092,13 @@ web_page_number = "页码"
 web_go_to_page = "跳转到页码"
 web_per_page = "每页"
 web_apply_page_size = "应用每页数量"
+web_theme = "主题"
+web_theme_system = "跟随系统"
+web_theme_light = "浅色"
+web_theme_dark = "深色"
+web_pure_black = "纯黑"
+web_loading = "正在加载"
+web_load_failed = "页面加载失败，请检查路径或刷新页面"
 web_text_preview = "文本预览"
 web_image_preview = "图片预览"
 web_video_preview = "视频预览"

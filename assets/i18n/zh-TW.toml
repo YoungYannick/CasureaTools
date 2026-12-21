@@ -2,6 +2,7 @@
 locale = "zh-TW"
 name = "繁體中文"
 schema_version = 1
+aliases = ["zh-Hant", "zh-HK", "zh-MO"]
 
 [nav]
 markdown = "Markdown"
@@ -1090,6 +1091,13 @@ web_page_number = "頁碼"
 web_go_to_page = "跳轉到頁碼"
 web_per_page = "每頁"
 web_apply_page_size = "套用每頁數量"
+web_theme = "主題"
+web_theme_system = "跟隨系統"
+web_theme_light = "淺色"
+web_theme_dark = "深色"
+web_pure_black = "純黑"
+web_loading = "正在載入"
+web_load_failed = "頁面載入失敗，請檢查路徑或重新整理頁面"
 web_text_preview = "文字預覽"
 web_image_preview = "圖片預覽"
 web_video_preview = "影片預覽"

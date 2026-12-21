@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use serde::Deserialize;
 
@@ -18,6 +18,8 @@ struct Metadata {
     schema_version: u32,
     #[serde(default)]
     default: bool,
+    #[serde(default)]
+    aliases: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -26,6 +28,7 @@ struct Pack {
     name: String,
     text: Messages,
     default: bool,
+    aliases: Vec<String>,
 }
 
 impl Pack {
@@ -51,8 +54,26 @@ impl Pack {
         if name.is_empty() || name.chars().any(char::is_control) || meta.locale.contains('_') {
             return Err("locale.meta");
         }
-        let code =
-            icu_locale_core::Locale::try_from_str(&meta.locale).map_err(|_| "locale.meta")?;
+        let code = icu_locale_core::Locale::try_from_str(&meta.locale)
+            .map_err(|_| "locale.meta")?
+            .to_string();
+        let mut aliases = Vec::new();
+        for alias in meta.aliases {
+            let alias = alias.trim();
+            if alias.is_empty() || alias.contains('_') {
+                return Err("locale.meta");
+            }
+            let alias = icu_locale_core::Locale::try_from_str(alias)
+                .map_err(|_| "locale.meta")?
+                .to_string();
+            if !alias.eq_ignore_ascii_case(&code)
+                && !aliases
+                    .iter()
+                    .any(|known: &String| known.eq_ignore_ascii_case(&alias))
+            {
+                aliases.push(alias);
+            }
+        }
         let mut text = Messages::new();
         for (group, section) in document {
             if let Some(original) = original {
@@ -78,10 +99,11 @@ impl Pack {
             return Err("locale.entry");
         }
         Ok(Self {
-            code: code.to_string(),
+            code,
             name: name.to_owned(),
             text,
             default: meta.default,
+            aliases,
         })
     }
 
@@ -135,15 +157,165 @@ pub fn default_text(key: &str) -> &str {
     BUILTINS[0].text.get(key).map_or(key, String::as_str)
 }
 
-pub fn public_text(language: &str, key: &'static str) -> &'static str {
-    let pack = BUILTINS
-        .iter()
-        .find(|pack| pack.code.eq_ignore_ascii_case(language))
-        .unwrap_or(&BUILTINS[0]);
-    pack.text
-        .get(key)
-        .or_else(|| BUILTINS[0].text.get(key))
-        .map_or(key, String::as_str)
+#[derive(Clone)]
+pub struct LanguageCatalog {
+    packs: Arc<Vec<Pack>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct LanguageText<'a> {
+    catalog: &'a LanguageCatalog,
+    selected: usize,
+}
+
+struct LanguageTag {
+    language: String,
+    script: Option<String>,
+    region: Option<String>,
+}
+
+impl LanguageCatalog {
+    pub fn from_locale(locale: &Locale) -> Self {
+        Self {
+            packs: Arc::new(locale.packs.clone()),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn builtins() -> Self {
+        Self {
+            packs: Arc::new(BUILTINS.clone()),
+        }
+    }
+
+    pub fn resolve(&self, header: Option<&str>) -> LanguageText<'_> {
+        let mut languages = header
+            .unwrap_or_default()
+            .split(',')
+            .enumerate()
+            .filter_map(|(order, item)| {
+                let mut parts = item.trim().split(';');
+                let tag = parts.next()?.trim();
+                let quality = parts
+                    .find_map(|part| part.trim().strip_prefix("q="))
+                    .and_then(|value| value.parse::<f32>().ok())
+                    .unwrap_or(1.0);
+                (tag != "*" && quality.is_finite() && quality > 0.0)
+                    .then_some((quality, order, tag))
+            })
+            .collect::<Vec<_>>();
+        languages.sort_by(|left, right| {
+            right
+                .0
+                .total_cmp(&left.0)
+                .then_with(|| left.1.cmp(&right.1))
+        });
+        let selected = languages
+            .into_iter()
+            .find_map(|(_, _, tag)| self.find(tag))
+            .unwrap_or(0);
+        LanguageText {
+            catalog: self,
+            selected,
+        }
+    }
+
+    fn find(&self, tag: &str) -> Option<usize> {
+        if let Some(index) = self
+            .packs
+            .iter()
+            .position(|pack| pack.code.eq_ignore_ascii_case(tag))
+        {
+            return Some(index);
+        }
+        if let Some(index) = self.packs.iter().position(|pack| {
+            pack.aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(tag))
+        }) {
+            return Some(index);
+        }
+        let requested = language_tag(tag)?;
+        let mut best = None;
+        for (index, pack) in self.packs.iter().enumerate() {
+            let Some(candidate) = language_tag(&pack.code) else {
+                continue;
+            };
+            let Some(rank) = language_match(&requested, &candidate) else {
+                continue;
+            };
+            if best.is_none_or(|(current, _)| rank < current) {
+                best = Some((rank, index));
+            }
+        }
+        best.map(|(_, index)| index)
+    }
+}
+
+impl<'a> LanguageText<'a> {
+    pub fn code(self) -> &'a str {
+        &self.catalog.packs[self.selected].code
+    }
+
+    pub fn get(self, key: &'static str) -> &'a str {
+        self.catalog.packs[self.selected]
+            .text
+            .get(key)
+            .or_else(|| BUILTINS[0].text.get(key))
+            .map_or(key, String::as_str)
+    }
+}
+
+fn language_tag(tag: &str) -> Option<LanguageTag> {
+    let mut parts = tag.split('-').filter(|part| !part.is_empty());
+    let language = parts.next()?;
+    if !(2..=8).contains(&language.len())
+        || !language.bytes().all(|byte| byte.is_ascii_alphabetic())
+    {
+        return None;
+    }
+    let mut script = None;
+    let mut region = None;
+    for part in parts {
+        if part.len() == 1 {
+            break;
+        }
+        if script.is_none()
+            && part.len() == 4
+            && part.bytes().all(|byte| byte.is_ascii_alphabetic())
+        {
+            script = Some(part.to_ascii_lowercase());
+        } else if region.is_none()
+            && ((part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_alphabetic()))
+                || (part.len() == 3 && part.bytes().all(|byte| byte.is_ascii_digit())))
+        {
+            region = Some(part.to_ascii_uppercase());
+        }
+    }
+    Some(LanguageTag {
+        language: language.to_ascii_lowercase(),
+        script,
+        region,
+    })
+}
+
+fn language_match(requested: &LanguageTag, candidate: &LanguageTag) -> Option<u8> {
+    if requested.language != candidate.language {
+        return None;
+    }
+    if requested.region.is_some() && requested.region == candidate.region {
+        return Some(2);
+    }
+    if requested.script.is_some() && requested.script == candidate.script {
+        return Some(2);
+    }
+    if requested.script.is_none() && requested.region.is_none() {
+        return Some(3);
+    }
+    if candidate.script.is_none() && candidate.region.is_none() {
+        return Some(4);
+    }
+    Some(5)
 }
 
 // 语言可以调整参数出现顺序，但不能改名、增删或重复参数
@@ -244,6 +416,15 @@ impl Locale {
             let (_, pack) = group.pop().unwrap();
             if let Some(base) = self.packs.iter_mut().find(|p| p.code == code) {
                 base.name = pack.name;
+                for alias in pack.aliases {
+                    if !base
+                        .aliases
+                        .iter()
+                        .any(|known| known.eq_ignore_ascii_case(&alias))
+                    {
+                        base.aliases.push(alias);
+                    }
+                }
                 base.text.extend(pack.text);
             } else {
                 self.packs.push(pack);
@@ -372,6 +553,36 @@ mod tests {
         assert!(warnings.iter().any(|warning| {
             warning.contains(&code) && warning.contains(default_text("locale.missing"))
         }));
+    }
+
+    #[test]
+    fn web_language_catalog_negotiates_external_packs_and_builtin_aliases() {
+        let (_dir, paths) = fixture();
+        let code = external_code();
+        fs::write(
+            paths.locales.join("web.toml"),
+            format!(
+                "[meta]\nlocale = '{code}'\nname = 'Web custom'\nschema_version = 1\naliases = ['qaa-x-web']\n[nav]\nhome = 'Custom home'\n"
+            ),
+        )
+        .unwrap();
+        let (locale, warnings) = Locale::load(&paths, &code);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let catalog = LanguageCatalog::from_locale(&locale);
+
+        let external = catalog.resolve(Some("qaa-x-web;q=0.9, en-US;q=0.8"));
+        assert_eq!(external.code(), locale.code());
+        assert_eq!(external.get("nav.home"), "Custom home");
+        assert_eq!(external.get("nav.settings"), default_text("nav.settings"));
+        assert_eq!(catalog.resolve(Some("qaa")).code(), locale.code());
+
+        let preferred = catalog.resolve(Some("qaa;q=0.2, en;q=0.9"));
+        assert_eq!(preferred.code(), "en-US");
+        assert_eq!(catalog.resolve(Some("fr-FR")).code(), default_locale());
+        assert_eq!(catalog.resolve(Some("zh-Hant")).code(), "zh-TW");
+        assert_eq!(catalog.resolve(Some("zh-HK")).code(), "zh-TW");
+        assert_eq!(catalog.resolve(Some("zh-Hans")).code(), "zh-CN");
+        assert_eq!(catalog.resolve(Some("en-GB")).code(), "en-US");
     }
 
     #[test]

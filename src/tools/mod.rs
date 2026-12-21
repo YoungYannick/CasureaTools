@@ -13,6 +13,7 @@ use crate::services::config::{
     Base64Alphabet, FileShareSettings, HashOutput, PortProtocol, SshAlgorithm, TextEncoding,
     TimestampZone, ToolPreferences, UrlMode, UuidVersion,
 };
+use crate::services::locale::LanguageCatalog;
 use crate::services::path_service::Paths;
 pub use crate::services::{
     encoding::{decode, encode},
@@ -125,6 +126,7 @@ pub fn install(
     preferences: &ToolPreferences,
     share_settings: &FileShareSettings,
     paths: &Paths,
+    language: LanguageCatalog,
 ) -> ToolsSession {
     let api = app.global::<Tools>();
     api.set_encodings(model(
@@ -171,7 +173,7 @@ pub fn install(
     text::diff::install(app, jobs);
     text::strings::install(app, jobs);
     text::markdown::install(app, jobs, &preferences.markdown);
-    let file_share = network::install(app, jobs, share_settings, paths);
+    let file_share = network::install(app, jobs, share_settings, paths, language);
     system::install(app, jobs);
     image::install(app, jobs);
     sync_preferences(app, preferences);

@@ -64,10 +64,13 @@
 locale = "fr-FR"
 name = "Français"
 schema_version = 1
+aliases = ["fr"]
 
 [nav]
 home = "Accueil"
 ```
+
+`aliases` 可省略，用于列出语言包也接受的其他语言标识。文件共享网页会根据浏览器的 `Accept-Language`，从程序当前已加载的语言包中选择匹配项，并优先使用其中的外置译文
 
 程序优先采用外置译文，缺少的词条依次查找同语言的内置词典和默认简体中文词典。新版语言包新增的未知元数据、分组或词条会被当前版本忽略，不会影响其余已知译文加载；已翻译的已知词条需保留原有占位符。同一语言有多个外置文件时，程序会提示冲突并停用这一组覆盖
 
@@ -297,7 +300,7 @@ CasureaTools/
 │   │   │   │   ├── model.rs         来源准入、共享视图与传输状态
 │   │   │   │   ├── page.slint       共享配置、地址和传输页面
 │   │   │   │   ├── path.rs          受限打开、组件校验与目录枚举
-│   │   │   │   └── server.rs        双栈监听、HTTP、Range 与三语网页
+│   │   │   │   └── server.rs        双栈监听、HTTP、Range 与按语言协商的 SPA 网页
 │   │   │   ├── asn_cidr/
 │   │   │   │   ├── mod.rs          路由查询、导入与导出
 │   │   │   │   ├── page.slint      ASN CIDR 获取页面

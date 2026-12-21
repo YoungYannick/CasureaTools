@@ -378,6 +378,7 @@ fn render_initial_pages_and_responsive_states() {
         &crate::services::config::ToolPreferences::default(),
         &crate::services::config::FileShareSettings::default(),
         &log_paths,
+        crate::services::locale::LanguageCatalog::builtins(),
     );
     let api_session = crate::tools::network::api::install(&app, &jobs, &log_paths);
     api::check(&app, &jobs);

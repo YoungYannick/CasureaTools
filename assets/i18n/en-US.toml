@@ -2,6 +2,7 @@
 locale = "en-US"
 name = "English"
 schema_version = 1
+aliases = ["en"]
 
 [nav]
 markdown = "Markdown"
@@ -1090,6 +1091,13 @@ web_page_number = "Page number"
 web_go_to_page = "Go to page"
 web_per_page = "Per page"
 web_apply_page_size = "Apply page size"
+web_theme = "Theme"
+web_theme_system = "System"
+web_theme_light = "Light"
+web_theme_dark = "Dark"
+web_pure_black = "Pure black"
+web_loading = "Loading"
+web_load_failed = "Could not load this page; check the path or refresh the page"
 web_text_preview = "Text preview"
 web_image_preview = "Image preview"
 web_video_preview = "Video preview"
