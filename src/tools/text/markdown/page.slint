@@ -2,43 +2,9 @@ import { ScrollView } from "std-widgets.slint";
 import { Action, Button, Check, Field, Label, Select, Surface } from "../../../ui/controls.slint";
 import { Editor } from "../../../ui/editor.slint";
 import { Chevron, Icon, Icons } from "../../../ui/icons.slint";
+import { MarkdownBlock, MarkdownRun, MarkdownTabItem, MarkdownTableCell } from "../../../ui/markdown.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { BusyDelay, Debounce, Tools, ToolHeader } from "../../../ui/toolkit.slint";
-
-export struct MarkdownRun {
-    text: string,
-    foreground: color,
-    background: color,
-    has-foreground: bool,
-    has-background: bool,
-    bold: bool,
-    dim: bool,
-    italic: bool,
-    underline: bool,
-    inverse: bool,
-    hidden: bool,
-    strike: bool,
-    overline: bool,
-}
-
-export struct MarkdownTableCell {
-    styled: styled-text,
-    raw: string,
-    header: bool,
-    alignment: int,
-    link: string,
-    image: image,
-    has-image: bool,
-    image-source: string,
-    image-blocked: bool,
-    image-error: bool,
-}
-
-export struct MarkdownTabItem {
-    title: string,
-    index: int,
-    selected: bool,
-}
 
 export struct MarkdownEdit {
     start: int,
@@ -46,49 +12,6 @@ export struct MarkdownEdit {
     replacement: string,
     anchor: int,
     cursor: int,
-}
-
-export struct MarkdownBlock {
-    kind: int,
-    level: int,
-    align: int,
-    indent: int,
-    quote: int,
-    grouped: bool,
-    group-first: bool,
-    group-last: bool,
-    text: string,
-    styled: styled-text,
-    anchor: string,
-    link: string,
-    control: int,
-    selected: bool,
-    checked: bool,
-    source: string,
-    raw: string,
-    source-start: int,
-    source-end: int,
-    marker: string,
-    language: string,
-    image: image,
-    image-width: int,
-    image-height: int,
-    image-width-request: int,
-    image-height-request: int,
-    image-width-percent: int,
-    image-max-width: int,
-    image-max-height: int,
-    image-max-width-percent: int,
-    run-start: int,
-    run-count: int,
-    line-start: int,
-    line-count: int,
-    table-cell-start: int,
-    table-cell-count: int,
-    table-columns: int,
-    table-row-count: int,
-    tab-item-start: int,
-    tab-item-count: int,
 }
 
 export global MarkdownTool {

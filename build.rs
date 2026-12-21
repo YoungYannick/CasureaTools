@@ -70,7 +70,7 @@ fn embed_about_images() {
             }
         }
     }
-    let directory = PathBuf::from("assets/about");
+    let directory = PathBuf::from("assets");
     println!("cargo:rerun-if-changed={}", directory.display());
     let mut files = Vec::new();
     collect(&directory, &mut files);

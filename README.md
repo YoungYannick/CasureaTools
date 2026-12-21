@@ -139,9 +139,9 @@ cargo run --locked --no-default-features --bin package -- release 2026.12.14.1
 |---------------------------------------------------------------|-------------------------------------------|
 | [src/main.rs](src/main.rs) 和 [src/lib.rs](src/lib.rs)         | 桌面程序入口与静态、动态便携包共用的程序库                     |
 | [src/app.rs](src/app.rs) 和 [src/app](src/app)                 | 窗口生命周期、界面回调、后台任务、窗口位置与页面导航                |
-| [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、布局和主题                            |
+| [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、只读 Markdown 排版、布局和主题             |
 | [src/tools](src/tools)                                        | 工具页面、处理逻辑和公共编辑器                           |
-| [src/services](src/services)                                  | 配置、语言、搜索、编码、后台任务、日志与单实例管理                 |
+| [src/services](src/services)                                  | Markdown 解析、配置、语言、搜索、编码、后台任务、日志与单实例管理     |
 | [src/platform](src/platform)                                  | 系统接口、托盘与设备信息采集                            |
 | [src/preview](src/preview) 和 [src/preview.rs](src/preview.rs) | 离屏界面渲染、交互检查与页面截图测试                        |
 | [tests](tests)                                                | 进程级启动自检和跨模块回归测试                           |
@@ -189,9 +189,8 @@ CasureaTools/
 │   │   └── pe.rs                   可执行文件、版本资源和依赖检查
 │   ├── pages/
 │   │   ├── about/
-│   │   │   ├── markdown.rs         Markdown 解析与原生排版数据
-│   │   │   ├── markdown.slint      Markdown 区块、表格与链接交互
-│   │   │   ├── mod.rs              内嵌图片加载与链接跳转
+│   │   │   ├── content.slint       关于页只读 Markdown 数据与回调
+│   │   │   ├── mod.rs              固定扩展配置、内嵌图片与链接跳转
 │   │   │   └── page.slint          关于页
 │   │   ├── home/
 │   │   │   ├── model.rs            硬件行模型、复制规则和占位布局
@@ -222,6 +221,12 @@ CasureaTools/
 │   │   ├── jobs.rs                 后台任务调度与取消
 │   │   ├── locale.rs               词典加载、校验与逐项回退
 │   │   ├── log.rs                  诊断日志
+│   │   ├── markdown/
+│   │   │   ├── ansi.rs             ANSI SGR 解析与静态样式
+│   │   │   ├── html.rs             基础 HTML 到原生内容块的受控转换
+│   │   │   ├── mod.rs              公共 Markdown 解析模块入口
+│   │   │   ├── parser.rs           基础语法、论坛容器与源码范围
+│   │   │   └── table.rs            表格单元格解析与源码保留
 │   │   ├── mod.rs                  服务模块入口
 │   │   ├── path_service.rs         便携目录和路径检查
 │   │   └── search.rs               搜索匹配与排序
@@ -339,13 +344,9 @@ CasureaTools/
 │   │   │   │   ├── mod.rs          文本对比页面交互与任务调度
 │   │   │   │   └── page.slint      文本对比页面
 │   │   │   ├── markdown/
-│   │   │   │   ├── ansi.rs         ANSI SGR 解析与静态样式
-│   │   │   │   ├── html.rs         基础 HTML 到原生内容块的受控转换
 │   │   │   │   ├── mod.rs          会话、图片策略、预览任务与编辑回调
 │   │   │   │   ├── page.slint      Markdown 编辑、预览和右键菜单
-│   │   │   │   ├── parser.rs       基础语法、论坛容器与源码范围
-│   │   │   │   ├── svg.rs          静态 SVG 识别与解码
-│   │   │   │   └── table.rs        表格行列编辑与源码保留
+│   │   │   │   └── svg.rs          静态 SVG 识别与解码
 │   │   │   ├── strings/
 │   │   │   │   ├── core.rs         Unicode 转换、排序、统计与分布
 │   │   │   │   ├── core/tests.rs   字素、选区、换行与边界测试
@@ -361,6 +362,7 @@ CasureaTools/
 │   │   ├── controls.slint          共用控件
 │   │   ├── editor.slint            文本编辑器、行号和查找栏
 │   │   ├── icons.slint             系统图标字形
+│   │   ├── markdown.slint          公共 Markdown 显示模型与只读排版
 │   │   ├── models.slint            界面数据类型
 │   │   ├── search.slint            搜索浮层
 │   │   ├── sidebar.slint           侧边栏

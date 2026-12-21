@@ -1,4 +1,4 @@
-pub(super) struct Edit {
+pub(crate) struct Edit {
     pub start: usize,
     pub end: usize,
     pub replacement: String,
@@ -20,7 +20,7 @@ struct Parsed {
     rows: Vec<Vec<String>>,
 }
 
-pub(super) fn cells(source: &str, start: usize, end: usize) -> Option<Vec<Vec<String>>> {
+pub(crate) fn cells(source: &str, start: usize, end: usize) -> Option<Vec<Vec<String>>> {
     let parsed = parse(source, start, end)?;
     let mut rows = Vec::with_capacity(parsed.rows.len() + 1);
     rows.push(parsed.header.cells);
@@ -28,7 +28,7 @@ pub(super) fn cells(source: &str, start: usize, end: usize) -> Option<Vec<Vec<St
     Some(rows)
 }
 
-pub(super) fn edit(
+pub(crate) fn edit(
     source: &str,
     start: usize,
     end: usize,

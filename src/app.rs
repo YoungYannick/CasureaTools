@@ -11,7 +11,7 @@ use crate::services::locale::{LanguageCatalog, Locale};
 use crate::services::log::Logger;
 use crate::services::path_service::Paths;
 use crate::tools::network::file_share::{Control as ShareControl, ServiceStatus};
-use crate::{AppWindow, ChangeLine, Confirmation, DeviceRow, I18n, ThemeMode};
+use crate::{AppWindow, Confirmation, DeviceRow, I18n, ThemeMode};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::cell::{Cell, RefCell};
@@ -382,7 +382,6 @@ pub(crate) fn initialize_resources(app: &AppWindow) {
     app.set_default_window_height(WindowConfig::DEFAULT_HEIGHT as i32);
     app.set_version(env!("CTS_VERSION").into());
     app.set_build_id(env!("CTS_BUILD").into());
-    app.set_changelog(model(changelog()));
     crate::about::install(app);
     app.set_placeholders(model(DeviceRow::placeholders()));
     navigation::install(app);
@@ -1749,14 +1748,6 @@ fn format_uptime(seconds: u64, locale: &Locale) -> String {
     }
 }
 
-fn changelog() -> Vec<ChangeLine> {
-    parse_changelog(CHANGELOG)
-}
-
-fn parse_changelog(markdown: &str) -> Vec<ChangeLine> {
-    crate::about::parse(markdown)
-}
-
 #[cfg(test)]
 fn test_lifecycle(app: &AppWindow, jobs: Jobs, paths: &Paths) -> Lifecycle {
     Lifecycle {
@@ -1889,21 +1880,21 @@ mod markdown_tests {
             pulldown_cmark::Parser::new("---\n")
                 .any(|event| matches!(event, pulldown_cmark::Event::Rule))
         );
-        assert_eq!(super::parse_changelog("---\n").len(), 1);
-    }
-
-    #[test]
-    fn embedded_changelog_keeps_every_version_separator() {
-        let rules = super::changelog()
-            .into_iter()
-            .filter(|line| line.kind == crate::ChangeKind::Rule)
-            .count();
-        let expected = super::CHANGELOG
-            .lines()
-            .filter(|line| *line == "---")
-            .count();
-        assert!(expected > 0);
-        assert_eq!(rules, expected);
+        let parsed = crate::services::markdown::parser::parse(
+            "---\n",
+            true,
+            true,
+            &crate::services::markdown::parser::ViewState::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            parsed
+                .blocks
+                .iter()
+                .filter(|block| block.kind == crate::services::markdown::parser::RULE)
+                .count(),
+            1
+        );
     }
 }
 

@@ -1,0 +1,500 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct MarkdownRun {
+    text: string,
+    foreground: color,
+    background: color,
+    has-foreground: bool,
+    has-background: bool,
+    bold: bool,
+    dim: bool,
+    italic: bool,
+    underline: bool,
+    inverse: bool,
+    hidden: bool,
+    strike: bool,
+    overline: bool,
+}
+
+export struct MarkdownTableCell {
+    styled: styled-text,
+    raw: string,
+    header: bool,
+    alignment: int,
+    link: string,
+    image: image,
+    has-image: bool,
+    image-source: string,
+    image-blocked: bool,
+    image-error: bool,
+}
+
+export struct MarkdownTabItem {
+    title: string,
+    index: int,
+    selected: bool,
+}
+
+export struct MarkdownBlock {
+    kind: int,
+    level: int,
+    align: int,
+    indent: int,
+    quote: int,
+    grouped: bool,
+    group-first: bool,
+    group-last: bool,
+    text: string,
+    styled: styled-text,
+    anchor: string,
+    link: string,
+    control: int,
+    selected: bool,
+    checked: bool,
+    source: string,
+    raw: string,
+    source-start: int,
+    source-end: int,
+    marker: string,
+    language: string,
+    image: image,
+    image-width: int,
+    image-height: int,
+    image-width-request: int,
+    image-height-request: int,
+    image-width-percent: int,
+    image-max-width: int,
+    image-max-height: int,
+    image-max-width-percent: int,
+    run-start: int,
+    run-count: int,
+    line-start: int,
+    line-count: int,
+    table-cell-start: int,
+    table-cell-count: int,
+    table-columns: int,
+    table-row-count: int,
+    tab-item-start: int,
+    tab-item-count: int,
+}
+
+component InlineText inherits StyledText {
+    default-font-family: "Microsoft YaHei UI";
+    default-font-size: Theme.type-body;
+    default-color: Theme.body;
+    link-color: Theme.ink;
+    selectable: true;
+    selection-background-color: Theme.selected;
+    selection-foreground-color: Theme.ink;
+}
+
+component AnsiRun inherits Rectangle {
+    in property <MarkdownRun> run;
+    private property <color> original-foreground: run.has-foreground ? run.foreground : Theme.ink;
+    private property <color> original-background: run.has-background ? run.background : transparent;
+    private property <color> foreground: run.inverse
+        ? (run.has-background ? run.background : Theme.canvas)
+        : root.original-foreground;
+    private property <color> fill: run.inverse
+        ? (run.has-foreground ? run.foreground : Theme.ink)
+        : root.original-background;
+    width: content.preferred-width;
+    height: 20px;
+    clip: true;
+    content := Text {
+        x: 1px;
+        y: 2px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.run.text;
+        color: root.run.hidden ? transparent : root.foreground;
+        font-family: "Consolas";
+        font-size: 14px;
+        font-weight: root.run.bold ? 700 : 400;
+        font-italic: root.run.italic;
+        opacity: root.run.dim ? 0.62 : 1;
+        accessible-role: none;
+    }
+    background: root.fill;
+}
+
+component AnsiLine inherits Rectangle {
+    in property <int> first;
+    in property <int> count;
+    in property <[MarkdownRun]> runs;
+    width: line.preferred-width;
+    height: 20px;
+    clip: true;
+    line := HorizontalLayout {
+        width: self.preferred-width;
+        height: 20px;
+        spacing: 0px;
+        for offset in root.count: AnsiRun { run: root.runs[root.first + offset]; }
+    }
+}
+
+component ReadBlock inherits Rectangle {
+    in property <MarkdownBlock> block;
+    in property <[MarkdownRun]> runs;
+    in property <[int]> ansi-line-starts;
+    in property <[MarkdownTableCell]> table-cells;
+    in property <[MarkdownTabItem]> tab-items;
+    in property <string> target-anchor;
+    callback follow(string) -> string;
+    callback toggle(int, bool);
+    callback select(int, int);
+    callback reveal(length);
+
+    private property <length> marker-width: root.block.marker == "" ? 0px
+        : root.block.marker == "☑" || root.block.marker == "☐" ? 22px : 24px;
+    private property <length> quote-width: root.block.quote * 12px;
+    private property <length> list-width: root.block.indent * 18px;
+    private property <length> group-inset: root.block.grouped ? 12px : 0px;
+    private property <length> marker-x: root.group-inset + root.quote-width + root.list-width;
+    private property <length> text-x: root.marker-x + root.marker-width;
+    private property <length> content-width: max(1px, root.width - root.marker-x);
+    private property <int> columns: max(1, root.block.table-columns);
+    private property <length> column-width: max(140px, root.content-width / root.columns);
+    private property <length> heading-size: root.block.level == 1 ? Theme.type-h1
+        : root.block.level == 2 ? Theme.type-h2
+        : root.block.level == 3 ? Theme.type-h3
+        : root.block.level == 4 ? Theme.type-h4
+        : root.block.level == 5 ? Theme.type-h5 : Theme.type-h6;
+    private property <length> image-width-fit: min(
+        max(1px, root.width - root.text-x),
+        root.block.image-width-request > 0 ? root.block.image-width-request * 1px
+        : root.block.image-height-request > 0
+            ? root.block.image-height-request * 1px * root.block.image-width / max(1, root.block.image-height)
+        : root.width - root.text-x
+    );
+    private property <length> image-height-fit: min(
+        320px,
+        root.block.image-height-request > 0 ? root.block.image-height-request * 1px
+        : root.image-width-fit * root.block.image-height / max(1, root.block.image-width)
+    );
+    private property <length> image-x: root.block.align == 1
+        ? root.text-x + (root.width - root.text-x - root.image-width-fit) / 2
+        : root.block.align == 2 ? root.width - root.image-width-fit : root.text-x;
+    private property <length> table-height: (root.block.table-row-count * 32px);
+    private property <length> ansi-height: (root.block.line-count * 20px + 16px);
+    private property <length> content-height:
+        root.block.kind == 5 ? 17px
+        : root.block.kind == 7 || root.block.kind == 8 || root.block.kind == 9 ? 34px
+        : root.block.kind == 11 ? 32px
+        : root.block.kind == 12 ? max(38px, root.ansi-height)
+        : root.block.kind == 6 ? max(44px, root.table-height + 12px)
+        : root.block.kind == 10 && root.block.image-width > 0 ? root.image-height-fit
+        : root.block.kind == 10 ? 34px
+        : root.block.kind == 0 || root.block.kind == 3 || root.block.kind == 4
+            ? max(24px, measure.preferred-height)
+        : root.block.kind == 1 ? max(28px, measure.preferred-height)
+        : root.block.kind == 2 ? max(38px, code-measure.preferred-height)
+        : 34px;
+    height: root.content-height;
+
+    changed target-anchor => {
+        if root.block.anchor != "" && root.block.anchor == root.target-anchor {
+            root.reveal(root.y);
+        }
+    }
+
+    measure := InlineText {
+        visible: false;
+        width: max(1px, root.width - root.text-x);
+        text: root.block.styled;
+        default-font-size: root.block.kind == 1 ? root.heading-size : Theme.type-body;
+    }
+    code-measure := Text {
+        visible: false;
+        width: max(1px, root.content-width - 16px);
+        text: root.block.text;
+        font-family: "Consolas";
+        font-size: Theme.type-body;
+    }
+
+    if root.block.grouped: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.card;
+        border-top-left-radius: root.block.group-first ? 5px : 0px;
+        border-top-right-radius: root.block.group-first ? 5px : 0px;
+        border-bottom-left-radius: root.block.group-last ? 5px : 0px;
+        border-bottom-right-radius: root.block.group-last ? 5px : 0px;
+        Rectangle {
+            x: 0px;
+            width: 3px;
+            height: parent.height;
+            background: Theme.control;
+        }
+    }
+    for depth in root.block.quote: Rectangle {
+        visible: !root.block.grouped;
+        x: depth * 12px;
+        width: 2px;
+        height: parent.height;
+        background: Theme.outline;
+    }
+    if root.block.kind == 5: Rectangle {
+        x: root.marker-x;
+        y: 8px;
+        width: max(1px, parent.width - self.x);
+        height: 1px;
+        background: Theme.outline;
+    }
+    if root.block.kind == 1: InlineText {
+        x: root.text-x;
+        y: 0;
+        width: max(1px, parent.width - self.x);
+        text: root.block.styled;
+        default-color: Theme.ink;
+        default-font-size: root.heading-size;
+        horizontal-alignment: root.block.align == 1 ? center : root.block.align == 2 ? right : left;
+        link-clicked(url) => { root.follow(url); }
+    }
+    if root.block.kind == 0 || root.block.kind == 3 || root.block.kind == 4: InlineText {
+        x: root.text-x;
+        y: 0;
+        width: max(1px, parent.width - self.x);
+        text: root.block.styled;
+        horizontal-alignment: root.block.align == 1 ? center : root.block.align == 2 ? right : left;
+        link-clicked(url) => { root.follow(url); }
+    }
+    if root.block.marker != "" && root.block.marker != "☑" && root.block.marker != "☐": Text {
+        x: root.marker-x;
+        y: 0;
+        width: 22px;
+        text: root.block.marker;
+        color: Theme.body;
+        font-size: Theme.type-body;
+        vertical-alignment: top;
+    }
+    if root.block.marker == "☑" || root.block.marker == "☐": Text {
+        x: root.marker-x;
+        y: 0;
+        width: 22px;
+        text: root.block.marker;
+        color: root.block.checked ? Theme.ink : Theme.secondary;
+        font-size: Theme.type-body;
+    }
+    if root.block.kind == 2: Rectangle {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: root.content-height;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.divider;
+        border-radius: 4px;
+        VerticalLayout {
+            padding: 8px;
+            spacing: 4px;
+            if root.block.language != "": Text {
+                text: root.block.language;
+                font-size: Theme.type-caption;
+                color: Theme.muted;
+            }
+            code-scroll := ScrollView {
+                horizontal-scrollbar-policy: as-needed;
+                vertical-scrollbar-policy: always-off;
+                content-width: max(self.visible-width, code.preferred-width);
+                content-height: code.preferred-height;
+                height: code.preferred-height + 12px;
+                code := Text {
+                    text: root.block.text;
+                    color: Theme.body;
+                    font-family: "Consolas";
+                    font-size: Theme.type-body;
+                    width: code-scroll.content-width;
+                    height: self.preferred-height;
+                }
+            }
+        }
+    }
+    if root.block.kind == 6: table-scroll := ScrollView {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: root.content-height;
+        horizontal-scrollbar-policy: as-needed;
+        vertical-scrollbar-policy: always-off;
+        content-width: max(self.visible-width, root.column-width * root.columns);
+        content-height: root.table-height;
+        table := VerticalLayout {
+            width: table-scroll.content-width;
+            height: self.preferred-height;
+            spacing: 0px;
+            for row in root.block.table-row-count: HorizontalLayout {
+                height: 32px;
+                spacing: 0px;
+                for column in root.columns: Rectangle {
+                    private property <MarkdownTableCell> cell:
+                        root.table-cells[root.block.table-cell-start + row * root.columns + column];
+                    width: root.column-width;
+                    height: 32px;
+                    background: cell.header ? Theme.hover : Theme.card;
+                    border-width: 1px;
+                    border-color: Theme.divider;
+                    if cell.has-image: Image {
+                        x: 7px;
+                        y: 4px;
+                        width: max(1px, parent.width - 14px);
+                        height: 24px;
+                        source: cell.image;
+                        image-fit: contain;
+                    }
+                    if !cell.has-image: InlineText {
+                        x: 7px;
+                        y: 7px;
+                        width: max(1px, parent.width - 14px);
+                        text: cell.styled;
+                        horizontal-alignment: cell.alignment == 1 ? center : cell.alignment == 2 ? right : left;
+                        link-clicked(url) => { root.follow(url); }
+                    }
+                }
+            }
+        }
+    }
+    if root.block.kind == 7 || root.block.kind == 8: TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.toggle(root.block.control, !root.block.selected); }
+        Text {
+            x: root.marker-x + 22px;
+            y: 7px;
+            width: max(1px, parent.width - self.x - 8px);
+            text: root.block.kind == 8 && root.block.text == "" ? "Details" : root.block.text;
+            color: Theme.ink;
+            font-weight: Theme.weight-strong;
+            overflow: elide;
+        }
+        Text {
+            x: root.marker-x + 4px;
+            y: 7px;
+            width: 14px;
+            text: root.block.selected ? "⌄" : "›";
+            color: Theme.secondary;
+        }
+    }
+    if root.block.kind == 9: tab-scroll := ScrollView {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: 34px;
+        horizontal-scrollbar-policy: as-needed;
+        vertical-scrollbar-policy: always-off;
+        content-width: max(self.visible-width, tabs.preferred-width);
+        tabs := HorizontalLayout {
+            height: 34px;
+            spacing: 4px;
+            for offset in root.block.tab-item-count: Rectangle {
+                private property <MarkdownTabItem> item:
+                    root.tab-items[root.block.tab-item-start + offset];
+                width: max(64px, tab-title.preferred-width + 28px);
+                height: 32px;
+                background: item.selected ? Theme.card : transparent;
+                border-width: 1px;
+                border-color: item.selected ? Theme.control : Theme.divider;
+                border-radius: 4px;
+                tab-title := Text {
+                    width: parent.width - 12px;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    text: item.title;
+                    color: item.selected ? Theme.ink : Theme.secondary;
+                    font-weight: item.selected ? 600 : 400;
+                }
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    mouse-cursor: pointer;
+                    clicked => { root.select(root.block.control, item.index); }
+                }
+            }
+        }
+    }
+    if root.block.kind == 10 && root.block.image-width > 0: Image {
+        x: root.image-x;
+        width: root.image-width-fit;
+        height: root.image-height-fit;
+        source: root.block.image;
+        image-fit: contain;
+        accessible-label: root.block.text;
+        TouchArea {
+            enabled: root.block.anchor != "";
+            mouse-cursor: root.block.anchor != "" ? pointer : default;
+            clicked => { root.follow(root.block.anchor); }
+        }
+    }
+    if root.block.kind == 10 && root.block.image-width <= 0: InlineText {
+        x: root.text-x;
+        width: max(1px, parent.width - self.x);
+        text: root.block.styled;
+        link-clicked(url) => { root.follow(url); }
+    }
+    if root.block.kind == 11 || root.block.kind == 13 || root.block.kind == 14: Text {
+        x: root.text-x;
+        y: 7px;
+        width: max(1px, parent.width - self.x);
+        text: root.block.kind == 11 ? root.block.text : root.block.source;
+        color: Theme.secondary;
+        overflow: elide;
+    }
+    if root.block.kind == 12: Rectangle {
+        x: root.marker-x;
+        width: max(1px, parent.width - self.x);
+        height: root.content-height;
+        background: Theme.card;
+        border-radius: 4px;
+        VerticalLayout {
+            padding: 8px;
+            spacing: 0px;
+            for line in root.block.line-count: AnsiLine {
+                first: root.ansi-line-starts[root.block.line-start + line];
+                count: root.ansi-line-starts[root.block.line-start + line + 1]
+                    - root.ansi-line-starts[root.block.line-start + line];
+                runs: root.runs;
+            }
+        }
+    }
+}
+
+export component MarkdownContent inherits ScrollView {
+    in property <[MarkdownBlock]> blocks;
+    in property <[MarkdownRun]> runs;
+    in property <[int]> ansi-line-starts;
+    in property <[MarkdownTableCell]> table-cells;
+    in property <[MarkdownTabItem]> tab-items;
+    callback follow-link(string) -> string;
+    callback toggle(int, bool);
+    callback select-tab(int, int);
+    private property <string> target-anchor;
+    content-width: self.visible-width;
+    content-height: log.preferred-height;
+    horizontal-scrollbar-policy: always-off;
+    log := VerticalLayout {
+        width: root.visible-width;
+        height: self.preferred-height;
+        padding: 18px;
+        spacing: 10px;
+        alignment: start;
+        for block in root.blocks: ReadBlock {
+            width: log.width - 36px;
+            block: block;
+            runs: root.runs;
+            ansi-line-starts: root.ansi-line-starts;
+            table-cells: root.table-cells;
+            tab-items: root.tab-items;
+            target-anchor: root.target-anchor;
+            follow(url) => {
+                root.target-anchor = "";
+                root.target-anchor = root.follow-link(url);
+                return root.target-anchor;
+            }
+            toggle(control, collapsed) => { root.toggle(control, collapsed); }
+            select(control, index) => { root.select-tab(control, index); }
+            reveal(offset) => {
+                root.content-y = -min(max(0px, root.content-height - root.visible-height), max(0px, offset - 8px));
+            }
+        }
+    }
+}

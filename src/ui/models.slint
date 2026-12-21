@@ -1,6 +1,5 @@
 export enum ThemeMode { system, light, dark }
 export enum Confirmation { none, reset, exit }
-export enum ChangeKind { body, version, heading, bullet, rule, code, image, table }
 
 export struct NavPage {
     id: string,
@@ -21,25 +20,4 @@ export struct DeviceRow {
     skeleton-first: float,
     skeleton-second: float,
     skeleton-third: float,
-}
-
-export struct ChangeCell { text: string, styled: styled-text, alignment: int }
-export struct ChangeTableRow { cells: [ChangeCell], header: bool }
-
-export struct ChangeLine {
-    kind: ChangeKind,
-    text: string,
-    styled: styled-text,
-    level: int,
-    indent: int,
-    quote-depth: int,
-    marker: string,
-    language: string,
-    anchor: string,
-    destination: string,
-    image-link: string,
-    image: image,
-    image-width: int,
-    image-height: int,
-    rows: [ChangeTableRow],
 }

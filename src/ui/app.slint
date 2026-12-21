@@ -1,14 +1,13 @@
 import { Palette } from "std-widgets.slint";
 import { I18n, Theme } from "theme.slint";
-import { DeviceRow, ChangeLine, NavPage, ThemeMode, Confirmation, ChangeKind } from "models.slint";
+import { DeviceRow, NavPage, ThemeMode, Confirmation } from "models.slint";
 import { Button, Label, Surface } from "controls.slint";
 import { Sidebar } from "sidebar.slint";
 import { SearchOverlay } from "search.slint";
 import { HomePage } from "../pages/home/page.slint";
 import { SettingsPage } from "../pages/settings/page.slint";
 import { AboutPage } from "../pages/about/page.slint";
-import { AboutMarkdown } from "../pages/about/markdown.slint";
-import { ChangeCell, ChangeTableRow } from "models.slint";
+import { AboutMarkdown } from "../pages/about/content.slint";
 import { NavGroup } from "models.slint";
 import { Tools } from "toolkit.slint";
 import { EditorBus, EditorLine, EditorMatch, EditorSnapshot } from "editor.slint";
@@ -33,7 +32,8 @@ import { Gzip, GzipPage } from "../tools/codec/gzip/page.slint";
 import { Lorem, LoremPage } from "../tools/generate/lorem/page.slint";
 import { SshKey, SshKeyPage } from "../tools/generate/ssh_key/page.slint";
 import { Strings, StringsPage, StringsFrequency } from "../tools/text/strings/page.slint";
-import { MarkdownTool, MarkdownPage, MarkdownBlock, MarkdownRun } from "../tools/text/markdown/page.slint";
+import { MarkdownTool, MarkdownPage } from "../tools/text/markdown/page.slint";
+import { MarkdownBlock, MarkdownRun } from "markdown.slint";
 import { ApiWorkbench, ApiPage, ApiTab, ApiNode, ApiRow, ApiField } from "../tools/network/api/page.slint";
 import { FileShare, FileSharePage, ShareRow, ShareEndpoint, ShareTransfer } from "../tools/network/file_share/page.slint";
 export { ApiWorkbench, ApiTab, ApiNode, ApiRow, ApiField }
@@ -47,8 +47,8 @@ export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, EditorSnapshot, Tr
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { WindowInspector, WindowInfoRow }
 export { ImageBatch, ImageSession, ImageOptions, PictureRow }
-export { AboutMarkdown, ChangeCell, ChangeTableRow }
-export { I18n, Theme, DeviceRow, ChangeLine, NavPage, ThemeMode, Confirmation, ChangeKind }
+export { AboutMarkdown }
+export { I18n, Theme, DeviceRow, NavPage, ThemeMode, Confirmation }
 
 export component AppWindow inherits Window {
     in-out property <NavPage> page;
@@ -79,7 +79,6 @@ export component AppWindow inherits Window {
     in property <string> version;
     in property <string> channel;
     in property <string> build-id;
-    in property <[ChangeLine]> changelog;
     in property <string> machine;
     in property <string> os-name;
     in property <string> uptime;
@@ -247,7 +246,6 @@ export component AppWindow inherits Window {
                 version: root.version;
                 channel: root.channel;
                 build-id: root.build-id;
-                changelog: root.changelog;
             }
         }
     }

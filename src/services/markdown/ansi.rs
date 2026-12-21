@@ -2,7 +2,7 @@ const MAX_SGR_PARAMETERS: usize = 32;
 const MAX_SEGMENTS: usize = 16_384;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(super) struct AnsiSpan {
+pub(crate) struct AnsiSpan {
     pub text: String,
     pub foreground: Option<[u8; 3]>,
     pub background: Option<[u8; 3]>,

@@ -1,9 +1,13 @@
-mod markdown;
-
-use crate::{AboutMarkdown, AppWindow, ChangeKind, ChangeLine};
-use slint::{ComponentHandle, SharedString};
+use crate::services::markdown::parser::{self, ViewState};
+use crate::{
+    AboutMarkdown, AppWindow, MarkdownBlock, MarkdownRun, MarkdownTabItem, MarkdownTableCell,
+};
+use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, StyledText, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 const IMAGES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/about_images.rs"));
+const CHANGELOG: &str = include_str!("../../../assets/about/changelog.md");
 
 fn image_key(destination: &str) -> Option<String> {
     let path = destination.split(['?', '#']).next()?;
@@ -13,12 +17,15 @@ fn image_key(destination: &str) -> Option<String> {
     if path.contains([':', '\\']) || path.starts_with('/') {
         return None;
     }
-    let mut parts = Vec::new();
+    let mut parts = vec!["about"];
     for part in path.split('/') {
         match part {
             "" | "." => {}
             ".." => {
-                parts.pop()?;
+                if parts.is_empty() {
+                    return None;
+                }
+                parts.pop();
             }
             value => parts.push(value),
         }
@@ -26,13 +33,13 @@ fn image_key(destination: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn load_image(destination: &str, images: &[(&str, &[u8])]) -> Option<slint::Image> {
+fn load_image(destination: &str, images: &[(&str, &[u8])]) -> Option<Image> {
     let key = image_key(destination)?;
     let (_, bytes) = images.iter().find(|(name, _)| *name == key)?;
     decode_image(&key, bytes)
 }
 
-fn decode_image(key: &str, bytes: &[u8]) -> Option<slint::Image> {
+fn decode_image(key: &str, bytes: &[u8]) -> Option<Image> {
     if key.to_ascii_lowercase().ends_with(".svg") {
         return slint::Image::load_from_svg_data(bytes).ok();
     }
@@ -45,27 +52,195 @@ fn decode_image(key: &str, bytes: &[u8]) -> Option<slint::Image> {
         pixels.width(),
         pixels.height(),
     );
-    Some(slint::Image::from_rgba8(buffer))
+    Some(Image::from_rgba8(buffer))
 }
 
-pub(crate) fn parse(source: &str) -> Vec<ChangeLine> {
-    parse_images(source, IMAGES)
+struct Prepared {
+    blocks: Vec<MarkdownBlock>,
+    runs: Vec<MarkdownRun>,
+    ansi_line_starts: Vec<i32>,
+    table_cells: Vec<MarkdownTableCell>,
+    tab_items: Vec<MarkdownTabItem>,
 }
 
-fn parse_images(source: &str, images: &[(&str, &[u8])]) -> Vec<ChangeLine> {
-    let mut lines = markdown::parse(source);
-    for line in &mut lines {
-        if line.kind != ChangeKind::Image {
-            continue;
+fn color(value: Option<[u8; 3]>) -> Color {
+    value.map_or_else(Color::default, |[red, green, blue]| {
+        Color::from_rgb_u8(red, green, blue)
+    })
+}
+
+fn prepare(source: &str, images: &[(&str, &[u8])], state: &ViewState) -> Prepared {
+    let Ok(rendered) = parser::parse(source, true, true, state) else {
+        return Prepared {
+            blocks: Vec::new(),
+            runs: Vec::new(),
+            ansi_line_starts: Vec::new(),
+            table_cells: Vec::new(),
+            tab_items: Vec::new(),
+        };
+    };
+    let mut runs = Vec::new();
+    let mut ansi_line_starts = Vec::new();
+    let mut table_cells = Vec::new();
+    let mut tab_items = Vec::new();
+    let mut blocks = Vec::with_capacity(rendered.blocks.len());
+    for block in rendered.blocks {
+        let line_start = ansi_line_starts.len() as i32;
+        if block.kind == parser::ANSI {
+            ansi_line_starts.push(runs.len() as i32);
+            for span in &block.ansi {
+                if span.text.contains('\n') {
+                    ansi_line_starts.push(runs.len() as i32);
+                }
+                push_run(&mut runs, span);
+            }
+            ansi_line_starts.push(runs.len() as i32);
+        } else {
+            for span in &block.ansi {
+                push_run(&mut runs, span);
+            }
         }
-        if let Some(image) = load_image(&line.destination, images) {
-            let size = image.size();
-            line.image_width = size.width as i32;
-            line.image_height = size.height as i32;
-            line.image = image;
+        let table_cell_start = table_cells.len() as i32;
+        for cell in block.table_cells {
+            let image = if cell.image_source.is_empty() {
+                None
+            } else {
+                load_image(&cell.image_source, images)
+            };
+            let has_image = image.is_some();
+            let styled = if cell.styled.is_empty() {
+                StyledText::from_plain_text("")
+            } else {
+                StyledText::from_markdown(&cell.styled)
+                    .unwrap_or_else(|_| StyledText::from_plain_text(""))
+            };
+            table_cells.push(MarkdownTableCell {
+                styled,
+                raw: cell.raw.into(),
+                header: cell.header,
+                alignment: cell.alignment,
+                link: cell.link.into(),
+                image: image.unwrap_or_default(),
+                has_image,
+                image_source: cell.image_source.into(),
+                image_blocked: false,
+                image_error: false,
+            });
         }
+        let table_cell_count = table_cells.len() as i32 - table_cell_start;
+        let table_row_count = if block.table_columns > 0 {
+            table_cell_count / block.table_columns
+        } else {
+            0
+        };
+        let tab_item_start = tab_items.len() as i32;
+        let tab_item_count = block.tab_items.len() as i32;
+        tab_items.extend(block.tab_items.into_iter().map(|item| MarkdownTabItem {
+            title: item.title.into(),
+            index: item.index,
+            selected: item.selected,
+        }));
+        let image = if block.kind == parser::IMAGE && !block.source.is_empty() {
+            load_image(&block.source, images)
+        } else {
+            None
+        };
+        let (image_width, image_height) = image.as_ref().map_or((0, 0), |image| {
+            (image.size().width as i32, image.size().height as i32)
+        });
+        let styled = if block.styled.is_empty() {
+            StyledText::from_plain_text(&block.text)
+        } else {
+            StyledText::from_markdown(&block.styled)
+                .unwrap_or_else(|_| StyledText::from_plain_text(&block.text))
+        };
+        blocks.push(MarkdownBlock {
+            kind: block.kind,
+            level: block.level,
+            align: block.align,
+            indent: block.indent,
+            quote: block.quote,
+            grouped: block.group != 0,
+            group_first: block.group_first,
+            group_last: block.group_last,
+            text: block.text.into(),
+            styled,
+            anchor: block.anchor.into(),
+            link: block.link.into(),
+            control: block.control,
+            selected: block.selected,
+            checked: block.marker == "☑",
+            source: block.source.into(),
+            raw: block.raw.into(),
+            source_start: block.source_start as i32,
+            source_end: block.source_end as i32,
+            marker: block.marker.into(),
+            language: block.language.into(),
+            image: image.unwrap_or_default(),
+            image_width,
+            image_height,
+            image_width_request: block.image_width_request,
+            image_height_request: block.image_height_request,
+            image_width_percent: block.image_width_percent,
+            image_max_width: block.image_max_width,
+            image_max_height: block.image_max_height,
+            image_max_width_percent: block.image_max_width_percent,
+            run_start: 0,
+            run_count: 0,
+            line_start,
+            line_count: (ansi_line_starts.len() as i32 - line_start).saturating_sub(1),
+            table_cell_start,
+            table_cell_count,
+            table_columns: block.table_columns,
+            table_row_count,
+            tab_item_start,
+            tab_item_count,
+        });
     }
-    lines
+    Prepared {
+        blocks,
+        runs,
+        ansi_line_starts,
+        table_cells,
+        tab_items,
+    }
+}
+
+fn push_run(runs: &mut Vec<MarkdownRun>, span: &crate::services::markdown::AnsiSpan) {
+    runs.push(MarkdownRun {
+        text: span.text.clone().into(),
+        foreground: color(span.foreground),
+        background: color(span.background),
+        has_foreground: span.foreground.is_some(),
+        has_background: span.background.is_some(),
+        bold: span.bold,
+        dim: span.dim,
+        italic: span.italic,
+        underline: span.underline,
+        inverse: span.inverse,
+        hidden: span.hidden,
+        strike: span.strike,
+        overline: span.overline,
+    });
+}
+
+fn refresh(app: &AppWindow, state: &Rc<RefCell<ViewState>>) {
+    refresh_source(app, CHANGELOG, &state.borrow());
+}
+
+fn refresh_source(app: &AppWindow, source: &str, state: &ViewState) {
+    let prepared = prepare(source, IMAGES, state);
+    let markdown = app.global::<AboutMarkdown>();
+    markdown.set_blocks(ModelRc::new(VecModel::from(prepared.blocks)));
+    markdown.set_runs(ModelRc::new(VecModel::from(prepared.runs)));
+    markdown.set_ansi_line_starts(ModelRc::new(VecModel::from(prepared.ansi_line_starts)));
+    markdown.set_table_cells(ModelRc::new(VecModel::from(prepared.table_cells)));
+    markdown.set_tab_items(ModelRc::new(VecModel::from(prepared.tab_items)));
+}
+
+#[cfg(test)]
+pub(crate) fn preview(app: &AppWindow, source: Option<&str>) {
+    refresh_source(app, source.unwrap_or(CHANGELOG), &ViewState::default());
 }
 
 fn local_anchor(url: &str) -> Option<SharedString> {
@@ -77,7 +252,10 @@ fn local_anchor(url: &str) -> Option<SharedString> {
 }
 
 pub(crate) fn install(app: &AppWindow) {
-    app.global::<AboutMarkdown>().on_open_link(|url| {
+    let state = Rc::new(RefCell::new(ViewState::default()));
+    refresh(app, &state);
+    let markdown = app.global::<AboutMarkdown>();
+    markdown.on_open_link(|url| {
         if let Some(anchor) = local_anchor(&url) {
             return anchor;
         }
@@ -90,6 +268,25 @@ pub(crate) fn install(app: &AppWindow) {
         }
         SharedString::default()
     });
+    {
+        let weak = app.as_weak();
+        let state = state.clone();
+        markdown.on_toggle(move |control, collapsed| {
+            state.borrow_mut().collapsed.insert(control, collapsed);
+            if let Some(app) = weak.upgrade() {
+                refresh(&app, &state);
+            }
+        });
+    }
+    {
+        let weak = app.as_weak();
+        markdown.on_select_tab(move |control, tab| {
+            state.borrow_mut().tabs.insert(control, tab);
+            if let Some(app) = weak.upgrade() {
+                refresh(&app, &state);
+            }
+        });
+    }
 }
 
 #[cfg(test)]
@@ -100,11 +297,15 @@ mod tests {
     fn image_paths_and_anchors_remain_local() {
         assert_eq!(
             image_key("./images/a%20b.png#preview").as_deref(),
-            Some("images/a b.png")
+            Some("about/images/a b.png")
+        );
+        assert_eq!(
+            image_key("../icons/app.ico").as_deref(),
+            Some("icons/app.ico")
         );
         for path in [
-            "../outside.png",
-            "%2e%2e/outside.png",
+            "../../outside.png",
+            "%2e%2e/%2e%2e/outside.png",
             "C:/a.png",
             "//host/a.png",
             "https://example.com/a.png",
@@ -117,22 +318,52 @@ mod tests {
     #[test]
     fn missing_and_remote_images_keep_their_content() {
         for destination in ["missing.png", "https://example.com/picture.png"] {
-            let lines = parse(&format!("![替代文字]({destination})"));
-            assert_eq!(lines[0].kind, ChangeKind::Image);
-            assert_eq!(lines[0].text, "替代文字");
-            assert_eq!(lines[0].destination, destination);
-            assert_eq!(lines[0].image_width, 0);
+            let prepared = prepare(
+                &format!("![替代文字]({destination})"),
+                IMAGES,
+                &ViewState::default(),
+            );
+            assert_eq!(prepared.blocks[0].kind, parser::IMAGE);
+            assert_eq!(prepared.blocks[0].text, "替代文字");
+            assert_eq!(prepared.blocks[0].source, destination);
+            assert_eq!(prepared.blocks[0].image_width, 0);
         }
     }
 
     #[test]
     fn embedded_image_bytes_render_without_a_runtime_file() {
         let bytes = include_bytes!("../../../assets/icons/app-mark.png");
-        let lines = parse_images("![标志](./images/mark.png)", &[("images/mark.png", bytes)]);
-        assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].text, "标志");
-        assert_eq!(lines[0].image_width, 1024);
-        assert_eq!(lines[0].image_height, 1024);
-        assert_eq!(lines[0].image.size().width, 1024);
+        let prepared = prepare(
+            "![标志](../icons/mark.png)",
+            &[("icons/mark.png", bytes)],
+            &ViewState::default(),
+        );
+        assert_eq!(prepared.blocks.len(), 1);
+        assert_eq!(prepared.blocks[0].text, "标志");
+        assert_eq!(prepared.blocks[0].image_width, 1024);
+        assert_eq!(prepared.blocks[0].image_height, 1024);
+        assert_eq!(prepared.blocks[0].image.size().width, 1024);
+    }
+
+    #[test]
+    fn readonly_changelog_fixes_forum_and_ansi_enabled() {
+        let prepared = prepare(
+            "> [!NOTE]\n> 提示正文\n\n```ansi\n\\x1b[31m红\\x1b[0m\n```",
+            IMAGES,
+            &ViewState::default(),
+        );
+        assert!(
+            prepared
+                .blocks
+                .iter()
+                .any(|block| block.kind == parser::CALLOUT)
+        );
+        let ansi = prepared
+            .blocks
+            .iter()
+            .find(|block| block.kind == parser::ANSI)
+            .unwrap();
+        assert!(ansi.line_count > 0);
+        assert!(prepared.runs.iter().any(|run| run.has_foreground));
     }
 }

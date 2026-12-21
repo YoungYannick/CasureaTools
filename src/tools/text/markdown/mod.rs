@@ -1,17 +1,14 @@
-mod ansi;
-mod html;
-mod parser;
 mod svg;
-mod table;
 
-use self::parser::ViewState;
 use super::super::{Issue, Jobs, TEXT_LIMIT, decode, encode, model, save, tr};
 use crate::services::config::MarkdownSettings;
+use crate::services::markdown::{parser, table};
 use crate::tools::network::file_share::path::{open_verified, validate_component};
 use crate::{
     AppWindow, EditorBus, MarkdownBlock, MarkdownEdit, MarkdownRun, MarkdownTabItem,
     MarkdownTableCell, MarkdownTool, Tools,
 };
+use parser::ViewState;
 use percent_encoding::percent_decode_str;
 use reqwest::{
     Client, StatusCode,

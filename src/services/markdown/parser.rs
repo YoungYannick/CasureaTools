@@ -9,28 +9,28 @@ use std::{
     ops::Range,
 };
 
-pub(super) const MAX_CONTAINER_DEPTH: usize = 32;
+pub(crate) const MAX_CONTAINER_DEPTH: usize = 32;
 const MAX_BLOCKS: usize = 4096;
 const MAX_ANSI_SPANS: usize = 16_384;
 const MAX_TABLE_COLUMNS: usize = 64;
 const MAX_TABLE_CELLS: usize = 16_384;
 
-pub(super) const BODY: i32 = 0;
-pub(super) const HEADING: i32 = 1;
-pub(super) const CODE: i32 = 2;
-pub(super) const QUOTE: i32 = 3;
-pub(super) const LIST: i32 = 4;
-pub(super) const RULE: i32 = 5;
-pub(super) const TABLE: i32 = 6;
-pub(super) const CALLOUT: i32 = 7;
-pub(super) const DETAILS: i32 = 8;
-pub(super) const TAB: i32 = 9;
-pub(super) const IMAGE: i32 = 10;
-pub(super) const WARNING: i32 = 11;
-pub(super) const ANSI: i32 = 12;
+pub(crate) const BODY: i32 = 0;
+pub(crate) const HEADING: i32 = 1;
+pub(crate) const CODE: i32 = 2;
+pub(crate) const QUOTE: i32 = 3;
+pub(crate) const LIST: i32 = 4;
+pub(crate) const RULE: i32 = 5;
+pub(crate) const TABLE: i32 = 6;
+pub(crate) const CALLOUT: i32 = 7;
+pub(crate) const DETAILS: i32 = 8;
+pub(crate) const TAB: i32 = 9;
+pub(crate) const IMAGE: i32 = 10;
+pub(crate) const WARNING: i32 = 11;
+pub(crate) const ANSI: i32 = 12;
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct Block {
+pub(crate) struct Block {
     pub kind: i32,
     pub level: i32,
     pub align: i32,
@@ -64,7 +64,7 @@ pub(super) struct Block {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct TableCell {
+pub(crate) struct TableCell {
     pub styled: String,
     pub raw: String,
     pub header: bool,
@@ -75,27 +75,27 @@ pub(super) struct TableCell {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct TabButton {
+pub(crate) struct TabButton {
     pub title: String,
     pub index: i32,
     pub selected: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Failure;
+pub(crate) struct Failure;
 
 #[derive(Debug, Default)]
-pub(super) struct ViewState {
+pub(crate) struct ViewState {
     pub collapsed: HashMap<i32, bool>,
     pub tabs: HashMap<i32, i32>,
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Rendered {
+pub(crate) struct Rendered {
     pub blocks: Vec<Block>,
 }
 
-pub(super) fn parse(
+pub(crate) fn parse(
     source: &str,
     forum: bool,
     ansi_enabled: bool,
@@ -244,7 +244,7 @@ fn valid_container(
     }
 }
 
-pub(super) struct TabsInsertion {
+pub(crate) struct TabsInsertion {
     pub start: usize,
     pub end: usize,
     pub text: String,
@@ -268,7 +268,7 @@ fn with_colons(line: &str, columns: usize) -> String {
 }
 
 // 在已有容器内插入 Tabs 时，从内向外抬高外层围栏，确保新模板仍可使用 4／3 最小围栏
-pub(super) fn tabs_insertion(
+pub(crate) fn tabs_insertion(
     source: &str,
     start: usize,
     end: usize,

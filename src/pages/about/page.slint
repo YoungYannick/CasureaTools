@@ -1,8 +1,7 @@
 import { AboutSlint } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { Label, Surface, Panel } from "../../ui/controls.slint";
-import { ChangeLine } from "../../ui/models.slint";
-import { MarkdownView } from "markdown.slint";
+import { AboutMarkdownView } from "content.slint";
 
 export component AboutPage inherits Rectangle {
     in property <string> title;
@@ -10,7 +9,6 @@ export component AboutPage inherits Rectangle {
     in property <string> version;
     in property <string> channel;
     in property <string> build-id;
-    in property <[ChangeLine]> changelog;
     VerticalLayout {
         Label { text: root.title; font-size: Theme.type-heading; font-weight: Theme.weight-strong; height: 42px; }
         Rectangle { height: 4px; }
@@ -65,7 +63,7 @@ export component AboutPage inherits Rectangle {
         Panel {
             title: I18n.t("about.changelog");
             vertical-stretch: 1;
-            MarkdownView { blocks: root.changelog; }
+            AboutMarkdownView { vertical-stretch: 1; }
         }
         Rectangle {
             height: attribution.min-height;

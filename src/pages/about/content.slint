@@ -1,0 +1,25 @@
+import {
+    MarkdownBlock, MarkdownContent, MarkdownRun, MarkdownTabItem, MarkdownTableCell
+} from "../../ui/markdown.slint";
+
+export global AboutMarkdown {
+    in property <[MarkdownBlock]> blocks;
+    in property <[MarkdownRun]> runs;
+    in property <[int]> ansi-line-starts;
+    in property <[MarkdownTableCell]> table-cells;
+    in property <[MarkdownTabItem]> tab-items;
+    callback open-link(string) -> string;
+    callback toggle(int, bool);
+    callback select-tab(int, int);
+}
+
+export component AboutMarkdownView inherits MarkdownContent {
+    blocks: AboutMarkdown.blocks;
+    runs: AboutMarkdown.runs;
+    ansi-line-starts: AboutMarkdown.ansi-line-starts;
+    table-cells: AboutMarkdown.table-cells;
+    tab-items: AboutMarkdown.tab-items;
+    follow-link(url) => { return AboutMarkdown.open-link(url); }
+    toggle(control, collapsed) => { AboutMarkdown.toggle(control, collapsed); }
+    select-tab(control, index) => { AboutMarkdown.select-tab(control, index); }
+}
