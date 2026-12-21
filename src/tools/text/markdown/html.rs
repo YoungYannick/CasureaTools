@@ -499,17 +499,16 @@ fn normalize_boolean_attributes(source: &str) -> String {
             output.push_str(tag);
         } else {
             let mut expanded = tag.to_owned();
-            for attribute in ["open"] {
-                expanded = expanded
-                    .replace(
-                        &format!(" {attribute}>"),
-                        &format!(" {attribute}=\"{attribute}\">"),
-                    )
-                    .replace(
-                        &format!(" {attribute} "),
-                        &format!(" {attribute}=\"{attribute}\" "),
-                    );
-            }
+            let attribute = "open";
+            expanded = expanded
+                .replace(
+                    &format!(" {attribute}>"),
+                    &format!(" {attribute}=\"{attribute}\">"),
+                )
+                .replace(
+                    &format!(" {attribute} "),
+                    &format!(" {attribute}=\"{attribute}\" "),
+                );
             output.push_str(&expanded);
         }
         cursor = end;

@@ -1385,20 +1385,19 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             self.document.state,
             self.document.forum,
             self.document.ansi,
-        ) {
-            if !blocks.is_empty() {
-                if let (Some(base), Some(raw_source)) = (self.base, self.source.get(range.clone()))
-                    && let Some(first) = blocks.first_mut()
-                {
-                    first.source_start = base + range.start;
-                    first.source_end = base + range.end;
-                    first.raw = raw_source.to_owned();
-                }
-                for block in blocks {
-                    self.document.push(block)?;
-                }
-                return Ok(());
+        ) && !blocks.is_empty()
+        {
+            if let (Some(base), Some(raw_source)) = (self.base, self.source.get(range.clone()))
+                && let Some(first) = blocks.first_mut()
+            {
+                first.source_start = base + range.start;
+                first.source_end = base + range.end;
+                first.raw = raw_source.to_owned();
             }
+            for block in blocks {
+                self.document.push(block)?;
+            }
+            return Ok(());
         }
         let block = Block {
             kind: BODY,
