@@ -49,6 +49,7 @@ fn endpoints(udp: bool, v6: bool) -> Result<Vec<Endpoint>, ()> {
     for _ in 0..4 {
         let mut size = size_of_val(data.as_slice()) as u32;
         let ptr = (!data.is_empty()).then(|| data.as_mut_ptr().cast());
+        // SAFETY: ptr 仅在 data 非空时指向可写容量，size 与容量一致且系统可回写所需大小
         let code = unsafe {
             if udp {
                 GetExtendedUdpTable(ptr, &mut size, false, family, UDP_TABLE_OWNER_PID, 0)
@@ -77,6 +78,7 @@ fn endpoints(udp: bool, v6: bool) -> Result<Vec<Endpoint>, ()> {
                 let body = data
                     .get(offset_of!($table, table) / size_of::<u32>()..)
                     .ok_or(())?;
+                // SAFETY: 端口表只含无符号整数，表头偏移与 u32 缓冲区满足行对齐，前缀和计数会在使用前核对
                 let (prefix, rows, _) = unsafe { body.align_to::<$row>() };
                 if !prefix.is_empty() || count > rows.len() {
                     return Err(());
@@ -143,18 +145,21 @@ fn timestamp(time: FILETIME) -> u64 {
 
 fn started(process: HANDLE) -> Option<u64> {
     let [mut start, mut end, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: process 是 OpenProcess 返回的有效句柄，四个 FILETIME 输出均可写
     unsafe { GetProcessTimes(process, &mut start, &mut end, &mut kernel, &mut user) }.ok()?;
     (timestamp(end) == 0).then(|| timestamp(start))
 }
 
 fn noncritical(process: HANDLE) -> bool {
     let mut critical = BOOL::default();
+    // SAFETY: process 是有效进程句柄，critical 是可写输出引用
     unsafe { IsProcessCritical(process, &mut critical) }.is_ok() && !critical.as_bool()
 }
 
 fn process_path(process: HANDLE) -> Option<String> {
     let mut buffer = vec![0u16; 32768];
     let mut size = buffer.len() as u32;
+    // SAFETY: process 是有效进程句柄，buffer 可写且容量与传入长度一致
     unsafe {
         QueryFullProcessImageNameW(
             process,
@@ -174,6 +179,7 @@ struct Process {
 }
 
 fn process_info(pid: u32, snapshot: u64) -> Option<Process> {
+    // SAFETY: OpenProcess 成功后返回的句柄交给 Owned，离开作用域时只关闭一次
     let process =
         unsafe { Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?) };
     let start = started(*process)?;
@@ -188,6 +194,7 @@ fn process_info(pid: u32, snapshot: u64) -> Option<Process> {
 
 // 返回值中的布尔值标记是否缺少部分协议或地址族的端口表
 pub(crate) fn local_ports() -> Result<(Vec<LocalPort>, bool), ()> {
+    // SAFETY: 函数不接收指针参数，直接返回当前系统时间
     let snapshot = timestamp(unsafe { GetSystemTimeAsFileTime() });
     let mut missing = 0;
     let mut entries = Vec::new();
@@ -244,6 +251,7 @@ pub(crate) fn terminate_owner(owner: &LocalPort) -> Result<(), TerminateError> {
     }
     // 校验与结束操作使用同一进程句柄，防止确认期间 PID 被复用
     let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE;
+    // SAFETY: OpenProcess 成功后返回的句柄交给 Owned，离开作用域时只关闭一次
     let process = unsafe { Owned::new(OpenProcess(access, false, owner.pid).map_err(failure)?) };
     if started(*process) != owner.started || process_path(*process).as_ref() != Some(&owner.path) {
         return Err(TerminateError::Changed);
@@ -259,7 +267,9 @@ pub(crate) fn terminate_owner(owner: &LocalPort) -> Result<(), TerminateError> {
     if !noncritical(*process) {
         return Err(TerminateError::Denied);
     }
+    // SAFETY: process 已核对 PID、路径和启动时间，并包含 PROCESS_TERMINATE 权限
     unsafe { TerminateProcess(*process, 1) }.map_err(failure)?;
+    // SAFETY: process 包含 PROCESS_SYNCHRONIZE 且仍在 Owned 生命周期内
     if unsafe { WaitForSingleObject(*process, 2000) } != WAIT_OBJECT_0 {
         return Err(TerminateError::Failed);
     }

@@ -55,11 +55,13 @@ fn restrict(file: &tempfile::NamedTempFile) -> windows::core::Result<()> {
     struct Allocation(HLOCAL);
     impl Drop for Allocation {
         fn drop(&mut self) {
+            // SAFETY: self.0 来自 LocalFree 负责释放的 Win32 分配，且 Allocation 只析构一次
             unsafe {
                 let _ = LocalFree(Some(self.0));
             }
         }
     }
+    // SAFETY: 句柄、缓冲区和描述符都来自对应 Win32 查询，长度与对齐满足接口要求，取得的资源分别由 CloseHandle 和 Allocation 释放
     unsafe {
         let mut token = HANDLE::default();
         OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;

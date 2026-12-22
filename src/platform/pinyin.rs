@@ -38,7 +38,7 @@ mod icu {
             // 仅使用系统自带的 ICU，缺少转换接口时仍能按原文检索
             let id: Vec<u16> = "Han-Latin; Latin-ASCII".encode_utf16().collect();
             let mut status = 0;
-            // 函数签名对应 ICU 的 C 接口，库的生命周期覆盖转换器及其析构
+            // SAFETY: 系统 ICU 接口与声明签名一致，库的生命周期覆盖转换器及其析构，常量转换器名长度未超过 i32
             unsafe {
                 let library =
                     Library::load_with_flags("icu.dll", LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
@@ -74,7 +74,7 @@ mod icu {
             let capacity = length.checked_mul(8)?.checked_add(1)?;
             buffer.resize(capacity as usize, 0);
             let mut status = 0;
-            // 原地转换，容量和有效长度均按 UTF-16 编码单元传递
+            // SAFETY: 转换器句柄有效，缓冲区可写容量与 capacity 一致，长度和限制均为有效 UTF-16 长度
             unsafe {
                 (self.convert)(
                     self.handle,
@@ -96,6 +96,7 @@ mod icu {
 
     impl Drop for Converter {
         fn drop(&mut self) {
+            // SAFETY: 句柄来自 utrans_openU 且只在析构时关闭一次，此时库仍由结构体持有
             unsafe { (self.close)(self.handle) };
         }
     }

@@ -1603,9 +1603,11 @@ mod winit_theme_workaround {
             return;
         };
         let hwnd = HWND(raw.hwnd.get() as _);
+        // SAFETY: 句柄来自当前窗口，调用前只读取其窗口状态
         if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
             return;
         }
+        // SAFETY: 已确认窗口有效，新过程与程序同生命周期，原过程由系统返回并保存
         let previous = unsafe {
             SetWindowLongPtrW(
                 hwnd,
@@ -1637,10 +1639,14 @@ mod winit_theme_workaround {
 
         let pointer = SYSTEM_THEME_HOOK.load(std::sync::atomic::Ordering::Acquire);
         if pointer.is_null() {
+            // SAFETY: 回调参数由 Windows 传入，空钩子时直接交给系统默认过程处理
             return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
         }
+        // SAFETY: 钩子只注册一次，指向 Box 泄漏且进程存活期间不会被释放
         let hook = unsafe { &*pointer };
+        // SAFETY: previous 由 SetWindowLongPtrW 返回，是同一窗口原窗口过程地址
         let previous = unsafe { std::mem::transmute::<isize, WNDPROC>(hook.previous) };
+        // SAFETY: previous 为系统返回的有效过程地址，回调参数原样来自窗口消息
         let result = unsafe { CallWindowProcW(previous, hwnd, message, wparam, lparam) };
         if message == WM_SETTINGCHANGE
             && let Some(app) = hook.app.upgrade()
@@ -1660,6 +1666,7 @@ mod winit_theme_workaround {
 
         let mut light = 0u32;
         let mut size = size_of::<u32>() as u32;
+        // SAFETY: 输出缓冲区与字节长度匹配，只接收一个 DWORD 注册表值
         unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,

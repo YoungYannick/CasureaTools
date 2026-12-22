@@ -11,12 +11,14 @@ struct Devices(HDEVINFO);
 impl Drop for Devices {
     fn drop(&mut self) {
         // 句柄只由枚举函数创建，遍历结束后释放一次
+        // SAFETY: self.0 由 SetupDiGetClassDevsW 返回且只释放一次
         let _ = unsafe { SetupDiDestroyDeviceInfoList(self.0) };
     }
 }
 
 fn enumerate(class: GUID, include: impl Fn(&str, &str) -> bool) -> Vec<String> {
     // 仅枚举当前存在的设备，不依赖网线是否已连接
+    // SAFETY: GUID 在调用期间有效，未传入父窗口且只读取当前设备信息集
     let Ok(list) =
         (unsafe { SetupDiGetClassDevsW(Some(&class), PCWSTR::null(), None, DIGCF_PRESENT) })
     else {
@@ -30,10 +32,12 @@ fn enumerate(class: GUID, include: impl Fn(&str, &str) -> bool) -> Vec<String> {
             ..Default::default()
         };
         // 结构的长度和指针对应同一设备列表，返回失败表示枚举结束
+        // SAFETY: list 是有效设备信息集，device 已设置结构大小且每轮重新初始化
         if unsafe { SetupDiEnumDeviceInfo(list.0, index, &mut device) }.is_err() {
             break;
         }
         let mut id = [0u16; 256];
+        // SAFETY: list 与 device 有效，256 项 UTF-16 缓冲区足以容纳设备实例标识
         if unsafe { SetupDiGetDeviceInstanceIdW(list.0, &device, Some(&mut id), None) }.is_err() {
             continue;
         }
@@ -51,6 +55,7 @@ fn device_name(list: HDEVINFO, device: &SP_DEVINFO_DATA) -> Option<String> {
     for key in [SPDRP_FRIENDLYNAME, SPDRP_DEVICEDESC] {
         let mut bytes = [0u8; 2048];
         // 两种设备名属性均为以零结尾的 UTF-16 字符串，按字节读以免对齐错误
+        // SAFETY: list 与 device 有效，bytes 可写且长度由切片确定，所查属性为字符串
         if unsafe {
             SetupDiGetDeviceRegistryPropertyW(list, device, key, None, Some(&mut bytes), None)
         }

@@ -19,7 +19,7 @@ pub(crate) fn show_maximized(window: &Window) {
             length: size_of::<WINDOWPLACEMENT>() as u32,
             ..Default::default()
         };
-        // 句柄来自当前线程持有的窗口，读写期间窗口与结构体都有效
+        // SAFETY: 句柄来自当前线程持有的窗口，读写期间窗口与结构体都有效
         unsafe {
             if GetWindowPlacement(hwnd, &mut placement).is_ok() {
                 placement.showCmd = SW_SHOWMAXIMIZED.0 as u32;

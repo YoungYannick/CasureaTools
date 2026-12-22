@@ -4,11 +4,13 @@ use crate::platform::system_info::{HardwareSnapshot, MemoryModule, clean};
 
 pub(super) fn populate(info: &mut HardwareSnapshot) {
     // 先读取所需长度，再交给系统同样大小的可写缓冲区
+    // SAFETY: 空缓冲区请求只查询所需字节数，不读写调用方内存
     let len = unsafe { GetSystemFirmwareTable(RSMB, 0, None) };
     if !(8..=16 * 1024 * 1024).contains(&len) {
         return;
     }
     let mut bytes = vec![0; len as usize];
+    // SAFETY: bytes 长度来自前一次调用且可写，容量参数与实际切片长度一致
     if unsafe { GetSystemFirmwareTable(RSMB, 0, Some(&mut bytes)) } == len {
         parse(&bytes[8..], info);
     }

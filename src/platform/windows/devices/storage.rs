@@ -11,6 +11,7 @@ use windows::core::PCWSTR;
 
 pub(in crate::platform::windows) fn disks() -> Vec<Disk> {
     // 设备接口和设备节点配对查询，重名或热插拔不依赖设备排序
+    // SAFETY: GUID 在调用期间有效，未传入父窗口且只枚举当前磁盘设备接口
     let Ok(list) = (unsafe {
         SetupDiGetClassDevsW(
             Some(&GUID_DEVINTERFACE_DISK),
@@ -28,6 +29,7 @@ pub(in crate::platform::windows) fn disks() -> Vec<Disk> {
             cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
             ..Default::default()
         };
+        // SAFETY: list 是有效设备信息集，interface 已设置结构大小且索引逐项递增
         if unsafe {
             SetupDiEnumDeviceInterfaces(
                 list.0,
@@ -51,6 +53,7 @@ pub(in crate::platform::windows) fn disks() -> Vec<Disk> {
         let detail = buffer
             .as_mut_ptr()
             .cast::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>();
+        // SAFETY: u64 数组满足结构对齐，首字段已写入大小，输出缓冲区长度按字节传入
         if unsafe {
             SetupDiGetDeviceInterfaceDetailW(
                 list.0,
@@ -94,6 +97,7 @@ fn query_properties(path: &str, disk: &mut Disk) {
     let mut bytes = 0;
     let mut geometry = DISK_GEOMETRY_EX::default();
     // 句柄由 file 管理，查询为同步调用，输出不超过结构大小
+    // SAFETY: handle 由仍存活的 file 持有，geometry 可写且传入长度与结构大小一致
     if unsafe {
         DeviceIoControl(
             handle,
@@ -119,6 +123,7 @@ fn query_properties(path: &str, disk: &mut Disk) {
     let mut result = [0u8; size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>()];
     let flag = offset_of!(DEVICE_SEEK_PENALTY_DESCRIPTOR, IncursSeekPenalty);
     // 只有驱动返回完整寻道标记才判断介质类型
+    // SAFETY: query 与 result 在调用期间有效，输入和输出长度均与各自结构匹配
     if unsafe {
         DeviceIoControl(
             handle,

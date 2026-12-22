@@ -47,9 +47,11 @@ impl WindowPicker {
             return Err("window_info.capture");
         };
         let own = HWND(handle.hwnd.get() as _);
+        // SAFETY: 句柄来自当前窗口，系统调用只读取其窗口状态
         if own.0.is_null() || !unsafe { IsWindow(Some(own)) }.as_bool() {
             return Err("window_info.capture");
         }
+        // SAFETY: 已确认 own 是有效窗口句柄，捕获会在对应选择器结束时释放
         unsafe {
             SetCapture(own);
         }
@@ -97,6 +99,7 @@ impl WindowPicker {
         if let Some((_, rect)) = self.highlight.take() {
             draw_focus(&rect);
         }
+        // SAFETY: 捕获由对应 WindowPicker 启动，释放操作在结束路径中只执行一次
         unsafe {
             let _ = ReleaseCapture();
         }
@@ -184,15 +187,18 @@ fn related_windows(hwnd: HWND) -> Vec<HWND> {
     let mut push = |window: HWND| {
         if !window.0.is_null()
             && window != hwnd
+            // SAFETY: 候选句柄来自系统窗口关系查询，IsWindow 只验证其是否仍有效
             && unsafe { IsWindow(Some(window)) }.as_bool()
             && !windows.contains(&window)
         {
             windows.push(window);
         }
     };
+    // SAFETY: hwnd 来自当前检查的窗口，函数只读取其父窗口句柄
     if let Ok(parent) = unsafe { GetParent(hwnd) } {
         push(parent);
     }
+    // SAFETY: hwnd 来自当前检查的窗口，函数只查询其根所有者
     push(unsafe { GetAncestor(hwnd, GA_ROOTOWNER) });
     windows
 }
@@ -208,20 +214,28 @@ fn bracket_values(values: impl IntoIterator<Item = String>) -> String {
 
 pub(crate) fn inspect_window(value: usize, hexadecimal: bool) -> Result<WindowInfo, &'static str> {
     let hwnd = HWND(value as _);
+    // SAFETY: 调用方提供待检查窗口句柄，IsWindow 只验证其是否有效
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
         return Err("window_info.destroyed");
     }
     let mut process_id = 0;
+    // SAFETY: hwnd 已确认有效，process_id 是可写输出引用
     let thread_id = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process_id)) };
     if thread_id == 0 || process_id == 0 {
         return Err("window_info.destroyed");
     }
 
+    // SAFETY: hwnd 已确认有效，只读取窗口实例句柄
     let instance = unsafe { GetWindowLongPtrW(hwnd, GWLP_HINSTANCE) } as usize;
+    // SAFETY: hwnd 已确认有效，只读取窗口所属类模块
     let class_module = unsafe { GetClassLongPtrW(hwnd, GCL_HMODULE) } as usize;
+    // SAFETY: hwnd 已确认有效，只读取窗口类原子值
     let class_atom = unsafe { GetClassLongPtrW(hwnd, GCW_ATOM) };
+    // SAFETY: hwnd 已确认有效，只读取窗口样式
     let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as usize;
+    // SAFETY: hwnd 已确认有效，只读取扩展窗口样式
     let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as usize;
+    // SAFETY: hwnd 已确认有效，只读取窗口标识
     let window_id = unsafe { GetWindowLongPtrW(hwnd, GWLP_ID) } as usize;
     let mut info = WindowInfo {
         handle: format_number(value, 8, hexadecimal),
@@ -277,12 +291,15 @@ pub(crate) fn inspect_window(value: usize, hexadecimal: bool) -> Result<WindowIn
 }
 
 fn key_down(key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
+    // SAFETY: 函数没有指针参数，只查询虚拟键状态
     unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
 }
 
 fn cursor_target(top_only: bool) -> Option<HWND> {
     let mut point = POINT::default();
+    // SAFETY: point 是可写输出引用，调用只读取当前光标位置
     unsafe { GetCursorPos(&mut point) }.ok()?;
+    // SAFETY: point 已由系统写入，函数只按坐标查询所在窗口
     normalize_target(unsafe { WindowFromPoint(point) }, top_only)
 }
 
@@ -291,14 +308,17 @@ fn resolve_ancestor(mut hwnd: HWND, top_only: bool) -> Option<HWND> {
         return None;
     }
     if top_only {
+        // SAFETY: hwnd 非空，函数只查询其根祖先句柄
         hwnd = unsafe { GetAncestor(hwnd, GA_ROOT) };
     }
+    // SAFETY: 候选句柄来自系统窗口查询，IsWindow 只验证其是否仍有效
     (!hwnd.0.is_null() && unsafe { IsWindow(Some(hwnd)) }.as_bool()).then_some(hwnd)
 }
 
 fn normalize_target(hwnd: HWND, top_only: bool) -> Option<HWND> {
     let hwnd = resolve_ancestor(hwnd, top_only)?;
     let mut process_id = 0;
+    // SAFETY: hwnd 已通过 IsWindow 检查，process_id 是可写输出引用
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut process_id));
     }
@@ -307,13 +327,16 @@ fn normalize_target(hwnd: HWND, top_only: bool) -> Option<HWND> {
 
 fn window_rect(hwnd: HWND) -> Option<(HWND, RECT)> {
     let mut rect = RECT::default();
+    // SAFETY: hwnd 来自已确认的候选窗口，rect 是可写输出引用
     unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
     Some((hwnd, rect))
 }
 
 fn draw_focus(rect: &RECT) {
+    // SAFETY: GetDC 没有输入指针，返回设备上下文后会在下面成对释放
     let dc = unsafe { GetDC(None) };
     if !dc.0.is_null() {
+        // SAFETY: dc 非空且由 GetDC 返回，rect 在调用期间有效，释放后不再使用 dc
         unsafe {
             let _ = DrawFocusRect(dc, rect);
             ReleaseDC(None, dc);
@@ -322,27 +345,32 @@ fn draw_focus(rect: &RECT) {
 }
 
 fn window_text(hwnd: HWND) -> String {
+    // SAFETY: hwnd 是待读取的窗口句柄，函数只查询标题长度
     let length = unsafe { GetWindowTextLengthW(hwnd) };
     if length <= 0 {
         return String::new();
     }
     let mut buffer = vec![0u16; length as usize + 1];
+    // SAFETY: buffer 长度由标题长度加一得到，系统写入不会超过其容量
     let copied = unsafe { GetWindowTextW(hwnd, &mut buffer) }.max(0) as usize;
     wide(&buffer[..copied])
 }
 
 fn class_name(hwnd: HWND) -> String {
     let mut buffer = [0u16; 256];
+    // SAFETY: buffer 是可写的 256 项 UTF-16 缓冲区，写入长度由系统限制
     let copied = unsafe { GetClassNameW(hwnd, &mut buffer) }.max(0) as usize;
     wide(&buffer[..copied])
 }
 
 fn process_info(process_id: u32) -> Option<(String, String)> {
+    // SAFETY: OpenProcess 成功后返回的句柄交给 Owned，离开作用域时只关闭一次
     let process = unsafe {
         Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id).ok()?)
     };
     let mut buffer = vec![0u16; 32_768];
     let mut size = buffer.len() as u32;
+    // SAFETY: process 是有效进程句柄，buffer 可写且容量与传入长度一致
     unsafe {
         QueryFullProcessImageNameW(
             *process,
@@ -367,6 +395,7 @@ fn window_module_path(
     instance: usize,
 ) -> Option<String> {
     let mut buffer = vec![0u16; 32_768];
+    // SAFETY: buffer 可写且容量足够，系统最多写入传入的 UTF-16 单元数
     let copied = unsafe { GetWindowModuleFileNameW(hwnd, &mut buffer) };
     if copied != 0 && copied < buffer.len() as u32 {
         return Some(wide(&buffer[..copied as usize]));
@@ -378,14 +407,17 @@ fn process_module_path(process_id: u32, base: usize) -> Option<String> {
     if base == 0 {
         return None;
     }
+    // SAFETY: 进程快照调用只读取指定进程的模块，成功返回的句柄随后交给 Owned
     let snapshot = unsafe {
         CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, process_id).ok()?
     };
+    // SAFETY: snapshot 是成功返回的工具帮助快照句柄，交给 Owned 后只关闭一次
     let snapshot = unsafe { Owned::new(snapshot) };
     let mut entry = MODULEENTRY32W {
         dwSize: std::mem::size_of::<MODULEENTRY32W>() as u32,
         ..Default::default()
     };
+    // SAFETY: snapshot 有效，entry 已设置结构大小并可写
     if unsafe { Module32FirstW(*snapshot, &mut entry) }.is_err() {
         return None;
     }
@@ -394,6 +426,7 @@ fn process_module_path(process_id: u32, base: usize) -> Option<String> {
             let path = wide(&entry.szExePath);
             return (!path.is_empty()).then_some(path);
         }
+        // SAFETY: snapshot 仍由 Owned 持有，entry 保持有效且可被下一次枚举覆盖
         if unsafe { Module32NextW(*snapshot, &mut entry) }.is_err() {
             return None;
         }
@@ -406,6 +439,7 @@ fn module_path(instance: usize) -> Option<String> {
     }
     let module = HMODULE(instance as _);
     let mut buffer = vec![0u16; 32_768];
+    // SAFETY: buffer 可写且容量足够，系统最多写入传入的 UTF-16 单元数
     let copied = unsafe { GetModuleFileNameW(Some(module), &mut buffer) };
     (copied != 0 && copied < buffer.len() as u32).then(|| wide(&buffer[..copied as usize]))
 }
@@ -432,6 +466,7 @@ mod tests {
         wparam: windows::Win32::Foundation::WPARAM,
         lparam: windows::Win32::Foundation::LPARAM,
     ) -> windows::Win32::Foundation::LRESULT {
+        // SAFETY: 回调参数由 Windows 传入，未处理的消息原样交给系统默认过程
         unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
     }
 
@@ -457,6 +492,7 @@ mod tests {
 
     #[test]
     fn reads_parent_child_and_module_without_using_process_path_as_module() {
+        // SAFETY: 空模块名请求当前可执行模块句柄，不需要额外输入指针
         let module = unsafe { GetModuleHandleW(None) }.unwrap();
         assert!(
             process_module_path(std::process::id(), module.0 as usize)
@@ -467,6 +503,7 @@ mod tests {
         let expected_class = class.to_string();
         let title = HSTRING::from("Window Inspector Test");
         let class_ptr = PCWSTR(class.as_ptr());
+        // SAFETY: 类名、窗口过程和当前模块实例在调用期间有效
         let class_atom = unsafe {
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
@@ -476,6 +513,7 @@ mod tests {
             })
         };
         assert_ne!(class_atom, 0);
+        // SAFETY: 已注册的类名与实例有效，创建参数在调用期间保持存活
         let parent = unsafe {
             CreateWindowExW(
                 Default::default(),
@@ -493,6 +531,7 @@ mod tests {
             )
         }
         .unwrap();
+        // SAFETY: 父窗口句柄有效，子窗口沿用同一已注册类名与实例
         let child = unsafe {
             CreateWindowExW(
                 Default::default(),
@@ -541,6 +580,7 @@ mod tests {
         assert_eq!(normalize_target(child, false), Some(child));
         assert_eq!(normalize_target(child, true), Some(parent));
         assert_eq!(normalize_target(HWND::default(), false), None);
+        // SAFETY: child 是刚创建且尚未销毁的窗口句柄
         unsafe {
             let _ = DestroyWindow(child);
         }
@@ -550,6 +590,7 @@ mod tests {
             Err("window_info.destroyed")
         ));
 
+        // SAFETY: parent 是刚创建且尚未销毁的窗口句柄，class_ptr 与 instance 对应已注册类
         unsafe {
             let _ = DestroyWindow(parent);
             let _ = UnregisterClassW(class_ptr, Some(instance));
@@ -561,6 +602,7 @@ mod tests {
         if std::env::var_os("CTS_WINDOW_INFO_HELPER").is_none() {
             return;
         }
+        // SAFETY: 空模块名请求当前可执行模块句柄，不需要额外输入指针
         let module = unsafe { GetModuleHandleW(None) }.unwrap();
         let instance = windows::Win32::Foundation::HINSTANCE(module.0);
         let class = HSTRING::from(format!(
@@ -569,6 +611,7 @@ mod tests {
         ));
         let title = HSTRING::from("Window Inspector Cross Process Test");
         let class_ptr = PCWSTR(class.as_ptr());
+        // SAFETY: 类名、窗口过程和当前模块实例在调用期间有效
         let class_atom = unsafe {
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
@@ -578,6 +621,7 @@ mod tests {
             })
         };
         assert_ne!(class_atom, 0);
+        // SAFETY: 已注册的类名与实例有效，创建参数在调用期间保持存活
         let window = unsafe {
             CreateWindowExW(
                 Default::default(),
@@ -598,6 +642,7 @@ mod tests {
         println!("WINDOW_INFO_HELPER_HWND={}", window.0 as usize);
         std::io::stdout().flush().unwrap();
         std::thread::sleep(std::time::Duration::from_secs(10));
+        // SAFETY: window 是刚创建且尚未销毁的窗口句柄，class_ptr 与 instance 对应已注册类
         unsafe {
             let _ = DestroyWindow(window);
             let _ = UnregisterClassW(class_ptr, Some(instance));

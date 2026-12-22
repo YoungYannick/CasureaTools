@@ -12,11 +12,14 @@ use wmi::WMIConnection;
 
 pub(super) fn populate(info: &mut HardwareSnapshot) {
     // DXGI 提供指针宽度的显存容量，避免截断超过 4 GB 的显存
+    // SAFETY: 调用没有外部指针参数，成功后返回由引用计数管理的 DXGI 工厂
     if let Ok(factory) = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() } {
         for i in 0.. {
+            // SAFETY: factory 是有效 DXGI 接口，首次枚举失败即结束循环
             let Ok(adapter) = (unsafe { factory.EnumAdapters1(i) }) else {
                 break;
             };
+            // SAFETY: adapter 是有效 DXGI 接口，只把描述写入返回值结构
             let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {
                 continue;
             };
@@ -74,6 +77,7 @@ fn monitor_info(key: &str) -> Option<(String, Option<f64>)> {
     let mut bytes = [0u8; 4096];
     let mut length = bytes.len() as u32;
     // 传入的字节数与输出缓冲区大小相同，仅接收二进制值
+    // SAFETY: bytes 可写且容量与字节长度一致，只接收 EDID 二进制值
     unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
@@ -127,6 +131,7 @@ fn active_displays(sizes: &HashMap<String, f64>) -> Vec<Display> {
         let mut paths_count = 0;
         let mut modes_count = 0;
         let flags = QDC_ONLY_ACTIVE_PATHS;
+        // SAFETY: 两个计数指针都是有效可写引用，只查询活动路径所需容量
         if unsafe { GetDisplayConfigBufferSizes(flags, &mut paths_count, &mut modes_count) }
             != ERROR_SUCCESS
             || paths_count == 0
@@ -137,6 +142,7 @@ fn active_displays(sizes: &HashMap<String, f64>) -> Vec<Display> {
         let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); paths_count as usize];
         let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); modes_count as usize];
         // 两个输出数组的分配长度与传入系统的计数一致
+        // SAFETY: 两个数组按系统返回的计数分配并可写，计数字段与容量一致
         let status = unsafe {
             QueryDisplayConfig(
                 flags,
@@ -170,6 +176,7 @@ fn active_displays(sizes: &HashMap<String, f64>) -> Vec<Display> {
                 };
                 // header 为请求结构首字段，大小和请求类型与整个结构一致
                 let mut display = Display::default();
+                // SAFETY: header 的类型、大小和适配器标识已按目标设备名称请求初始化
                 if unsafe { DisplayConfigGetDeviceInfo(&mut device.header) } == 0 {
                     display.name = wide(&device.monitorFriendlyDeviceName);
                     if let Some(key) = monitor_key(&wide(&device.monitorDevicePath)) {
@@ -186,12 +193,14 @@ fn active_displays(sizes: &HashMap<String, f64>) -> Vec<Display> {
                 }
                 // 未启用虚拟模式标志，此联合体以 modeInfoIdx 表示当前源模式
                 let source = &path.sourceInfo;
+                // SAFETY: 路径由 QueryDisplayConfig 返回且未启用虚拟模式，联合体使用 modeInfoIdx 分支
                 let index = unsafe { source.Anonymous.modeInfoIdx } as usize;
                 if let Some(mode) = modes.get(index)
                     && mode.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE
                     && mode.id == source.id
                     && mode.adapterId == source.adapterId
                 {
+                    // SAFETY: 已核对模式类型、编号与适配器标识，联合体使用 sourceMode 分支
                     let mode = unsafe { mode.Anonymous.sourceMode };
                     display.mode = format!("{} × {}", mode.width, mode.height);
                     let rate = target.refreshRate;

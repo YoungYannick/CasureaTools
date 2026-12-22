@@ -283,7 +283,7 @@ fn final_path(file: &File) -> io::Result<PathBuf> {
         },
     };
     let mut buffer = vec![0u16; 32_768];
-    // 安全：句柄属于当前打开的文件，缓冲区在整个调用期间均可写
+    // SAFETY: 句柄属于当前打开的文件，缓冲区在整个调用期间均可写
     let length = unsafe {
         GetFinalPathNameByHandleW(
             HANDLE(file.as_raw_handle() as _),
@@ -342,7 +342,7 @@ fn list_directory(file: &File) -> Result<Vec<DirectoryEntry>, ()> {
     let mut storage = vec![0u64; 16 * 1024 / size_of::<u64>()];
     let mut entries = Vec::new();
     loop {
-        // 安全：按 u64 对齐的缓冲区长度与传入的字节数一致
+        // SAFETY: 句柄属于当前打开的目录，u64 缓冲区对齐且字节长度与容量一致
         let result = unsafe {
             GetFileInformationByHandleEx(
                 handle,
@@ -363,7 +363,7 @@ fn list_directory(file: &File) -> Result<Vec<DirectoryEntry>, ()> {
             if offset + size_of::<FILE_ID_BOTH_DIR_INFO>() > bytes {
                 return Err(());
             }
-            // 安全：已检查边界，结构体在 u64 缓冲区中满足对齐要求
+            // SAFETY: 已检查边界，结构体在 u64 缓冲区中满足对齐要求
             let info: FILE_ID_BOTH_DIR_INFO =
                 unsafe { ptr::read_unaligned(storage.as_ptr().cast::<u8>().add(offset).cast()) };
             let name_bytes = info.FileNameLength as usize;
@@ -374,7 +374,7 @@ fn list_directory(file: &File) -> Result<Vec<DirectoryEntry>, ()> {
             if name_offset + name_bytes > bytes {
                 return Err(());
             }
-            // 安全：UTF-16 文件名完全位于已返回的缓冲区范围内
+            // SAFETY: UTF-16 文件名完全位于已返回缓冲区，长度为偶数且起始地址满足对齐
             let name = unsafe {
                 std::slice::from_raw_parts(
                     storage.as_ptr().cast::<u8>().add(name_offset).cast::<u16>(),
