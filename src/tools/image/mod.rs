@@ -3,6 +3,7 @@ mod files;
 
 use crate::services::config::{ImageSettings, LogLevel, ToolPreferences};
 use crate::services::jobs::Jobs;
+use crate::services::lock_unpoisoned;
 use crate::tools::{Issue, model, read, tr};
 use crate::{AppWindow, ImageBatch, ImageOptions, ImageSession, PictureRow};
 use image::{RgbaImage, imageops};
@@ -300,7 +301,7 @@ fn present(app: &AppWindow, index: usize, state: &Batch) {
 
 fn stop(app: &AppWindow, jobs: &Jobs, index: usize, shared: &Shared) {
     {
-        let mut s = shared.lock().unwrap();
+        let mut s = lock_unpoisoned(shared);
         if s.saving {
             s.stopping = true;
             s.message = Some(Issue::new("image.stopping"));
@@ -311,7 +312,7 @@ fn stop(app: &AppWindow, jobs: &Jobs, index: usize, shared: &Shared) {
     for phase in ["import", "process", "preview", "save", "extract"] {
         jobs.cancel(&job(index, phase));
     }
-    let mut s = shared.lock().unwrap();
+    let mut s = lock_unpoisoned(shared);
     s.generation += 1;
     s.busy = false;
     s.importing = false;
@@ -328,7 +329,7 @@ fn add(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, paths: Vec<Pa
         return;
     }
     let generation = {
-        let mut s = shared.lock().unwrap();
+        let mut s = lock_unpoisoned(&shared);
         if s.busy || s.saving || s.importing {
             return;
         }
@@ -347,7 +348,7 @@ fn add(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, paths: Vec<Pa
             for path in expanded.paths {
                 token.check()?;
                 {
-                    let s = worker.lock().unwrap();
+                    let s = lock_unpoisoned(&worker);
                     if s.generation != generation {
                         return Err(Issue::new("tool.cancelled"));
                     }
@@ -393,7 +394,7 @@ fn add(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, paths: Vec<Pa
                     Err(e) => record.error = Some(e),
                 }
                 {
-                    let mut s = worker.lock().unwrap();
+                    let mut s = lock_unpoisoned(&worker);
                     token.check()?;
                     if s.generation != generation {
                         return Err(Issue::new("tool.cancelled"));
@@ -401,7 +402,7 @@ fn add(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, paths: Vec<Pa
                     s.records.push(record);
                 }
                 let state = worker.clone();
-                token.update(move |app| present(app, index, &state.lock().unwrap()));
+                token.update(move |app| present(app, index, &lock_unpoisoned(&state)));
             }
             if let Some(issue) = expanded.issue {
                 Err(issue)
@@ -410,7 +411,7 @@ fn add(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, paths: Vec<Pa
             }
         },
         move |app, result| {
-            let mut s = shared.lock().unwrap();
+            let mut s = lock_unpoisoned(&shared);
             if s.generation != generation {
                 return;
             }
@@ -432,7 +433,7 @@ fn refresh_preview(
     layer: usize,
 ) {
     let (path, signature, generation, result_bytes) = {
-        let mut s = shared.lock().unwrap();
+        let mut s = lock_unpoisoned(&shared);
         if s.importing || s.busy || s.saving {
             return;
         }
@@ -476,7 +477,7 @@ fn refresh_preview(
             }
         },
         move |app, result| {
-            let mut s = worker.lock().unwrap();
+            let mut s = lock_unpoisoned(&worker);
             if s.generation != generation
                 || s.selected != row
                 || s.records.get(row).is_none_or(|r| r.layer != layer)
@@ -499,7 +500,7 @@ fn refresh_preview(
 }
 
 fn choose_files(_app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, folder: bool) {
-    if shared.lock().unwrap().busy {
+    if lock_unpoisoned(&shared).busy {
         return;
     }
     let state = shared.clone();
@@ -517,7 +518,7 @@ fn choose_files(_app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, fol
         move |app, result| match result {
             Ok(Some(paths)) => add(app, &handle, index, state, paths),
             Err(e) => {
-                let mut s = shared.lock().unwrap();
+                let mut s = lock_unpoisoned(&shared);
                 s.message = Some(e);
                 present(app, index, &s);
             }
@@ -531,7 +532,7 @@ fn choose_directory(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) 
         &job(index, "directory"),
         move |_| Ok(rfd::FileDialog::new().pick_folder()),
         move |app, result| {
-            let mut s = shared.lock().unwrap();
+            let mut s = lock_unpoisoned(&shared);
             match result {
                 Ok(Some(path)) => {
                     s.directory = Some(path);
@@ -598,11 +599,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let j = jobs.clone();
     ui.on_clear(move |i| {
         if let (Some(app), Some(i)) = (weak.upgrade(), valid(i)) {
-            if s[i].lock().unwrap().saving {
+            if lock_unpoisoned(&s[i]).saving {
                 return;
             }
             stop(&app, &j, i, &s[i]);
-            let mut state = s[i].lock().unwrap();
+            let mut state = lock_unpoisoned(&s[i]);
             state.records.clear();
             state.selected = 0;
             state.completed = 0;
@@ -614,7 +615,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let s = states.clone();
     ui.on_select(move |i, row| {
         if let (Some(app), Some(i), Ok(row)) = (weak.upgrade(), valid(i), usize::try_from(row)) {
-            let mut state = s[i].lock().unwrap();
+            let mut state = lock_unpoisoned(&s[i]);
             if row >= state.records.len() {
                 return;
             }
@@ -628,7 +629,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_layer(move |i, layer| {
         if let (Some(app), Some(i), Ok(layer)) = (weak.upgrade(), valid(i), usize::try_from(layer))
         {
-            let row = s[i].lock().unwrap().selected;
+            let row = lock_unpoisoned(&s[i]).selected;
             refresh_preview(&app, &j, i, s[i].clone(), row, layer);
         }
     });
@@ -637,11 +638,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let j = jobs.clone();
     ui.on_remove(move |i, row| {
         if let (Some(app), Some(i), Ok(row)) = (weak.upgrade(), valid(i), usize::try_from(row)) {
-            if s[i].lock().unwrap().saving {
+            if lock_unpoisoned(&s[i]).saving {
                 return;
             }
             stop(&app, &j, i, &s[i]);
-            let mut state = s[i].lock().unwrap();
+            let mut state = lock_unpoisoned(&s[i]);
             if row < state.records.len() {
                 state.records.remove(row);
             }
@@ -682,12 +683,12 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         if let Some(app) = weak.upgrade() {
             for (i, shared) in s.iter().enumerate() {
                 let key = profile(&options(&app, i));
-                if shared.lock().unwrap().saving {
+                if lock_unpoisoned(shared).saving {
                     continue;
                 }
-                if shared.lock().unwrap().profile != key {
+                if lock_unpoisoned(shared).profile != key {
                     stop(&app, &j, i, shared);
-                    let mut state = shared.lock().unwrap();
+                    let mut state = lock_unpoisoned(shared);
                     state.profile = key;
                     for r in &mut state.records {
                         r.result = None;
@@ -695,7 +696,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                     state.message = None;
                     present(&app, i, &state);
                 } else {
-                    present(&app, i, &shared.lock().unwrap());
+                    present(&app, i, &lock_unpoisoned(shared));
                 }
             }
         }
@@ -827,7 +828,7 @@ fn preview_pair(source: &RgbaImage, result: &RgbaImage) -> (RgbaImage, RgbaImage
 fn process(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
     let o = options(app, index);
     let setup = (|| {
-        let s = shared.lock().unwrap();
+        let s = lock_unpoisoned(&shared);
         if s.busy || s.importing || s.saving {
             return Ok(None);
         }
@@ -864,14 +865,14 @@ fn process(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
                 "image.process.rejected",
                 &[("tool", IDS[index]), ("reason", e.key())],
             );
-            let mut s = shared.lock().unwrap();
+            let mut s = lock_unpoisoned(&shared);
             s.message = Some(e);
             present(app, index, &s);
             return;
         }
     };
     let generation = {
-        let mut s = shared.lock().unwrap();
+        let mut s = lock_unpoisoned(&shared);
         s.generation += 1;
         s.busy = true;
         s.message = None;
@@ -916,7 +917,7 @@ fn process(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
                     Ok((bytes, original, preview))
                 })();
                 {
-                    let mut s = worker.lock().unwrap();
+                    let mut s = lock_unpoisoned(&worker);
                     token.check()?;
                     if s.generation != generation {
                         return Err(Issue::new("tool.cancelled"));
@@ -940,12 +941,12 @@ fn process(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
                     s.completed += 1;
                 }
                 let state = worker.clone();
-                token.update(move |app| present(app, index, &state.lock().unwrap()));
+                token.update(move |app| present(app, index, &lock_unpoisoned(&state)));
             }
             Ok(())
         },
         move |app, result| {
-            let mut s = shared.lock().unwrap();
+            let mut s = lock_unpoisoned(&shared);
             if s.generation != generation {
                 return;
             }
@@ -992,7 +993,7 @@ fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
         if !files::valid_suffix(&o.suffix) {
             return Err(Issue::new("image.suffix_invalid"));
         }
-        let mut s = shared.lock().unwrap();
+        let mut s = lock_unpoisoned(&shared);
         if s.busy || s.importing || s.saving {
             return Ok(None);
         }
@@ -1027,7 +1028,7 @@ fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
                 "image.save.rejected",
                 &[("tool", IDS[index]), ("reason", e.key())],
             );
-            let mut s = shared.lock().unwrap();
+            let mut s = lock_unpoisoned(&shared);
             s.message = Some(e);
             present(app, index, &s);
             return;
@@ -1055,7 +1056,7 @@ fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
                     &bytes,
                 );
                 {
-                    let mut s = worker.lock().unwrap();
+                    let mut s = lock_unpoisoned(&worker);
                     if s.generation != generation {
                         return Err(Issue::new("tool.cancelled"));
                     }
@@ -1076,7 +1077,7 @@ fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
                     }
                 }
                 let state = worker.clone();
-                token.update(move |app| present(app, index, &state.lock().unwrap()));
+                token.update(move |app| present(app, index, &lock_unpoisoned(&state)));
             }
             if failures > 0 {
                 Err(Issue::new("image.save_partial"))
@@ -1085,7 +1086,7 @@ fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
             }
         },
         move |app, result| {
-            let mut s = shared.lock().unwrap();
+            let mut s = lock_unpoisoned(&shared);
             if s.generation != generation {
                 return;
             }
@@ -1102,7 +1103,7 @@ fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
 
 fn extract(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
     let input = {
-        let s = shared.lock().unwrap();
+        let s = lock_unpoisoned(&shared);
         if s.busy || s.saving || s.importing {
             return;
         }
@@ -1156,7 +1157,7 @@ fn extract(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
             Ok(Some(path))
         },
         move |app, result| {
-            let mut s = shared.lock().unwrap();
+            let mut s = lock_unpoisoned(&shared);
             if s.generation != generation {
                 return;
             }

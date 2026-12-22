@@ -1,4 +1,4 @@
-use super::{config::LogLevel, log::Logger};
+use super::{config::LogLevel, lock_unpoisoned, log::Logger};
 use crate::{AppWindow, tools::Issue};
 use slint::{ComponentHandle, Weak};
 use std::{
@@ -83,7 +83,7 @@ impl Jobs {
     }
 
     pub fn busy(&self) -> bool {
-        !self.active.lock().unwrap().is_empty()
+        !lock_unpoisoned(&self.active).is_empty()
     }
 
     pub fn cancel(&self, id: &str) {
@@ -91,7 +91,7 @@ impl Jobs {
     }
 
     fn stop(&self, id: &str, reason: &'static str) {
-        let running = self.active.lock().unwrap().remove(id);
+        let running = lock_unpoisoned(&self.active).remove(id);
         if let Some(running) = running {
             running.cancelled.store(true, Ordering::Release);
             let level = if reason == "superseded" {
@@ -116,8 +116,8 @@ impl Jobs {
 
     pub fn shutdown(&self) {
         self.queue.close();
-        self.files.lock().unwrap().clear();
-        let running = std::mem::take(&mut *self.active.lock().unwrap());
+        lock_unpoisoned(&self.files).clear();
+        let running = std::mem::take(&mut *lock_unpoisoned(&self.active));
         for (id, task) in running {
             task.cancelled.store(true, Ordering::Release);
             self.log(
@@ -133,11 +133,11 @@ impl Jobs {
         id: &'static str,
         f: impl Fn(&AppWindow, Vec<PathBuf>) + Send + Sync + 'static,
     ) {
-        self.files.lock().unwrap().insert(id, Arc::new(f));
+        lock_unpoisoned(&self.files).insert(id, Arc::new(f));
     }
 
     pub fn dispatch(&self, app: &AppWindow, id: &str, paths: Vec<PathBuf>) -> bool {
-        let receiver = self.files.lock().unwrap().get(id).cloned();
+        let receiver = lock_unpoisoned(&self.files).get(id).cloned();
         self.log(
             LogLevel::Debug,
             "files.dispatched",
@@ -182,7 +182,7 @@ impl Jobs {
             cancelled: cancelled.clone(),
             app: self.app.clone(),
         };
-        self.active.lock().unwrap().insert(
+        lock_unpoisoned(&self.active).insert(
             id.clone(),
             Running {
                 cancelled: cancelled.clone(),
@@ -231,7 +231,7 @@ impl Jobs {
             }
             // 只允许当前代任务交付结果，已取消的任务即使完成也不能覆盖后续输入
             let _ = app.upgrade_in_event_loop(move |app| {
-                let mut running = active.lock().unwrap();
+                let mut running = lock_unpoisoned(&active);
                 let current = running
                     .get(&id)
                     .is_some_and(|v| Arc::ptr_eq(&v.cancelled, &cancelled));
@@ -363,10 +363,7 @@ pub(crate) fn verify_logging_lifecycle(app: &AppWindow, runtime: &Handle) {
     let done = |id: &'static str| {
         let completed = completed.clone();
         move |_: &AppWindow, result: Result<(), Issue>| {
-            completed
-                .lock()
-                .unwrap()
-                .push((id, result.err().map(|e| e.key())));
+            lock_unpoisoned(&completed).push((id, result.err().map(|e| e.key())));
         }
     };
     jobs.run("logging.success", |_| Ok(()), done("success"));
@@ -449,7 +446,7 @@ pub(crate) fn verify_logging_lifecycle(app: &AppWindow, runtime: &Handle) {
         slint::quit_event_loop().unwrap();
         slint::run_event_loop_until_quit().unwrap();
     };
-    let completed = completed.lock().unwrap();
+    let completed = lock_unpoisoned(&completed);
     assert_eq!(completed.len(), 7);
     assert!(completed.contains(&("success", None)));
     assert!(completed.contains(&("failure", Some("tool.read"))));

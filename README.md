@@ -305,7 +305,13 @@ CasureaTools/
 │   │   │   │   ├── model.rs         来源准入、共享视图与传输状态
 │   │   │   │   ├── page.slint       共享配置、地址和传输页面
 │   │   │   │   ├── path.rs          受限打开、组件校验与目录枚举
-│   │   │   │   └── server.rs        双栈监听、HTTP、Range 与按语言协商的 SPA 网页
+│   │   │   │   └── server/
+│   │   │   │       ├── handlers.rs  路由、上传下载、预览与流式传输
+│   │   │   │       ├── http.rs      请求解析、连接复用、Range 与响应头
+│   │   │   │       ├── mod.rs       模块声明、公共常量与服务器状态
+│   │   │   │       ├── network.rs   双栈监听、端口绑定与网卡枚举
+│   │   │   │       ├── tests.rs     服务器单元测试与真实 HTTP 回归
+│   │   │   │       └── view.rs      HTML、SVG 与 SPA 页面拼装
 │   │   │   ├── asn_cidr/
 │   │   │   │   ├── mod.rs          路由查询、导入与导出
 │   │   │   │   ├── page.slint      ASN CIDR 获取页面

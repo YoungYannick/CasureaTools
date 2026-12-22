@@ -1,0 +1,991 @@
+use super::handlers::{STREAM_BUFFER_POOL, decode_text, split_share_path};
+use super::http::{RangeSelection, select_range};
+use super::network::{LocalAddress, advertise_address, endpoint_for_address, is_temporary_ipv6};
+use super::view::{URL_COMPONENT, attachment_disposition};
+use super::*;
+use crate::services::config::SharedPathKind;
+use crate::services::locale::{LanguageCatalog, Locale};
+use crate::tools::network::file_share::{
+    Controller,
+    model::{self, Endpoint, RuntimeConfig, Share, TransferKind, TransferState},
+    path,
+};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use std::net::IpAddr;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+async fn exchange(port: u16, request: &str) -> (u16, String, Vec<u8>) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    let split = response
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .unwrap();
+    let head = String::from_utf8_lossy(&response[..split]).into_owned();
+    let status = head
+        .lines()
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    (status, head, response[split + 4..].to_vec())
+}
+
+struct TestConnection {
+    stream: TcpStream,
+    pending: Vec<u8>,
+}
+
+impl TestConnection {
+    async fn connect(port: u16) -> Self {
+        Self {
+            stream: TcpStream::connect(("127.0.0.1", port)).await.unwrap(),
+            pending: Vec::new(),
+        }
+    }
+
+    async fn write(&mut self, bytes: &[u8]) {
+        self.stream.write_all(bytes).await.unwrap();
+    }
+
+    async fn response(&mut self) -> (u16, String, Vec<u8>) {
+        let mut chunk = [0u8; 4096];
+        loop {
+            if let Some(split) = self
+                .pending
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+            {
+                let head = std::str::from_utf8(&self.pending[..split]).unwrap();
+                let length = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Content-Length: "))
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap();
+                let expected = split + 4 + length;
+                while self.pending.len() < expected {
+                    let count = self.stream.read(&mut chunk).await.unwrap();
+                    assert!(count > 0);
+                    self.pending.extend_from_slice(&chunk[..count]);
+                }
+                let response = self.pending.drain(..expected).collect::<Vec<_>>();
+                let head = String::from_utf8_lossy(&response[..split]).into_owned();
+                let status = head
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                return (status, head, response[split + 4..].to_vec());
+            }
+            if self.pending.len() >= HEADER_LIMIT {
+                panic!("test response did not contain a header terminator");
+            }
+            let count = self.stream.read(&mut chunk).await.unwrap();
+            assert!(count > 0);
+            self.pending.extend_from_slice(&chunk[..count]);
+        }
+    }
+}
+
+async fn page(port: u16, target: &str) -> serde_json::Value {
+    let encoded = utf8_percent_encode(target, NON_ALPHANUMERIC);
+    let (status, _, body) = exchange(
+        port,
+        &format!(
+            "GET /api/page?path={encoded} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    serde_json::from_slice(&body).unwrap()
+}
+
+fn page_content(value: &serde_json::Value) -> &str {
+    value["content"].as_str().unwrap()
+}
+
+async fn fixture() -> (
+    tempfile::TempDir,
+    Controller,
+    u16,
+    tokio::task::JoinHandle<()>,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("报告 一.txt"), b"hello world").unwrap();
+    std::fs::write(
+        directory.path().join("page.html"),
+        b"<script>alert(1)</script>",
+    )
+    .unwrap();
+    let root = path::canonical_selection(directory.path()).unwrap();
+    let config = RuntimeConfig {
+        port: free_port(),
+        allow_external: false,
+        trusted: Vec::new(),
+        upload_enabled: false,
+        upload_allowed: Vec::new(),
+        upload_file_bytes: 1024 * 1024 * 1024,
+        upload_concurrency: 3,
+        shares: vec![Share {
+            id: "shared".into(),
+            name: "项目资料".into(),
+            path: root,
+            kind: SharedPathKind::Directory,
+            upload_enabled: false,
+        }],
+    };
+    let port = config.port;
+    let controller = Controller::for_test(config);
+    let (generation, config, stop) = controller.begin_start().unwrap();
+    let bound = bind(&config).await.unwrap();
+    assert!(controller.mark_running(
+        generation,
+        bound.endpoints(),
+        bound.candidate_endpoints(),
+        bound.notice()
+    ));
+    let worker = controller.clone();
+    let handle = tokio::spawn(async move { bound.run(worker, stop).await });
+    (directory, controller, port, handle)
+}
+
+#[test]
+fn advertised_endpoints_keep_multiple_lan_addresses_and_hide_public_ones_by_policy() {
+    let endpoint = |value: &str| {
+        let address = value.parse::<IpAddr>().unwrap();
+        Endpoint {
+            family: if address.is_ipv6() { "IPv6" } else { "IPv4" },
+            url: format!("http://{address}/"),
+            address,
+        }
+    };
+    let ip = |value: &str| value.parse::<IpAddr>().unwrap();
+    let candidates = vec![
+        endpoint("127.0.0.1"),
+        endpoint("192.168.1.20"),
+        endpoint("10.0.0.5"),
+        endpoint("203.0.113.4"),
+        endpoint("::1"),
+        endpoint("fd12::20"),
+        endpoint("fe80::20"),
+        endpoint("2001:db8::20"),
+    ];
+    let mut config =
+        RuntimeConfig::from_settings(&crate::services::config::FileShareSettings::default());
+
+    let local = filter_endpoints(&config, &candidates);
+    assert!(local.iter().any(|item| item.address == ip("192.168.1.20")));
+    assert!(local.iter().any(|item| item.address == ip("10.0.0.5")));
+    assert!(local.iter().any(|item| item.address == ip("fd12::20")));
+    assert!(!local.iter().any(|item| item.address == ip("fe80::20")));
+    assert!(!local.iter().any(|item| item.address == ip("203.0.113.4")));
+    assert!(!local.iter().any(|item| item.address == ip("2001:db8::20")));
+    assert!(!local.iter().any(|item| item.address.is_loopback()));
+
+    config.allow_external = true;
+    let all = filter_endpoints(&config, &candidates);
+    assert!(all.iter().any(|item| item.address == ip("203.0.113.4")));
+    assert!(all.iter().any(|item| item.address == ip("2001:db8::20")));
+    assert!(!all.iter().any(|item| item.address == ip("fe80::20")));
+    assert_eq!(all.iter().filter(|item| item.address.is_ipv6()).count(), 2);
+    assert_eq!(all.iter().filter(|item| item.address.is_ipv4()).count(), 3);
+    assert_eq!(
+        all.iter()
+            .map(|item| item.address.to_string())
+            .collect::<Vec<_>>(),
+        [
+            "192.168.1.20",
+            "fd12::20",
+            "10.0.0.5",
+            "2001:db8::20",
+            "203.0.113.4"
+        ]
+    );
+
+    config.allow_external = false;
+    let fallback = filter_endpoints(
+        &config,
+        &[
+            endpoint("127.0.0.1"),
+            endpoint("203.0.113.4"),
+            endpoint("::1"),
+            endpoint("2001:db8::20"),
+        ],
+    );
+    assert_eq!(fallback.len(), 2);
+    assert!(fallback.iter().all(|item| item.address.is_loopback()));
+
+    let global = endpoint_for_address(
+        8080,
+        LocalAddress {
+            address: ip("fd12::20"),
+            scope_id: 0,
+        },
+    );
+    assert_eq!(global.url, "http://[fd12::20]:8080/");
+}
+
+#[test]
+fn advertised_addresses_skip_scope_only_ipv6_and_disabled_families() {
+    let ip = |value: &str| value.parse::<IpAddr>().unwrap();
+    assert!(advertise_address(ip("192.168.1.20"), true, true));
+    assert!(advertise_address(ip("fd12::20"), true, true));
+    assert!(!advertise_address(ip("fe80::20"), true, true));
+    assert!(!advertise_address(ip("203.0.113.4"), false, true));
+    assert!(!advertise_address(ip("fd12::20"), true, false));
+    assert!(!advertise_address(ip("0.0.0.0"), true, true));
+    assert!(!advertise_address(ip("ff02::1"), true, true));
+}
+
+#[test]
+fn temporary_random_suffix_addresses_are_excluded_only_for_ipv6() {
+    let ip = |value: &str| value.parse::<IpAddr>().unwrap();
+    assert!(is_temporary_ipv6(
+        ip("2409:8a04:5f12:39a0:b9d5:8b07:a628:dd23"),
+        true
+    ));
+    assert!(!is_temporary_ipv6(
+        ip("2409:8a04:5f12:39a0:defe:7ce8:203d:5a59"),
+        false
+    ));
+    assert!(!is_temporary_ipv6(ip("192.168.1.20"), true));
+}
+
+#[test]
+fn range_semantics_cover_open_suffix_empty_and_multiple_ranges() {
+    assert!(matches!(select_range(None, 10), RangeSelection::Full));
+    assert!(matches!(
+        select_range(Some("bytes=2-5"), 10),
+        RangeSelection::Partial(2, 5)
+    ));
+    assert!(matches!(
+        select_range(Some("bytes=8-"), 10),
+        RangeSelection::Partial(8, 9)
+    ));
+    assert!(matches!(
+        select_range(Some("bytes=-3"), 10),
+        RangeSelection::Partial(7, 9)
+    ));
+    assert!(matches!(
+        select_range(Some("bytes=0-0"), 0),
+        RangeSelection::Unsatisfiable
+    ));
+    assert!(matches!(
+        select_range(Some("bytes=0-1,3-4"), 10),
+        RangeSelection::Full
+    ));
+    assert!(matches!(
+        select_range(Some("bytes=10-"), 10),
+        RangeSelection::Unsatisfiable
+    ));
+}
+
+#[test]
+fn disposition_has_safe_ascii_and_rfc5987_unicode_values() {
+    let value = attachment_disposition("报告 \"最终\"\r\n.txt");
+    assert!(!value.contains('\r'));
+    assert!(!value.contains('\n'));
+    assert!(value.contains("filename=\""));
+    assert!(value.contains("filename*=UTF-8''"));
+    assert!(value.contains("%E6%8A%A5%E5%91%8A"));
+}
+
+#[test]
+fn text_decoder_rejects_bad_encoding_and_accepts_utf16_bom() {
+    assert_eq!(decode_text(b"hello").unwrap(), "hello");
+    assert!(decode_text(&[0xc3, 0x28]).is_err());
+    assert_eq!(decode_text(&[0xff, 0xfe, b'A', 0, b'B', 0]).unwrap(), "AB");
+}
+
+#[test]
+fn path_segments_decode_once_and_reject_encoded_separators() {
+    let (_, path) = split_share_path("id/a%20b").unwrap();
+    assert_eq!(path, ["a b"]);
+    let (_, path) = split_share_path("id/a%2520b").unwrap();
+    assert_eq!(path, ["a%20b"]);
+    assert!(split_share_path("id/a%2Fb").is_ok());
+    assert!(
+        path::resolve(
+            std::path::Path::new("."),
+            SharedPathKind::Directory,
+            &split_share_path("id/a%2Fb").unwrap().1
+        )
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn real_http_round_trip_serves_preview_head_and_single_ranges() {
+    let (_directory, controller, port, worker) = fixture().await;
+    let name = utf8_percent_encode("报告 一.txt", URL_COMPONENT).to_string();
+    let (status, head, body) = exchange(
+        port,
+        &format!("GET /s/shared/{name} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(head.contains("Content-Disposition: inline;"));
+    assert_eq!(body, b"hello world");
+
+    let (status, head, body) = exchange(
+        port,
+        &format!(
+            "GET /s/shared/{name} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=1-4\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert_eq!(status, 206);
+    assert!(head.contains("Content-Range: bytes 1-4/11"));
+    assert_eq!(body, b"ello");
+
+    let (status, head, body) = exchange(
+        port,
+        &format!(
+            "GET /s/shared/{name} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=1-4\r\nIf-Range: \"unverified\"\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(!head.contains("Content-Range:"));
+    assert_eq!(body, b"hello world");
+
+    let (status, head, body) = exchange(
+        port,
+        &format!("HEAD /s/shared/{name} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(head.contains("Content-Length: 11"));
+    assert!(body.is_empty());
+
+    let (status, head, _) = exchange(
+        port,
+        &format!(
+            "GET /d/shared/{name} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=99-\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert_eq!(status, 416);
+    assert!(head.contains("Content-Range: bytes */11"));
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn uploads_enforce_policy_headers_limits_and_allocate_names() {
+    let (directory, controller, port, worker) = fixture().await;
+    let origin = format!("http://127.0.0.1:{port}");
+    let request = |name: &str, header: bool, request_origin: &str, body: &str| {
+        format!(
+            "POST /api/upload/shared/?name={name} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {request_origin}\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            if header {
+                "X-Casurea-Upload: 1\r\n"
+            } else {
+                ""
+            },
+            body.len()
+        )
+    };
+
+    let (status, _, _) = exchange(port, &request("report.txt", true, &origin, "hello")).await;
+    assert_eq!(status, 403);
+    assert!(!directory.path().join("report.txt").exists());
+
+    assert!(controller.mutate(|config| {
+        config.upload_enabled = true;
+        config.upload_allowed = model::parse_upload_allowed("127.0.0.1").unwrap();
+        config.upload_file_bytes = 5;
+        config.shares[0].upload_enabled = true;
+    }));
+    let (status, _, body) = exchange(port, &request("report.txt", true, &origin, "hello")).await;
+    assert_eq!(status, 201);
+    let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(created["name"], "report.txt");
+    assert_eq!(
+        std::fs::read(directory.path().join("report.txt")).unwrap(),
+        b"hello"
+    );
+
+    let (status, _, body) = exchange(port, &request("report.txt", true, &origin, "world")).await;
+    assert_eq!(status, 201);
+    let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let renamed = created["name"].as_str().unwrap();
+    assert!(renamed.starts_with("report-"));
+    assert!(renamed.ends_with(".txt"));
+    assert_eq!(
+        std::fs::read(directory.path().join("report.txt")).unwrap(),
+        b"hello"
+    );
+    assert_eq!(
+        std::fs::read(directory.path().join(renamed)).unwrap(),
+        b"world"
+    );
+
+    let child = directory.path().join("子目录");
+    std::fs::create_dir(&child).unwrap();
+    let child_request = format!(
+        "POST /api/upload/shared/%E5%AD%90%E7%9B%AE%E5%BD%95/?name=child.txt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Casurea-Upload: 1\r\nContent-Length: 5\r\nConnection: close\r\n\r\nchild"
+    );
+    let (status, _, body) = exchange(port, &child_request).await;
+    assert_eq!(status, 201);
+    let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(created["name"], "child.txt");
+    assert_eq!(std::fs::read(child.join("child.txt")).unwrap(), b"child");
+
+    let (status, _, _) = exchange(
+        port,
+        &request(
+            "..%2Fcasurea-upload-escape-check.txt",
+            true,
+            &origin,
+            "hello",
+        ),
+    )
+    .await;
+    assert_eq!(status, 400);
+    let escaped_path = format!(
+        "POST /api/upload/shared/..%2Fcasurea-upload-escape-check/?name=escape.txt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Casurea-Upload: 1\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+    );
+    let (status, _, _) = exchange(port, &escaped_path).await;
+    assert_eq!(status, 400);
+    assert!(
+        !directory
+            .path()
+            .parent()
+            .unwrap()
+            .join("casurea-upload-escape-check")
+            .exists()
+    );
+    assert!(
+        !directory
+            .path()
+            .parent()
+            .unwrap()
+            .join("casurea-upload-escape-check.txt")
+            .exists()
+    );
+
+    let (status, _, _) = exchange(port, &request("missing.txt", false, &origin, "x")).await;
+    assert_eq!(status, 403);
+    let (status, _, _) = exchange(
+        port,
+        &request("missing.txt", true, "http://example.invalid", "x"),
+    )
+    .await;
+    assert_eq!(status, 403);
+    let (status, _, _) = exchange(port, &request("large.txt", true, &origin, "123456")).await;
+    assert_eq!(status, 413);
+
+    assert!(controller.mutate(|config| {
+        config.upload_allowed = model::parse_upload_allowed("10.0.0.0/8").unwrap();
+    }));
+    let (status, _, _) = exchange(port, &request("remote.txt", true, &origin, "x")).await;
+    assert_eq!(status, 403);
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn upload_concurrency_and_dynamic_revocation_clean_partial_files() {
+    let (directory, controller, port, worker) = fixture().await;
+    assert!(controller.mutate(|config| {
+        config.upload_enabled = true;
+        config.upload_allowed = model::parse_upload_allowed("127.0.0.1").unwrap();
+        config.upload_concurrency = 1;
+        config.upload_file_bytes = 1024;
+        config.shares[0].upload_enabled = true;
+    }));
+    let origin = format!("http://127.0.0.1:{port}");
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream
+        .write_all(
+            format!(
+                "POST /api/upload/shared/?name=slow.bin HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\nX-Casurea-Upload: 1\r\nContent-Length: 100\r\n\r\npartial"
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(2), async {
+        loop {
+            if controller
+                .activity
+                .snapshot()
+                .0
+                .iter()
+                .any(|transfer| transfer.kind == TransferKind::Upload)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let busy = format!(
+        "POST /api/upload/shared/?name=busy.txt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\nX-Casurea-Upload: 1\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx"
+    );
+    let (status, _, _) = exchange(port, &busy).await;
+    assert_eq!(status, 503);
+
+    assert!(controller.mutate(|config| config.upload_enabled = false));
+    let mut tail = Vec::new();
+    timeout(Duration::from_secs(2), stream.read_to_end(&mut tail))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!directory.path().join("slow.bin").exists());
+    assert!(std::fs::read_dir(directory.path()).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".casurea-upload-")
+    }));
+    assert!(controller.activity.snapshot().0.iter().any(|transfer| {
+        transfer.kind == TransferKind::Upload && transfer.state == TransferState::Revoked
+    }));
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn large_files_pipeline_chunks_and_ranges_with_pooled_buffers() {
+    let (directory, controller, port, worker) = fixture().await;
+    let length = STREAM_BUFFER_SIZE * 3 + 12_345;
+    let data = (0..length)
+        .map(|index| (index % 251) as u8)
+        .collect::<Vec<_>>();
+    std::fs::write(directory.path().join("large.bin"), &data).unwrap();
+
+    let (status, head, body) = exchange(
+        port,
+        "GET /d/shared/large.bin HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(head.contains(&format!("Content-Length: {length}")));
+    assert_eq!(body, data);
+
+    let start = STREAM_BUFFER_SIZE - 128;
+    let end = STREAM_BUFFER_SIZE * 2 + 4096;
+    let (status, head, body) = exchange(
+        port,
+        &format!(
+            "GET /d/shared/large.bin HTTP/1.1\r\nHost: localhost\r\nRange: bytes={start}-{end}\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert_eq!(status, 206);
+    assert!(head.contains(&format!("Content-Range: bytes {start}-{end}/{length}")));
+    assert_eq!(body, data[start..=end]);
+    assert!(
+        STREAM_BUFFER_POOL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
+            <= STREAM_BUFFER_POOL_LIMIT
+    );
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn keep_alive_reuses_a_pipelined_connection_until_close() {
+    let (_directory, controller, port, worker) = fixture().await;
+    let mut connection = TestConnection::connect(port).await;
+    connection
+        .write(
+            b"GET /assets/file-share.css HTTP/1.1\r\nHost: localhost\r\n\r\n\
+              GET /assets/app.ico HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+
+    let (status, head, body) = connection.response().await;
+    assert_eq!(status, 200);
+    assert!(head.contains("Connection: keep-alive"));
+    assert!(!body.is_empty());
+
+    let (status, head, body) = connection.response().await;
+    assert_eq!(status, 200);
+    assert!(head.contains("Connection: close"));
+    assert!(!body.is_empty());
+
+    let mut byte = [0u8; 1];
+    assert_eq!(connection.stream.read(&mut byte).await.unwrap(), 0);
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn browser_pages_escape_names_and_active_content_only_downloads() {
+    let (directory, controller, port, worker) = fixture().await;
+    std::fs::write(directory.path().join("song.mp3"), b"mp3").unwrap();
+    std::fs::write(directory.path().join("album.flac"), b"flac").unwrap();
+    std::fs::write(directory.path().join("clip.mp4"), b"mp4").unwrap();
+    let directory_data = page(port, "/view/shared/?size=200").await;
+    let content = page_content(&directory_data);
+    assert!(content.contains("%E6%8A%A5%E5%91%8A%20%E4%B8%80.txt"));
+    assert!(!content.contains("<script>alert(1)</script>"));
+
+    let (status, head, body) = exchange(
+        port,
+        "GET /view/shared/ HTTP/1.1\r\nHost: localhost\r\nAccept-Language: en-US\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(head.contains("Cache-Control: no-cache"));
+    let shell = String::from_utf8(body).unwrap();
+    assert!(shell.contains("<html lang=\"en-US\" data-theme=\"light\">"));
+    assert!(shell.contains("File sharing"));
+    let version = env!("CTS_VERSION");
+    assert!(shell.contains(&format!("/assets/file-share.css?v={version}")));
+    assert!(shell.contains(&format!("/assets/file-share.js?v={version}")));
+    assert!(shell.contains(&format!("/assets/app-mark.png?v={version}")));
+    assert!(shell.contains("id=\"theme-select\""));
+    assert!(shell.contains("class=\"select-control\""));
+    assert!(shell.contains("class=\"select-chevron\""));
+    assert!(shell.contains(
+        "id=\"pure-black\" class=\"switch-input\" type=\"checkbox\" role=\"switch\" checked"
+    ));
+    assert!(!shell.contains("class=\"top-title\""));
+    assert!(shell.contains(&format!("<span class=\"version\">v{version}</span>")));
+    assert_eq!(shell.matches("<script").count(), 1);
+    assert_eq!(shell.matches("<link rel=\"stylesheet\"").count(), 1);
+    assert!(!shell.contains("fonts.googleapis"));
+
+    for (name, mime) in [("song.mp3", "audio/mpeg"), ("album.flac", "audio/flac")] {
+        let data = page(port, &format!("/view/shared/{name}")).await;
+        assert_eq!(data["title"], name);
+        let content = page_content(&data);
+        assert!(content.contains("<audio controls"));
+        assert!(content.contains(&format!("<span aria-current=\"page\">{name}</span>")));
+        assert!(!content.contains("Audio preview"));
+
+        let (status, head, _) = exchange(
+            port,
+            &format!(
+                "GET /s/shared/{name} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(head.contains(&format!("Content-Type: {mime}")));
+        assert!(head.contains("Content-Disposition: inline;"));
+    }
+    let video = page(port, "/view/shared/clip.mp4").await;
+    let content = page_content(&video);
+    assert!(content.contains("<video controls"));
+    assert!(content.contains("<span aria-current=\"page\">clip.mp4</span>"));
+    assert!(!content.contains("Video preview"));
+
+    let (status, head, body) = exchange(
+        port,
+        "GET /s/shared/page.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(head.contains("Content-Disposition: attachment;"));
+    assert_eq!(body, b"<script>alert(1)</script>");
+
+    let (status, _, _) = exchange(
+        port,
+        "GET /s/shared/%2e%2e/page.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    let (status, _, body) = exchange(
+        port,
+        "GET /api/heartbeat?id=visitor-12345678 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body, b"ok");
+    assert_eq!(controller.activity.snapshot().1, 1);
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn upload_entry_is_rendered_only_for_the_current_authorized_peer() {
+    let (_directory, controller, port, worker) = fixture().await;
+    let data = page(port, "/view/shared/").await;
+    assert!(!page_content(&data).contains("upload-panel"));
+
+    assert!(controller.mutate(|config| {
+        config.upload_enabled = true;
+        config.upload_allowed = model::parse_upload_allowed("127.0.0.0/8").unwrap();
+        config.shares[0].upload_enabled = true;
+    }));
+    let data = page(port, "/view/shared/").await;
+    let content = page_content(&data);
+    assert!(content.contains("upload-panel"));
+    assert!(content.contains("data-upload-url=\"/api/upload/shared/\""));
+
+    assert!(controller.mutate(|config| {
+        config.upload_allowed = model::parse_upload_allowed("10.0.0.0/8").unwrap();
+    }));
+    let data = page(port, "/view/shared/").await;
+    assert!(!page_content(&data).contains("upload-panel"));
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn web_pages_use_external_packs_loaded_by_the_application() {
+    let (_directory, controller, port, worker) = fixture().await;
+    let (_locale_directory, paths) = crate::services::path_service::fixture();
+    std::fs::write(
+        paths.locales.join("web.toml"),
+        "[meta]\nlocale = 'qaa-x-1'\nname = 'Web custom'\nschema_version = 1\naliases = ['qaa-x-web']\n[share]\nweb_home_title = 'External file sharing'\n",
+    )
+    .unwrap();
+    let (locale, warnings) = Locale::load(&paths, "qaa-x-1");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    controller.set_language(LanguageCatalog::from_locale(&locale));
+
+    let (status, _, body) = exchange(
+        port,
+        "GET /view/shared/ HTTP/1.1\r\nHost: localhost\r\nAccept-Language: qaa-x-web\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let shell = String::from_utf8(body).unwrap();
+    assert!(shell.contains(&format!(
+        "<html lang=\"{}\" data-theme=\"light\">",
+        locale.code()
+    )));
+    assert!(shell.contains("External file sharing"));
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
+    let (directory, controller, port, worker) = fixture().await;
+    for index in 0..205 {
+        std::fs::write(directory.path().join(format!("entry-{index:03}.txt")), b"x").unwrap();
+    }
+
+    let data = page(port, "/view/shared/").await;
+    let first = page_content(&data);
+    assert!(first.contains("entry-000.txt"));
+    assert!(!first.contains("entry-204.txt"));
+    assert!(first.contains("?page=2"));
+    assert!(first.contains("class=\"mobile-meta\""));
+    assert!(!first.contains("class=\"lede\""));
+    assert!(first.contains("data-page-size"));
+    assert!(first.contains("class=\"page-size-control\""));
+    assert!(first.contains("<option value=\"50\" selected>50</option>"));
+    assert!(first.contains("class=\"page-jump\""));
+    assert!(first.contains("type=\"number\" name=\"page\" min=\"1\" max=\"5\" value=\"1\""));
+
+    let data = page(port, "/view/shared/?page=2&size=200").await;
+    let second = page_content(&data);
+    assert!(second.contains("entry-204.txt"));
+    assert!(!second.contains("entry-000.txt"));
+    assert!(second.contains("?page=1"));
+
+    let data = page(port, "/view/shared/?page=999&size=200").await;
+    assert!(page_content(&data).contains("entry-204.txt"));
+
+    let data = page(port, "/view/shared/?size=20").await;
+    let smaller = page_content(&data);
+    assert!(smaller.contains("entry-019.txt"));
+    assert!(!smaller.contains("entry-020.txt"));
+    assert!(smaller.contains("<option value=\"20\" selected>20</option>"));
+    assert!(smaller.contains("?page=2&amp;size=20"));
+
+    let (status, _, body) = exchange(
+        port,
+        "GET /assets/file-share.css HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let style = String::from_utf8(body).unwrap();
+    assert!(style.contains("--canvas:#fff"));
+    assert!(style.contains("--ink:#202020"));
+    assert!(style.contains(":root[data-theme=dark]"));
+    assert!(style.contains(":root[data-theme=black]"));
+    assert!(style.contains("overflow-wrap:anywhere"));
+    assert!(style.contains(".topbar-inner{min-height:50px;width:85%"));
+    assert!(style.contains("main{width:85%"));
+    assert!(style.contains(".site-footer{width:85%"));
+    assert!(style.contains(".topbar-inner,main,.site-footer{width:calc(100% - 24px)}"));
+    assert!(style.contains("appearance:none"));
+    assert!(style.contains("button{appearance:none"));
+    assert!(style.contains(".page-size select{appearance:none"));
+    assert!(style.contains(".switch-input:checked+.switch-track"));
+    assert!(style.contains(".switch-input:focus-visible+.switch-track"));
+    assert!(style.contains("prefers-reduced-motion"));
+    assert!(!style.contains(".select-control::after"));
+    assert!(!style.contains("#146c4c"));
+    assert!(!style.contains("#65c59a"));
+    assert!(!style.contains("fonts.googleapis"));
+
+    let (status, head, body) = exchange(
+        port,
+        "GET /assets/file-share.js HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(head.contains("immutable"));
+    let script = String::from_utf8(body).unwrap();
+    assert!(script.contains("casurea.file-share.theme"));
+    assert!(script.contains("prefers-color-scheme: dark"));
+    assert!(script.contains("\"/api/page?path=\""));
+    assert!(script.contains("localStorage.setItem"));
+    assert!(!script.contains("pureBlack.disabled"));
+    assert!(script.contains("popstate"));
+
+    for asset in ["app-mark.png", "app.ico"] {
+        let (status, head, body) = exchange(
+            port,
+            &format!(
+                "GET /assets/{asset} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(head.contains("immutable"));
+        assert!(!body.is_empty());
+    }
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn spa_data_routes_keep_long_names_and_reject_invalid_paths() {
+    let (directory, controller, port, worker) = fixture().await;
+    let folder = "长".repeat(24);
+    let name = format!("{}.txt", "long-name-".repeat(14));
+    std::fs::create_dir(directory.path().join(&folder)).unwrap();
+    std::fs::write(directory.path().join(&folder).join(&name), b"long path").unwrap();
+
+    let target = format!("/view/shared/{folder}/{name}");
+    let data = page(port, &target).await;
+    assert_eq!(data["title"].as_str(), Some(name.as_str()));
+    let content = page_content(&data);
+    assert!(content.contains(&folder));
+    assert!(content.contains(&name));
+    assert!(content.contains(&format!("<span aria-current=\"page\">{name}</span>")));
+    assert_eq!(page(port, "/").await["title"].as_str(), Some("文件共享"));
+
+    let (status, _, _) = exchange(
+        port,
+        "GET /api/page HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 400);
+    let (status, _, _) = exchange(
+        port,
+        "GET /api/page?path=%2Foutside HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (status, _, _) = exchange(
+        port,
+        "GET /api/page?path=%2Fview%2Fshared%2F%252e%252e%2Fx HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn stop_cancels_a_blocked_download_and_releases_the_port() {
+    let (directory, controller, port, worker) = fixture().await;
+    std::fs::File::create(directory.path().join("large.bin"))
+        .unwrap()
+        .set_len(16 * 1024 * 1024)
+        .unwrap();
+    let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    client
+        .write_all(
+            b"GET /d/shared/large.bin HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    let mut response = Vec::with_capacity(512);
+    while !response.ends_with(b"\r\n\r\n") {
+        let mut byte = [0u8; 1];
+        client.read_exact(&mut byte).await.unwrap();
+        response.push(byte[0]);
+    }
+    assert!(String::from_utf8_lossy(&response).contains("Content-Length: 16777216"));
+    assert_eq!(controller.activity.active_transfers(), 1);
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(client);
+    assert_eq!(controller.activity.active_transfers(), 0);
+    assert_eq!(controller.activity.snapshot().1, 0);
+    std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+}
