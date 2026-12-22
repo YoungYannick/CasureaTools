@@ -498,6 +498,8 @@ mod tests {
                 })
         );
         target.file.write_all(b"replacement").await.unwrap();
+        target.file.flush().await.unwrap();
+        target.file.sync_data().await.unwrap();
         assert_eq!(
             target.finish(1_797_928_671_220).unwrap(),
             "报告-1797928671220.txt"
@@ -512,6 +514,8 @@ mod tests {
         std::fs::write(root.join("notes-100.txt"), b"occupied").unwrap();
         let mut target = begin_upload(&root, &[], "notes.txt").unwrap();
         target.file.write_all(b"next").await.unwrap();
+        target.file.flush().await.unwrap();
+        target.file.sync_data().await.unwrap();
         assert_eq!(target.finish(100).unwrap(), "notes-101.txt");
         assert_eq!(
             std::fs::read(root.join("notes-100.txt")).unwrap(),
