@@ -19,26 +19,30 @@ use image::{
 use std::{
     collections::BTreeSet,
     io::{self, Cursor, Read, Seek, SeekFrom, Write},
+    num::NonZeroU64,
 };
 
 pub const FILE_LIMIT: usize = 64 * 1024 * 1024;
 pub const EDGE_LIMIT: u32 = 8192;
 pub const PIXEL_LIMIT: u64 = 16 * 1024 * 1024;
 pub const ALLOCATION_LIMIT: u64 = 128 * 1024 * 1024;
+const GIF_ALLOCATION_LIMIT: NonZeroU64 =
+    NonZeroU64::new(ALLOCATION_LIMIT).expect("图片解码内存上限必须大于零");
 const METADATA_LIMIT: usize = 4 * 1024 * 1024;
 const ICO_LAYER_LIMIT: usize = 256;
 
+// 格式编号与界面选项和已保存偏好的顺序保持一致
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
-    Jpeg,
-    Png,
-    WebP,
-    Bmp,
-    Ico,
-    Gif,
-    Tiff,
-    Tga,
-    Qoi,
+    Jpeg = 0,
+    Png = 1,
+    WebP = 2,
+    Bmp = 3,
+    Ico = 4,
+    Gif = 5,
+    Tiff = 6,
+    Tga = 7,
+    Qoi = 8,
 }
 
 impl Format {
@@ -55,7 +59,7 @@ impl Format {
     ];
 
     pub fn index(self) -> i32 {
-        Self::ALL.iter().position(|f| *f == self).unwrap() as i32
+        self as i32
     }
 
     pub fn from_index(index: i32) -> Option<Self> {
@@ -186,6 +190,18 @@ fn check_size(width: u32, height: u32) -> Result<(), Issue> {
     Ok(())
 }
 
+fn corrupt() -> Issue {
+    Issue::new("image.corrupt")
+}
+
+fn read_field<const N: usize>(bytes: &[u8], offset: usize) -> Result<[u8; N], Issue> {
+    bytes
+        .get(offset..)
+        .and_then(|tail| tail.first_chunk())
+        .copied()
+        .ok_or_else(corrupt)
+}
+
 fn limits() -> Limits {
     let mut limits = Limits::default();
     limits.max_alloc = Some(ALLOCATION_LIMIT);
@@ -208,7 +224,6 @@ fn metadata(decoder: &mut dyn ImageDecoder) -> Result<Metadata, Issue> {
 }
 
 fn png_metadata_preflight(bytes: &[u8]) -> Result<(), Issue> {
-    let corrupt = || Issue::new("image.corrupt");
     if bytes.get(..8) != Some(b"\x89PNG\r\n\x1a\n") {
         return Err(corrupt());
     }
@@ -218,7 +233,7 @@ fn png_metadata_preflight(bytes: &[u8]) -> Result<(), Issue> {
     while offset < bytes.len() {
         let header_end = offset.checked_add(8).ok_or_else(corrupt)?;
         let header = bytes.get(offset..header_end).ok_or_else(corrupt)?;
-        let length = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
+        let length = u32::from_be_bytes(read_field(header, 0)?) as usize;
         let payload_end = header_end.checked_add(length).ok_or_else(corrupt)?;
         let end = payload_end.checked_add(4).ok_or_else(corrupt)?;
         let payload = bytes.get(header_end..payload_end).ok_or_else(corrupt)?;
@@ -271,9 +286,7 @@ fn gif_single_frame(bytes: &[u8]) -> Result<(), Issue> {
     };
     let mut options = gif::DecodeOptions::new();
     options.skip_frame_decoding(true);
-    options.set_memory_limit(gif::MemoryLimit::Bytes(
-        std::num::NonZeroU64::new(ALLOCATION_LIMIT).unwrap(),
-    ));
+    options.set_memory_limit(gif::MemoryLimit::Bytes(GIF_ALLOCATION_LIMIT));
     let mut decoder = options.read_info(Cursor::new(bytes)).map_err(issue)?;
     check_size(u32::from(decoder.width()), u32::from(decoder.height()))?;
     if decoder.next_frame_info().map_err(issue)?.is_none() {
@@ -286,47 +299,36 @@ fn gif_single_frame(bytes: &[u8]) -> Result<(), Issue> {
 }
 
 fn tiff_single_page(bytes: &[u8]) -> Result<(), Issue> {
-    let (little, magic) = match bytes.get(..4) {
-        Some(b"II*\0") => (true, 42),
-        Some(b"MM\0*") => (false, 42),
-        Some(b"II+\0" | b"MM\0+") => (true, 43),
-        _ => return Err(Issue::new("image.corrupt")),
+    let little = match bytes.get(..4) {
+        Some(b"II*\0") => true,
+        Some(b"MM\0*") => false,
+        Some(b"II+\0" | b"MM\0+") => return Err(Issue::new("image.unsupported")),
+        _ => return Err(corrupt()),
     };
-    if magic == 43 {
-        return Err(Issue::new("image.unsupported"));
-    }
-    let word = |slice: &[u8]| {
-        let raw: [u8; 2] = slice.try_into().unwrap();
-        if little {
-            u16::from_le_bytes(raw)
-        } else {
-            u16::from_be_bytes(raw)
-        }
+    let word = if little {
+        u16::from_le_bytes
+    } else {
+        u16::from_be_bytes
     };
-    let dword = |slice: &[u8]| {
-        let raw: [u8; 4] = slice.try_into().unwrap();
-        if little {
-            u32::from_le_bytes(raw)
-        } else {
-            u32::from_be_bytes(raw)
-        }
+    let dword = if little {
+        u32::from_le_bytes
+    } else {
+        u32::from_be_bytes
     };
-    let corrupt = || Issue::new("image.corrupt");
-    let offset = dword(bytes.get(4..8).ok_or_else(corrupt)?) as usize;
-    let count = word(bytes.get(offset..offset + 2).ok_or_else(corrupt)?) as usize;
+    let offset = dword(read_field(bytes, 4)?) as usize;
+    let count = word(read_field(bytes, offset)?) as usize;
     let next = offset.checked_add(2 + 12 * count).ok_or_else(corrupt)?;
-    if dword(bytes.get(next..next + 4).ok_or_else(corrupt)?) != 0 {
+    if dword(read_field(bytes, next)?) != 0 {
         return Err(Issue::new("image.multiframe"));
     }
     Ok(())
 }
 
 fn webp_metadata_preflight(bytes: &[u8]) -> Result<(), Issue> {
-    let corrupt = || Issue::new("image.corrupt");
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
         return Err(corrupt());
     }
-    let riff_size = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    let riff_size = u32::from_le_bytes(read_field(bytes, 4)?) as usize;
     let riff_end = 8usize.checked_add(riff_size).ok_or_else(corrupt)?;
     if riff_end != bytes.len() {
         return Err(corrupt());
@@ -336,7 +338,7 @@ fn webp_metadata_preflight(bytes: &[u8]) -> Result<(), Issue> {
     while position < riff_end {
         let header_end = position.checked_add(8).ok_or_else(corrupt)?;
         let header = bytes.get(position..header_end).ok_or_else(corrupt)?;
-        let chunk_size = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
+        let chunk_size = u32::from_le_bytes(read_field(header, 4)?) as usize;
         let chunk_end = header_end.checked_add(chunk_size).ok_or_else(corrupt)?;
         let padded_end = chunk_end.checked_add(chunk_size & 1).ok_or_else(corrupt)?;
         if padded_end > riff_end {
@@ -472,12 +474,10 @@ fn decode_static(bytes: &[u8], format: Format) -> Result<(RgbaImage, Metadata), 
 }
 
 fn ico_layers(bytes: &[u8]) -> Result<Vec<RgbaImage>, Issue> {
-    let corrupt = || Issue::new("image.corrupt");
     if bytes.get(..4) != Some(&[0, 0, 1, 0]) {
         return Err(corrupt());
     }
-    let count =
-        u16::from_le_bytes(bytes.get(4..6).ok_or_else(corrupt)?.try_into().unwrap()) as usize;
+    let count = u16::from_le_bytes(read_field(bytes, 4)?) as usize;
     if count == 0 {
         return Err(corrupt());
     }
@@ -503,8 +503,8 @@ fn ico_layers(bytes: &[u8]) -> Result<Vec<RgbaImage>, Issue> {
         if total_pixels > PIXEL_LIMIT {
             return Err(limit());
         }
-        let size = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize;
-        let offset = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize;
+        let size = u32::from_le_bytes(read_field(entry, 8)?) as usize;
+        let offset = u32::from_le_bytes(read_field(entry, 12)?) as usize;
         let end = offset.checked_add(size).ok_or_else(corrupt)?;
         if offset < directory_end || size == 0 {
             return Err(corrupt());

@@ -42,9 +42,6 @@ const TABLE_CELLS: usize = 16_384;
 const MAX_IMAGE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_UI_IMAGE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
-const IMAGE_BLOCKED: i32 = 13;
-const IMAGE_ERROR: i32 = 14;
-
 #[derive(Default)]
 struct Session {
     base: Option<PathBuf>,
@@ -569,23 +566,25 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
     let mut cell_outcomes = HashMap::<(usize, usize), ImageOutcome>::new();
     let mut images = 0;
     for (index, block) in source_blocks.iter_mut().enumerate() {
-        match block.kind {
-            parser::IMAGE if !block.source.is_empty() => {
+        match block.kind_type() {
+            parser::BlockType::Image if !block.source().is_empty() => {
                 images += 1;
                 if images > MAX_IMAGES {
-                    block.kind = IMAGE_ERROR;
-                    block.text = "markdown.image_limit".to_owned();
+                    block.set_image_error("markdown.image_limit");
                 } else {
                     jobs.push(ImageJob {
                         block: index,
-                        source: block.source.clone(),
+                        source: block.source().to_owned(),
                         target: ImageTarget::Block,
                     });
                 }
             }
-            parser::TABLE => {
+            parser::BlockType::Table => {
+                let Some(table) = block.table_mut() else {
+                    continue;
+                };
                 let mut position = 0;
-                for cell in &mut block.table_cells {
+                for cell in &mut table.cells {
                     if cell.image_source.is_empty() {
                         continue;
                     }
@@ -623,12 +622,10 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
                 loaded[job.block] = Some(image);
             }
             (ImageTarget::Block, ImageOutcome::Blocked(target)) => {
-                source_blocks[job.block].kind = IMAGE_BLOCKED;
-                source_blocks[job.block].source = target;
+                source_blocks[job.block].set_image_blocked(target);
             }
             (ImageTarget::Block, ImageOutcome::Failed(reason)) => {
-                source_blocks[job.block].kind = IMAGE_ERROR;
-                source_blocks[job.block].text = reason.to_owned();
+                source_blocks[job.block].set_image_error(reason);
             }
         }
     }
@@ -638,16 +635,17 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
     let mut ansi_line_starts = Vec::new();
     let mut table_cells = Vec::new();
     let mut tab_items = Vec::new();
-    for (index, block) in source_blocks.into_iter().enumerate() {
+    for (index, mut block) in source_blocks.into_iter().enumerate() {
         let image = loaded[index].take();
         let (image_width, image_height) = image
             .as_ref()
             .map_or((0, 0), |image| (image.width as i32, image.height as i32));
         let run_start = runs.len() as i32;
         let line_start = ansi_line_starts.len() as i32;
-        if block.kind == parser::ANSI {
+        let spans = block.take_ansi();
+        if block.kind_type() == parser::BlockType::Ansi {
             ansi_line_starts.push(runs.len() as i32);
-            for span in &block.ansi {
+            for span in &spans {
                 if span.text.contains('\n') {
                     ansi_line_starts.push(runs.len() as i32);
                 }
@@ -666,29 +664,15 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
                 });
             }
             ansi_line_starts.push(runs.len() as i32);
-        } else {
-            for span in &block.ansi {
-                runs.push(PreparedRun {
-                    text: span.text.clone(),
-                    foreground: span.foreground,
-                    background: span.background,
-                    bold: span.bold,
-                    dim: span.dim,
-                    italic: span.italic,
-                    underline: span.underline,
-                    inverse: span.inverse,
-                    hidden: span.hidden,
-                    strike: span.strike,
-                    overline: span.overline,
-                });
-            }
         }
         let line_count = (ansi_line_starts.len() as i32 - line_start).saturating_sub(1);
-        let run_count = block.ansi.len() as i32;
+        let run_count = spans.len() as i32;
+        let table = block.take_table();
         let table_cell_start = table_cells.len() as i32;
-        let table_cell_count = block.table_cells.len() as i32;
+        let table_cell_count = table.cells.len() as i32;
+        let table_columns = table.columns;
         let block_index = index;
-        for cell in block.table_cells {
+        for cell in table.cells {
             let outcome = cell
                 .image_position
                 .and_then(|position| cell_outcomes.remove(&(block_index, position)));
@@ -710,22 +694,32 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
                 image_error,
             });
         }
-        let table_row_count = if block.table_columns > 0 {
-            table_cell_count / block.table_columns
+        let table_row_count = if table_columns > 0 {
+            table_cell_count / table_columns
         } else {
             0
         };
+        let tabs = block.take_tabs();
         let tab_item_start = tab_items.len() as i32;
-        let tab_item_count = block.tab_items.len() as i32;
-        for item in block.tab_items {
+        let tab_item_count = tabs.len() as i32;
+        for item in tabs {
             tab_items.push(PreparedTabItem {
                 title: item.title,
                 index: item.index,
                 selected: item.selected,
             });
         }
+        let source = block.source().to_owned();
+        let language = block.language().to_owned();
+        let image_data = block.image();
+        let image_width_request = image_data.map_or(0, |data| data.width_request);
+        let image_height_request = image_data.map_or(0, |data| data.height_request);
+        let image_width_percent = image_data.map_or(0, |data| data.width_percent);
+        let image_max_width = image_data.map_or(0, |data| data.max_width);
+        let image_max_height = image_data.map_or(0, |data| data.max_height);
+        let image_max_width_percent = image_data.map_or(0, |data| data.max_width_percent);
         blocks.push(PreparedBlock {
-            kind: block.kind,
+            kind: block.kind.id(),
             level: block.level,
             align: block.align,
             indent: block.indent,
@@ -739,28 +733,28 @@ fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
             link: block.link,
             control: block.control,
             selected: block.selected,
-            source: block.source,
+            source,
             raw: block.raw,
             source_start: block.source_start.min(i32::MAX as usize) as i32,
             source_end: block.source_end.min(i32::MAX as usize) as i32,
             marker: block.marker,
-            language: block.language,
+            language,
             image,
             image_width,
             image_height,
-            image_width_request: block.image_width_request,
-            image_height_request: block.image_height_request,
-            image_width_percent: block.image_width_percent,
-            image_max_width: block.image_max_width,
-            image_max_height: block.image_max_height,
-            image_max_width_percent: block.image_max_width_percent,
+            image_width_request,
+            image_height_request,
+            image_width_percent,
+            image_max_width,
+            image_max_height,
+            image_max_width_percent,
             run_start,
             run_count,
             line_start,
             line_count,
             table_cell_start,
             table_cell_count,
-            table_columns: block.table_columns,
+            table_columns,
             table_row_count,
             tab_item_start,
             tab_item_count,
@@ -1637,7 +1631,7 @@ mod tests {
         let block = prepared
             .blocks
             .iter()
-            .find(|block| block.kind == parser::ANSI)
+            .find(|block| block.kind == parser::BlockType::Ansi.id())
             .unwrap();
         assert_eq!(block.line_count, 2);
         let first = block.line_start as usize;
@@ -1720,7 +1714,7 @@ mod tests {
         .unwrap();
         let prepared = prepare(rendered, &Session::default());
         assert_eq!(prepared.blocks.len(), 1);
-        assert_eq!(prepared.blocks[0].kind, parser::TABLE);
+        assert_eq!(prepared.blocks[0].kind, parser::BlockType::Table.id());
         assert!(prepared.table_cells[3].image.is_none());
         assert_eq!(prepared.table_cells[3].styled, "替代");
         assert!(prepared.table_cells[3].image_error);

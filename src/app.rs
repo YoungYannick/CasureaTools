@@ -1891,7 +1891,9 @@ mod markdown_tests {
             parsed
                 .blocks
                 .iter()
-                .filter(|block| block.kind == crate::services::markdown::parser::RULE)
+                .filter(|block| {
+                    block.kind_type() == crate::services::markdown::parser::BlockType::Rule
+                })
                 .count(),
             1
         );

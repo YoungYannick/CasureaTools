@@ -8,6 +8,20 @@ fn sample() -> RgbaImage {
 }
 
 #[test]
+fn saved_format_indices_keep_their_original_meaning() {
+    let labels = [
+        "JPEG", "PNG", "WebP", "BMP", "ICO", "GIF", "TIFF", "TGA", "QOI",
+    ];
+    for (index, label) in labels.into_iter().enumerate() {
+        let format = Format::from_index(index as i32).unwrap();
+        assert_eq!(format.label(), label);
+        assert_eq!(format.index(), index as i32);
+    }
+    assert_eq!(Format::from_index(-1), None);
+    assert_eq!(Format::from_index(9), None);
+}
+
+#[test]
 fn reads_writes_and_reopens_every_registered_format() {
     self_check().unwrap();
     for format in [
@@ -271,6 +285,22 @@ fn tiff_icc_read_is_independent_of_pixel_budget_and_rejects_invalid_entries() {
         encode(&source, &options, &oversized).err().unwrap().key,
         "image.limits"
     );
+}
+
+#[test]
+fn tiff_directory_fields_require_complete_values_in_both_byte_orders() {
+    for header in [b"II*\0\x08\0\0\0\x01\0", b"MM\0*\0\0\0\x08\0\x01"] {
+        let mut bytes = header.to_vec();
+        // 一个 12 字节目录项，末尾为 4 字节的下一页偏移
+        bytes.extend_from_slice(&[0; 16]);
+        assert!(tiff_single_page(&bytes).is_ok());
+        for end in 4..bytes.len() {
+            let issue = tiff_single_page(&bytes[..end]).unwrap_err();
+            assert_eq!(issue.key, "image.corrupt", "{header:?} {end}");
+        }
+        bytes[4..8].fill(0xff);
+        assert_eq!(tiff_single_page(&bytes).unwrap_err().key, "image.corrupt");
+    }
 }
 
 #[test]

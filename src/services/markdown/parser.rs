@@ -15,23 +15,120 @@ const MAX_ANSI_SPANS: usize = 16_384;
 const MAX_TABLE_COLUMNS: usize = 64;
 const MAX_TABLE_CELLS: usize = 16_384;
 
-pub(crate) const BODY: i32 = 0;
-pub(crate) const HEADING: i32 = 1;
-pub(crate) const CODE: i32 = 2;
-pub(crate) const QUOTE: i32 = 3;
-pub(crate) const LIST: i32 = 4;
-pub(crate) const RULE: i32 = 5;
-pub(crate) const TABLE: i32 = 6;
-pub(crate) const CALLOUT: i32 = 7;
-pub(crate) const DETAILS: i32 = 8;
-pub(crate) const TAB: i32 = 9;
-pub(crate) const IMAGE: i32 = 10;
-pub(crate) const WARNING: i32 = 11;
-pub(crate) const ANSI: i32 = 12;
+// 块类型编号与界面模型和已保存的交互状态保持一致
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum BlockType {
+    #[default]
+    Body,
+    Heading,
+    Code,
+    Quote,
+    List,
+    Rule,
+    Table,
+    Callout,
+    Details,
+    Tab,
+    Image,
+    Warning,
+    Ansi,
+    ImageBlocked,
+    ImageError,
+}
+
+impl BlockType {
+    pub(crate) const fn id(self) -> i32 {
+        match self {
+            Self::Body => 0,
+            Self::Heading => 1,
+            Self::Code => 2,
+            Self::Quote => 3,
+            Self::List => 4,
+            Self::Rule => 5,
+            Self::Table => 6,
+            Self::Callout => 7,
+            Self::Details => 8,
+            Self::Tab => 9,
+            Self::Image => 10,
+            Self::Warning => 11,
+            Self::Ansi => 12,
+            Self::ImageBlocked => 13,
+            Self::ImageError => 14,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TableData {
+    pub cells: Vec<TableCell>,
+    pub columns: i32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ImageData {
+    pub source: String,
+    pub width_request: i32,
+    pub height_request: i32,
+    pub width_percent: i32,
+    pub max_width: i32,
+    pub max_height: i32,
+    pub max_width_percent: i32,
+}
+
+// 解析层内部按类型携带专属数据，避免互斥字段同时出现
+#[derive(Debug, Clone, Default)]
+pub(crate) enum BlockKind {
+    #[default]
+    Body,
+    Heading,
+    Code {
+        language: String,
+    },
+    Quote,
+    List,
+    Rule,
+    Table(TableData),
+    Callout,
+    Details,
+    Tab(Vec<TabButton>),
+    Image(ImageData),
+    Warning {
+        line: String,
+    },
+    Ansi(Vec<AnsiSpan>),
+    ImageBlocked(ImageData),
+    ImageError(ImageData),
+}
+
+impl BlockKind {
+    pub(crate) fn kind_type(&self) -> BlockType {
+        match self {
+            Self::Body => BlockType::Body,
+            Self::Heading => BlockType::Heading,
+            Self::Code { .. } => BlockType::Code,
+            Self::Quote => BlockType::Quote,
+            Self::List => BlockType::List,
+            Self::Rule => BlockType::Rule,
+            Self::Table(_) => BlockType::Table,
+            Self::Callout => BlockType::Callout,
+            Self::Details => BlockType::Details,
+            Self::Tab(_) => BlockType::Tab,
+            Self::Image(_) => BlockType::Image,
+            Self::Warning { .. } => BlockType::Warning,
+            Self::Ansi(_) => BlockType::Ansi,
+            Self::ImageBlocked(_) => BlockType::ImageBlocked,
+            Self::ImageError(_) => BlockType::ImageError,
+        }
+    }
+
+    pub(crate) fn id(&self) -> i32 {
+        self.kind_type().id()
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Block {
-    pub kind: i32,
+    pub kind: BlockKind,
     pub level: i32,
     pub align: i32,
     pub indent: i32,
@@ -45,22 +142,114 @@ pub(crate) struct Block {
     pub link: String,
     pub control: i32,
     pub selected: bool,
-    pub source: String,
     pub raw: String,
     pub source_start: usize,
     pub source_end: usize,
     pub marker: String,
-    pub language: String,
-    pub image_width_request: i32,
-    pub image_height_request: i32,
-    pub image_width_percent: i32,
-    pub image_max_width: i32,
-    pub image_max_height: i32,
-    pub image_max_width_percent: i32,
-    pub ansi: Vec<AnsiSpan>,
-    pub table_cells: Vec<TableCell>,
-    pub table_columns: i32,
-    pub tab_items: Vec<TabButton>,
+}
+
+impl Block {
+    pub(crate) fn kind_type(&self) -> BlockType {
+        self.kind.kind_type()
+    }
+
+    // 展示层只读取以下派生数据，缺失时返回空值
+
+    pub(crate) fn source(&self) -> &str {
+        match &self.kind {
+            BlockKind::Image(data)
+            | BlockKind::ImageBlocked(data)
+            | BlockKind::ImageError(data) => &data.source,
+            BlockKind::Warning { line } => line,
+            _ => "",
+        }
+    }
+
+    pub(crate) fn language(&self) -> &str {
+        match &self.kind {
+            BlockKind::Code { language } => language,
+            _ => "",
+        }
+    }
+
+    pub(crate) fn image(&self) -> Option<&ImageData> {
+        match &self.kind {
+            BlockKind::Image(data)
+            | BlockKind::ImageBlocked(data)
+            | BlockKind::ImageError(data) => Some(data),
+            _ => None,
+        }
+    }
+
+    // 扁平化映射和图片加载期间取出或改写各类型的独占数据
+
+    pub(crate) fn table_mut(&mut self) -> Option<&mut TableData> {
+        match &mut self.kind {
+            BlockKind::Table(table) => Some(table),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn take_ansi(&mut self) -> Vec<AnsiSpan> {
+        match &mut self.kind {
+            BlockKind::Ansi(spans) => std::mem::take(spans),
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn take_table(&mut self) -> TableData {
+        match &mut self.kind {
+            BlockKind::Table(table) => std::mem::take(table),
+            _ => TableData::default(),
+        }
+    }
+
+    pub(crate) fn take_tabs(&mut self) -> Vec<TabButton> {
+        match &mut self.kind {
+            BlockKind::Tab(items) => std::mem::take(items),
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn set_image_blocked(&mut self, source: String) {
+        if let BlockKind::Image(data) = &self.kind {
+            self.kind = BlockKind::ImageBlocked(ImageData {
+                source,
+                ..data.clone()
+            });
+        }
+    }
+
+    pub(crate) fn set_image_error(&mut self, reason: &str) {
+        if let BlockKind::Image(data) = &self.kind {
+            self.kind = BlockKind::ImageError(data.clone());
+            self.text = reason.to_owned();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ansi(&self) -> &[AnsiSpan] {
+        match &self.kind {
+            BlockKind::Ansi(spans) => spans,
+            _ => &[],
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn table(&self) -> Option<&TableData> {
+        match &self.kind {
+            BlockKind::Table(table) => Some(table),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tabs(&self) -> &[TabButton] {
+        match &self.kind {
+            BlockKind::Tab(items) => items,
+            _ => &[],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -517,21 +706,22 @@ impl<'a> Document<'a> {
                                 .or_else(|| closed.tabs.first().map(|tab| tab.index));
                             if !closed.tabs.is_empty() {
                                 let mut block = Block {
-                                    kind: TAB,
+                                    kind: BlockKind::Tab(
+                                        closed
+                                            .tabs
+                                            .iter()
+                                            .map(|tab| TabButton {
+                                                title: tab.title.clone(),
+                                                index: tab.index,
+                                                selected: active == Some(tab.index),
+                                            })
+                                            .collect(),
+                                    ),
                                     control: closed.id,
                                     group: stack
                                         .iter()
                                         .find(|frame| frame.kind == ContainerKind::Details)
                                         .map_or(0, |frame| frame.id.saturating_add(1)),
-                                    tab_items: closed
-                                        .tabs
-                                        .iter()
-                                        .map(|tab| TabButton {
-                                            title: tab.title.clone(),
-                                            index: tab.index,
-                                            selected: active == Some(tab.index),
-                                        })
-                                        .collect(),
                                     ..Default::default()
                                 };
                                 self.attach_source(
@@ -607,7 +797,7 @@ impl<'a> Document<'a> {
                         .is_none_or(|collapsed| !collapsed);
                     if parent_visible {
                         let mut block = Block {
-                            kind: DETAILS,
+                            kind: BlockKind::Details,
                             text: title,
                             control: id,
                             selected: expanded,
@@ -662,11 +852,9 @@ impl<'a> Document<'a> {
         for frame in &mut stack {
             if frame.kind == ContainerKind::Details {
                 frame.expanded = true;
-                if let Some(block) = self
-                    .output
-                    .iter_mut()
-                    .find(|block| block.kind == DETAILS && block.control == frame.id)
-                {
+                if let Some(block) = self.output.iter_mut().find(|block| {
+                    block.kind_type() == BlockType::Details && block.control == frame.id
+                }) {
                     block.selected = true;
                 }
             }
@@ -707,8 +895,10 @@ impl<'a> Document<'a> {
     fn finalize_groups(&mut self) {
         let mut index = 0;
         while index < self.output.len() {
-            if !matches!(self.output[index].kind, CALLOUT | DETAILS)
-                || self.output[index].group != 0
+            if !matches!(
+                self.output[index].kind_type(),
+                BlockType::Callout | BlockType::Details
+            ) || self.output[index].group != 0
             {
                 index += 1;
                 continue;
@@ -772,7 +962,7 @@ impl<'a> Document<'a> {
             let expanded = !self.state.collapsed.get(&id).copied().unwrap_or(collapsed);
             if parent_visible {
                 let mut block = Block {
-                    kind: CALLOUT,
+                    kind: BlockKind::Callout,
                     level: kind,
                     text: title,
                     control: id,
@@ -854,7 +1044,10 @@ impl<'a> Document<'a> {
         if self.nodes >= MAX_BLOCKS || self.output.len() >= MAX_BLOCKS {
             return Err(Failure);
         }
-        if block.kind == HEADING && block.anchor.is_empty() && !block.text.is_empty() {
+        if block.kind_type() == BlockType::Heading
+            && block.anchor.is_empty()
+            && !block.text.is_empty()
+        {
             let base = slug(&block.text);
             let count = self.slugs.entry(base.clone()).or_default();
             block.anchor = if *count == 0 {
@@ -885,9 +1078,10 @@ impl<'a> Document<'a> {
             .count()
             + 1;
         self.push(Block {
-            kind: WARNING,
+            kind: BlockKind::Warning {
+                line: line.to_string(),
+            },
             text: key.to_owned(),
-            source: line.to_string(),
             control,
             ..Default::default()
         })
@@ -1071,8 +1265,28 @@ fn slug(value: &str) -> String {
     }
 }
 
+// 段落类块在解析期间只可能处于这四种类型
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DraftKind {
+    Body,
+    Heading,
+    Quote,
+    List,
+}
+
+impl From<DraftKind> for BlockKind {
+    fn from(kind: DraftKind) -> Self {
+        match kind {
+            DraftKind::Body => Self::Body,
+            DraftKind::Heading => Self::Heading,
+            DraftKind::Quote => Self::Quote,
+            DraftKind::List => Self::List,
+        }
+    }
+}
+
 struct Draft {
-    kind: i32,
+    kind: DraftKind,
     level: i32,
     align: i32,
     indent: i32,
@@ -1213,10 +1427,12 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                         self.finish_draft()?;
                         let range = image.range.clone();
                         let block = Block {
-                            kind: IMAGE,
+                            kind: BlockKind::Image(ImageData {
+                                source: image.destination,
+                                ..Default::default()
+                            }),
                             marker: image.marker,
                             text: image.alt,
-                            source: image.destination,
                             anchor: image.link,
                             indent: image.indent,
                             quote: image.quote,
@@ -1284,7 +1500,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             Event::Rule => {
                 self.finish_draft()?;
                 let block = Block {
-                    kind: RULE,
+                    kind: BlockKind::Rule,
                     indent: self.lists.len() as i32,
                     quote: self.quotes as i32,
                     ..Default::default()
@@ -1343,18 +1559,19 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                         })
                         .unwrap_or_default();
                     let block = Block {
-                        kind: IMAGE,
+                        kind: BlockKind::Image(ImageData {
+                            source,
+                            width_request: size.width,
+                            height_request: size.height,
+                            width_percent: size.width_percent,
+                            max_width: size.max_width,
+                            max_height: size.max_height,
+                            max_width_percent: size.max_width_percent,
+                        }),
                         indent: self.lists.len() as i32,
                         quote: self.quotes as i32,
                         text: alt,
-                        source,
                         anchor,
-                        image_width_request: size.width,
-                        image_height_request: size.height,
-                        image_width_percent: size.width_percent,
-                        image_max_width: size.max_width,
-                        image_max_height: size.max_height,
-                        image_max_width_percent: size.max_width_percent,
                         ..Default::default()
                     };
                     let range = self.current_range.clone();
@@ -1400,7 +1617,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             return Ok(());
         }
         let block = Block {
-            kind: BODY,
+            kind: BlockKind::Body,
             indent: self.lists.len() as i32,
             quote: self.quotes as i32,
             text: raw.replace(super::html::BLANK_LINE_SENTINEL, "\n"),
@@ -1421,11 +1638,11 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 };
                 self.item_range = None;
                 let (kind, level) = if self.quotes > 0 {
-                    (QUOTE, self.quotes.saturating_sub(1) as i32)
+                    (DraftKind::Quote, self.quotes.saturating_sub(1) as i32)
                 } else if !self.lists.is_empty() {
-                    (LIST, self.lists.len().saturating_sub(1) as i32)
+                    (DraftKind::List, self.lists.len().saturating_sub(1) as i32)
                 } else {
-                    (BODY, 0)
+                    (DraftKind::Body, 0)
                 };
                 self.draft = Some(Draft {
                     kind,
@@ -1450,7 +1667,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     HeadingLevel::H6 => 6,
                 };
                 self.draft = Some(Draft {
-                    kind: HEADING,
+                    kind: DraftKind::Heading,
                     level,
                     align: 0,
                     indent: self.lists.len() as i32,
@@ -1819,11 +2036,11 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         if self.draft.is_none() {
             let marker = self.item_marker.take().unwrap_or_default();
             let (kind, level) = if self.quotes > 0 {
-                (QUOTE, self.quotes.saturating_sub(1) as i32)
+                (DraftKind::Quote, self.quotes.saturating_sub(1) as i32)
             } else if !self.lists.is_empty() {
-                (LIST, self.lists.len().saturating_sub(1) as i32)
+                (DraftKind::List, self.lists.len().saturating_sub(1) as i32)
             } else {
-                (BODY, 0)
+                (DraftKind::Body, 0)
             };
             let mut inline = Inline::default();
             for style in &self.styles {
@@ -1860,7 +2077,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             .or_else(|| self.item_range.take())
             .unwrap_or(0..0);
         let block = Block {
-            kind: LIST,
+            kind: BlockKind::List,
             level,
             indent,
             quote: self.quotes as i32,
@@ -1874,7 +2091,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         let Some(draft) = self.draft.take() else {
             return Ok(());
         };
-        if draft.inline.text.trim().is_empty() && draft.kind != RULE && draft.marker.is_empty() {
+        if draft.inline.text.trim().is_empty() && draft.marker.is_empty() {
             return Ok(());
         }
         let marker = draft.marker;
@@ -1885,13 +2102,13 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         };
         let range = draft.range.clone();
         let block = Block {
-            kind: draft.kind,
+            kind: draft.kind.into(),
             level: draft.level,
             align: draft.align,
             indent: draft.indent,
             quote: draft.quote,
             text,
-            styled: if draft.kind == HEADING && !draft.inline.markup.is_empty() {
+            styled: if draft.kind == DraftKind::Heading && !draft.inline.markup.is_empty() {
                 format!("__{}__", draft.inline.markup)
             } else {
                 draft.inline.markup
@@ -1935,21 +2152,21 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             }
             self.document.ansi_spans += count;
             let block = Block {
-                kind: ANSI,
+                kind: BlockKind::Ansi(spans),
                 indent: code.indent,
                 quote: code.quote,
-                ansi: spans,
                 ..Default::default()
             };
             self.push_block(block, &range)?;
         } else {
             let block = Block {
-                kind: CODE,
+                kind: BlockKind::Code {
+                    language: code.language.clone(),
+                },
                 text: code.text.trim_end_matches('\n').to_owned(),
                 level: i32::from(!code.language.is_empty()),
                 indent: code.indent,
                 quote: code.quote,
-                language: code.language,
                 ..Default::default()
             };
             self.push_block(block, &range)?;
@@ -2018,12 +2235,13 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             .collect::<Vec<_>>()
             .join("\n\n");
         let block = Block {
-            kind: TABLE,
+            kind: BlockKind::Table(TableData {
+                cells: table_cells,
+                columns: columns as i32,
+            }),
             indent: table.indent,
             quote: table.quote,
             styled,
-            table_cells,
-            table_columns: columns as i32,
             ..Default::default()
         };
         self.push_block(block, &range)?;
@@ -2035,8 +2253,22 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
 mod tests {
     use super::*;
 
-    fn kinds(blocks: &[Block]) -> Vec<i32> {
-        blocks.iter().map(|block| block.kind).collect()
+    const BODY: BlockType = BlockType::Body;
+    const HEADING: BlockType = BlockType::Heading;
+    const CODE: BlockType = BlockType::Code;
+    const QUOTE: BlockType = BlockType::Quote;
+    const LIST: BlockType = BlockType::List;
+    const RULE: BlockType = BlockType::Rule;
+    const TABLE: BlockType = BlockType::Table;
+    const CALLOUT: BlockType = BlockType::Callout;
+    const DETAILS: BlockType = BlockType::Details;
+    const TAB: BlockType = BlockType::Tab;
+    const IMAGE: BlockType = BlockType::Image;
+    const WARNING: BlockType = BlockType::Warning;
+    const ANSI: BlockType = BlockType::Ansi;
+
+    fn kinds(blocks: &[Block]) -> Vec<BlockType> {
+        blocks.iter().map(|block| block.kind_type()).collect()
     }
 
     fn text(blocks: &[Block]) -> String {
@@ -2059,7 +2291,7 @@ mod tests {
         let heading = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == HEADING && block.text == "标题")
+            .find(|block| block.kind_type() == HEADING && block.text == "标题")
             .unwrap();
         assert_eq!(heading.styled, "__标题__");
         assert!(
@@ -2078,14 +2310,15 @@ mod tests {
         let table = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == TABLE)
+            .find(|block| block.kind_type() == TABLE)
             .unwrap();
-        assert_eq!(table.table_columns, 2);
-        assert_eq!(table.table_cells.len(), 4);
-        assert!(table.table_cells[0].header && table.table_cells[1].header);
-        assert_eq!(table.table_cells[1].alignment, 2);
-        assert!(!table.table_cells[2].header);
-        assert_eq!(table.table_cells[2].styled, "A");
+        let table = table.table().unwrap();
+        assert_eq!(table.columns, 2);
+        assert_eq!(table.cells.len(), 4);
+        assert!(table.cells[0].header && table.cells[1].header);
+        assert_eq!(table.cells[1].alignment, 2);
+        assert!(!table.cells[2].header);
+        assert_eq!(table.cells[2].styled, "A");
         assert!(
             rendered
                 .blocks
@@ -2101,14 +2334,14 @@ mod tests {
         let heading = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == HEADING)
+            .find(|block| block.kind_type() == HEADING)
             .unwrap();
         assert_eq!((heading.source_start, heading.source_end), (0, 9));
         assert_eq!(heading.raw, "# 标题\n");
         let table = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == TABLE)
+            .find(|block| block.kind_type() == TABLE)
             .unwrap();
         let table_source = "| **A** | B |\n| --- | ---: |\n| x\\|y | Z |";
         let start = source.find(table_source).unwrap();
@@ -2118,7 +2351,9 @@ mod tests {
         );
         assert_eq!(
             table
-                .table_cells
+                .table()
+                .unwrap()
+                .cells
                 .iter()
                 .map(|cell| cell.raw.as_str())
                 .collect::<Vec<_>>(),
@@ -2138,10 +2373,11 @@ mod tests {
         let table = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == TABLE)
+            .find(|block| block.kind_type() == TABLE)
             .unwrap();
-        assert_eq!(table.table_cells[2].link, "");
-        assert_eq!(table.table_cells[3].link, "https://example.org/a?b=1");
+        let table = table.table().unwrap();
+        assert_eq!(table.cells[2].link, "");
+        assert_eq!(table.cells[3].link, "https://example.org/a?b=1");
 
         let paragraph = parse(
             "查看 [文档](https://example.org/docs)",
@@ -2176,7 +2412,7 @@ mod tests {
         let heading = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == HEADING)
+            .find(|block| block.kind_type() == HEADING)
             .unwrap();
         assert_eq!(heading.text, "标题");
         assert_eq!(heading.level, 1);
@@ -2184,32 +2420,32 @@ mod tests {
         let centered = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == BODY && block.text == "居中")
+            .find(|block| block.kind_type() == BODY && block.text == "居中")
             .unwrap();
         assert_eq!(centered.align, 1);
         let image = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == IMAGE && block.source == "images/a.ico")
+            .find(|block| block.kind_type() == IMAGE && block.source() == "images/a.ico")
             .unwrap();
         assert_eq!(image.text, "图标");
-        assert_eq!(image.image_width_request, 0);
+        assert_eq!(image.image().unwrap().width_request, 0);
         let centered_image = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == IMAGE && block.source == "images/b.png")
+            .find(|block| block.kind_type() == IMAGE && block.source() == "images/b.png")
             .unwrap();
         assert_eq!(centered_image.align, 1);
         assert_eq!(centered_image.text, "居中图");
-        assert_eq!(centered_image.image_width_request, 120);
-        assert_eq!(centered_image.image_height_request, 0);
-        assert_eq!(centered_image.image_max_width_percent, 100);
+        assert_eq!(centered_image.image().unwrap().width_request, 120);
+        assert_eq!(centered_image.image().unwrap().height_request, 0);
+        assert_eq!(centered_image.image().unwrap().max_width_percent, 100);
         let script = rendered
             .blocks
             .iter()
             .find(|block| block.text.contains("<script>"))
             .unwrap();
-        assert_eq!(script.kind, BODY);
+        assert_eq!(script.kind_type(), BODY);
         assert!(script.styled.contains("alert"));
     }
 
@@ -2220,7 +2456,7 @@ mod tests {
         let block = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == BODY)
+            .find(|block| block.kind_type() == BODY)
             .unwrap();
         assert!(block.styled.contains("**粗体**"));
         assert!(block.styled.contains("**强调**"));
@@ -2241,12 +2477,12 @@ mod tests {
         let image = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == IMAGE)
+            .find(|block| block.kind_type() == IMAGE)
             .unwrap();
-        assert_eq!(image.source, "images/c.png");
+        assert_eq!(image.source(), "images/c.png");
         assert_eq!(image.text, "行内图");
-        assert_eq!(image.image_width_request, 96);
-        assert_eq!(image.image_max_width_percent, 100);
+        assert_eq!(image.image().unwrap().width_request, 96);
+        assert_eq!(image.image().unwrap().max_width_percent, 100);
     }
 
     #[test]
@@ -2256,7 +2492,7 @@ mod tests {
         let heading = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == HEADING)
+            .find(|block| block.kind_type() == HEADING)
             .unwrap();
         assert_eq!(
             (heading.level, heading.align, heading.text.as_str()),
@@ -2265,14 +2501,14 @@ mod tests {
         let quote = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == QUOTE)
+            .find(|block| block.kind_type() == QUOTE)
             .unwrap();
         assert_eq!(quote.quote, 1);
         assert!(quote.styled.contains("**重点**"));
         let lists = rendered
             .blocks
             .iter()
-            .filter(|block| block.kind == LIST)
+            .filter(|block| block.kind_type() == LIST)
             .collect::<Vec<_>>();
         assert_eq!(lists.len(), 3);
         assert_eq!(lists[0].marker, "•");
@@ -2281,13 +2517,18 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .any(|block| block.kind == CODE && block.text == "fn main() {}")
+                .any(|block| block.kind_type() == CODE && block.text == "fn main() {}")
         );
-        assert!(rendered.blocks.iter().any(|block| block.kind == RULE));
+        assert!(
+            rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind_type() == RULE)
+        );
         let details = rendered
             .blocks
             .iter()
-            .filter(|block| block.kind == DETAILS)
+            .filter(|block| block.kind_type() == DETAILS)
             .collect::<Vec<_>>();
         assert_eq!(details.len(), 2);
         assert!(details[0].selected);
@@ -2322,13 +2563,19 @@ mod tests {
         let images = rendered
             .blocks
             .iter()
-            .filter(|block| block.kind == IMAGE)
+            .filter(|block| block.kind_type() == IMAGE)
             .collect::<Vec<_>>();
         assert_eq!(images.len(), 2);
-        assert_eq!(images[0].source, "https://images.invalid/one.png");
-        assert_eq!((images[0].align, images[0].image_width_request), (1, 100));
-        assert_eq!(images[1].source, "https://images.invalid/two.png");
-        assert_eq!((images[1].align, images[1].image_width_request), (1, 50));
+        assert_eq!(images[0].source(), "https://images.invalid/one.png");
+        assert_eq!(
+            (images[0].align, images[0].image().unwrap().width_request),
+            (1, 100)
+        );
+        assert_eq!(images[1].source(), "https://images.invalid/two.png");
+        assert_eq!(
+            (images[1].align, images[1].image().unwrap().width_request),
+            (1, 50)
+        );
         assert!(
             !rendered
                 .blocks
@@ -2338,7 +2585,7 @@ mod tests {
         let details = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == DETAILS)
+            .find(|block| block.kind_type() == DETAILS)
             .unwrap();
         assert!(details.selected);
         assert_eq!(details.text, "更多");
@@ -2358,7 +2605,10 @@ mod tests {
             kinds(&rendered.blocks),
             [IMAGE, HEADING, BODY, BODY, IMAGE, BODY]
         );
-        assert_eq!(rendered.blocks[0].source, "https://images.invalid/logo.png");
+        assert_eq!(
+            rendered.blocks[0].source(),
+            "https://images.invalid/logo.png"
+        );
         assert_eq!(rendered.blocks[1].text, "Casurea Tools");
         assert!(rendered.blocks[2].styled.contains("**重点**"));
         assert!(
@@ -2366,7 +2616,10 @@ mod tests {
                 .styled
                 .contains("[快速开始](<#快速开始>)")
         );
-        assert_eq!(rendered.blocks[4].source, "https://images.invalid/body.png");
+        assert_eq!(
+            rendered.blocks[4].source(),
+            "https://images.invalid/body.png"
+        );
         assert!(rendered.blocks[5].text.contains("12\n12\n12"));
         assert!(rendered.blocks.iter().all(|block| block.align == 1));
         assert!(
@@ -2383,14 +2636,14 @@ mod tests {
         let rendered = parse(source, false, false, &ViewState::default()).unwrap();
         assert_eq!(kinds(&rendered.blocks), [IMAGE, BODY, LIST, IMAGE, BODY]);
         assert_eq!(
-            rendered.blocks[0].source,
+            rendered.blocks[0].source(),
             "https://images.invalid/first.png"
         );
         assert_eq!(rendered.blocks[0].marker, "•");
         assert!(rendered.blocks[1].styled.contains("**甲**"));
         assert_eq!(rendered.blocks[2].text, "• 乙");
         assert_eq!(
-            rendered.blocks[3].source,
+            rendered.blocks[3].source(),
             "https://images.invalid/second.png"
         );
         assert_eq!(rendered.blocks[4].text, "丙");
@@ -2411,7 +2664,7 @@ mod tests {
         let code = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == CODE)
+            .find(|block| block.kind_type() == CODE)
             .unwrap();
         assert_eq!(code.text, "<div align=\"center\">\n\n正文\n\n</div>");
     }
@@ -2423,7 +2676,7 @@ mod tests {
         let header = collapsed
             .blocks
             .iter()
-            .find(|block| block.kind == DETAILS)
+            .find(|block| block.kind_type() == DETAILS)
             .unwrap();
         assert!(!header.selected);
         let mut state = ViewState::default();
@@ -2432,13 +2685,13 @@ mod tests {
         let details = expanded
             .blocks
             .iter()
-            .find(|block| block.kind == DETAILS)
+            .find(|block| block.kind_type() == DETAILS)
             .unwrap();
         assert!(details.selected);
         let code = expanded
             .blocks
             .iter()
-            .find(|block| block.kind == CODE)
+            .find(|block| block.kind_type() == CODE)
             .unwrap();
         assert_eq!(code.text, "fn main() {\n\n}");
         assert_eq!(code.group, details.group);
@@ -2457,7 +2710,7 @@ mod tests {
         let block = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == BODY)
+            .find(|block| block.kind_type() == BODY)
             .unwrap();
         assert_eq!(block.text, "111 222");
         assert!(block.styled.contains("***<u>~~111~~</u>***"));
@@ -2473,7 +2726,7 @@ mod tests {
         let bodies = rendered
             .blocks
             .iter()
-            .filter(|block| block.kind == BODY)
+            .filter(|block| block.kind_type() == BODY)
             .collect::<Vec<_>>();
         assert_eq!(bodies.len(), 2);
         assert_eq!(
@@ -2499,7 +2752,7 @@ mod tests {
             let header_index = rendered
                 .blocks
                 .iter()
-                .position(|block| block.kind == header_kind)
+                .position(|block| block.kind_type() == header_kind)
                 .unwrap();
             let header = &rendered.blocks[header_index];
             assert_ne!(header.group, 0);
@@ -2537,10 +2790,11 @@ mod tests {
         let table = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == TABLE)
+            .find(|block| block.kind_type() == TABLE)
             .unwrap();
-        assert_eq!(table.table_cells[3].image_source, "images/a.png");
-        assert_eq!(table.table_cells[3].styled, "替代&#32;忽略");
+        let table = table.table().unwrap();
+        assert_eq!(table.cells[3].image_source, "images/a.png");
+        assert_eq!(table.cells[3].styled, "替代&#32;忽略");
     }
 
     #[test]
@@ -2557,18 +2811,18 @@ mod tests {
             .iter()
             .find(|block| block.text.contains("子项"))
             .unwrap();
-        assert_eq!(child.kind, QUOTE);
+        assert_eq!(child.kind_type(), QUOTE);
         assert_eq!(child.quote, 1);
         assert_eq!(child.indent, 2);
         assert_eq!(child.marker, "☑");
         let code = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == CODE)
+            .find(|block| block.kind_type() == CODE)
             .unwrap();
         assert_eq!(code.quote, 1);
         assert_eq!(code.indent, 1);
-        assert_eq!(code.language, "rust");
+        assert_eq!(code.language(), "rust");
     }
 
     #[test]
@@ -2588,7 +2842,7 @@ mod tests {
         let image = &rendered.blocks[1];
         assert_eq!(image.marker, "•");
         assert_eq!(image.text, "替代");
-        assert_eq!(image.source, "source.png");
+        assert_eq!(image.source(), "source.png");
         assert_eq!(image.anchor, "https://example.org/image");
     }
 
@@ -2656,10 +2910,14 @@ mod tests {
                 .count(),
             3
         );
-        let tabs = on.blocks.iter().find(|block| block.kind == TAB).unwrap();
-        assert_eq!(tabs.tab_items.len(), 2);
-        assert!(tabs.tab_items[0].selected);
-        assert!(!tabs.tab_items[1].selected);
+        let tabs = on
+            .blocks
+            .iter()
+            .find(|block| block.kind_type() == TAB)
+            .unwrap();
+        assert_eq!(tabs.tabs().len(), 2);
+        assert!(tabs.tabs()[0].selected);
+        assert!(!tabs.tabs()[1].selected);
         assert!(!text(&on.blocks).contains("内容"));
         assert!(text(&on.blocks).contains("A"));
         assert!(!text(&on.blocks).contains("B"));
@@ -2677,7 +2935,7 @@ mod tests {
         let details = rendered
             .blocks
             .iter()
-            .filter(|block| block.kind == DETAILS)
+            .filter(|block| block.kind_type() == DETAILS)
             .collect::<Vec<_>>();
         assert_eq!(details.len(), 2);
         assert!(details.iter().all(|block| block.selected));
@@ -2691,7 +2949,7 @@ mod tests {
         state.collapsed.insert(0, true);
         let collapsed = parse(source, true, false, &state).unwrap();
         assert_eq!(collapsed.blocks.len(), 1);
-        assert_eq!(collapsed.blocks[0].kind, DETAILS);
+        assert_eq!(collapsed.blocks[0].kind_type(), DETAILS);
         assert!(!collapsed.blocks[0].selected);
 
         state.collapsed.insert(0, false);
@@ -2713,14 +2971,14 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .filter(|block| block.kind == CALLOUT)
+                .filter(|block| block.kind_type() == CALLOUT)
                 .count(),
             1
         );
         let code = rendered
             .blocks
             .iter()
-            .find(|block| block.kind == CODE)
+            .find(|block| block.kind_type() == CODE)
             .unwrap();
         assert!(code.text.contains("> [!NOTE]"));
         assert!(text(&rendered.blocks).contains("真正提示"));
@@ -2747,12 +3005,12 @@ mod tests {
         let tabs = rendered
             .blocks
             .iter()
-            .filter(|block| block.kind == TAB)
+            .filter(|block| block.kind_type() == TAB)
             .collect::<Vec<_>>();
         assert_eq!(tabs.len(), 1);
-        assert_eq!(tabs[0].tab_items.len(), 2);
-        assert!(tabs[0].tab_items[0].selected);
-        assert!(!tabs[0].tab_items[1].selected);
+        assert_eq!(tabs[0].tabs().len(), 2);
+        assert!(tabs[0].tabs()[0].selected);
+        assert!(!tabs[0].tabs()[1].selected);
         assert!(text(&rendered.blocks).contains("甲正文"));
         assert!(!text(&rendered.blocks).contains("乙正文"));
     }
@@ -2772,14 +3030,19 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .filter(|block| block.kind == TAB)
-                .map(|block| block.tab_items.len())
+                .filter(|block| block.kind_type() == TAB)
+                .map(|block| block.tabs().len())
                 .sum::<usize>(),
             4
         );
         assert!(text(&rendered.blocks).contains("A"));
         assert!(!text(&rendered.blocks).contains("C"));
-        assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind_type() == WARNING)
+        );
 
         let mut state = ViewState::default();
         state.tabs.insert(0, 1);
@@ -2816,7 +3079,7 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .filter(|block| block.kind == TAB)
+                .filter(|block| block.kind_type() == TAB)
                 .count(),
             2
         );
@@ -2824,13 +3087,18 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .filter(|block| block.kind == TAB)
-                .map(|block| block.tab_items.len())
+                .filter(|block| block.kind_type() == TAB)
+                .map(|block| block.tabs().len())
                 .sum::<usize>(),
             3
         );
         assert!(text(&rendered.blocks).contains("新内容"));
-        assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind_type() == WARNING)
+        );
     }
 
     #[test]
@@ -2847,23 +3115,28 @@ mod tests {
         let tabs = rendered
             .blocks
             .iter()
-            .filter(|block| block.kind == TAB)
+            .filter(|block| block.kind_type() == TAB)
             .collect::<Vec<_>>();
         assert_eq!(
             tabs.iter()
-                .map(|block| block.tab_items.len())
+                .map(|block| block.tabs().len())
                 .collect::<Vec<_>>(),
             [2, 2]
         );
         assert_eq!(
             tabs[0]
-                .tab_items
+                .tabs()
                 .iter()
                 .map(|item| item.title.as_str())
                 .collect::<Vec<_>>(),
             ["新甲", "新乙"]
         );
-        assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind_type() == WARNING)
+        );
     }
 
     #[test]
@@ -2879,7 +3152,7 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .filter(|block| block.kind == TAB)
+                .filter(|block| block.kind_type() == TAB)
                 .count(),
             3
         );
@@ -2887,12 +3160,17 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .filter(|block| block.kind == TAB)
-                .map(|block| block.tab_items.len())
+                .filter(|block| block.kind_type() == TAB)
+                .map(|block| block.tabs().len())
                 .sum::<usize>(),
             4
         );
-        assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind_type() == WARNING)
+        );
     }
 
     #[test]
@@ -2909,7 +3187,7 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .filter(|block| block.kind == TAB)
+                .filter(|block| block.kind_type() == TAB)
                 .count(),
             2
         );
@@ -2917,11 +3195,16 @@ mod tests {
             rendered
                 .blocks
                 .iter()
-                .filter(|block| block.kind == DETAILS)
+                .filter(|block| block.kind_type() == DETAILS)
                 .count(),
             1
         );
-        assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind_type() == WARNING)
+        );
     }
 
     #[test]
@@ -2938,7 +3221,12 @@ mod tests {
             ":::::: tabs\r\n::::: tab-item 外层\r\n".len()
         );
         let rendered = parse(&result, true, false, &ViewState::default()).unwrap();
-        assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind_type() == WARNING)
+        );
     }
 
     #[test]
@@ -2967,7 +3255,12 @@ mod tests {
         assert!(text(&rendered.blocks).contains(":: tab-item 不识别"));
         assert!(text(&rendered.blocks).contains("::: tabs"));
         assert!(text(&rendered.blocks).contains("仍然保留"));
-        assert!(!rendered.blocks.iter().any(|block| block.kind == WARNING));
+        assert!(
+            !rendered
+                .blocks
+                .iter()
+                .any(|block| block.kind_type() == WARNING)
+        );
     }
 
     #[test]
@@ -2976,10 +3269,10 @@ mod tests {
         assert!(text(&rendered.blocks).contains("更多"));
         assert!(text(&rendered.blocks).contains("正文"));
         assert!(rendered.blocks.iter().any(|block| {
-            block.kind == WARNING
+            block.kind_type() == WARNING
                 && block.text == "markdown.unclosed"
                 && block.control == 0
-                && block.source == "1"
+                && block.source() == "1"
         }));
     }
 
@@ -3027,15 +3320,56 @@ mod tests {
         let span = &on
             .blocks
             .iter()
-            .find(|block| block.kind == ANSI)
+            .find(|block| block.kind_type() == ANSI)
             .unwrap()
-            .ansi[0];
+            .ansi()[0];
         assert!(span.bold);
         assert_eq!(span.foreground, Some([205, 49, 49]));
         assert!(
             on.blocks
                 .iter()
-                .any(|block| block.kind == CODE && block.text.contains("\\x1b[31m不解析"))
+                .any(|block| block.kind_type() == CODE && block.text.contains("\\x1b[31m不解析"))
         );
+    }
+
+    #[test]
+    fn block_type_ids_keep_the_interface_order() {
+        let ids = [
+            BODY,
+            HEADING,
+            CODE,
+            QUOTE,
+            LIST,
+            RULE,
+            TABLE,
+            CALLOUT,
+            DETAILS,
+            TAB,
+            IMAGE,
+            WARNING,
+            ANSI,
+            BlockType::ImageBlocked,
+            BlockType::ImageError,
+        ]
+        .map(BlockType::id);
+        assert_eq!(ids, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    }
+
+    #[test]
+    fn image_state_changes_keep_the_source_and_size_request() {
+        let source = "<img src=\"https://example.org/a.png\" width=\"120\">";
+        let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+        let mut blocked = rendered.blocks[0].clone();
+        blocked.set_image_blocked("https://blocked.example/b.png".to_owned());
+        assert_eq!(blocked.kind_type(), BlockType::ImageBlocked);
+        assert_eq!(blocked.source(), "https://blocked.example/b.png");
+        assert_eq!(blocked.image().unwrap().width_request, 120);
+
+        let mut failed = rendered.blocks[0].clone();
+        failed.set_image_error("markdown.image_decode");
+        assert_eq!(failed.kind_type(), BlockType::ImageError);
+        assert_eq!(failed.source(), "https://example.org/a.png");
+        assert_eq!(failed.image().unwrap().width_request, 120);
+        assert_eq!(failed.text, "markdown.image_decode");
     }
 }

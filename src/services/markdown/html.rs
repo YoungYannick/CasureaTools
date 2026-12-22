@@ -1,5 +1,4 @@
-use super::parser::Block;
-use super::parser::{BODY, CODE, DETAILS, HEADING, IMAGE, LIST, RULE, ViewState};
+use super::parser::{Block, BlockKind, ImageData, ViewState};
 use htmlparser::{ElementEnd, Token, Tokenizer};
 use std::fmt::Write;
 
@@ -707,7 +706,7 @@ fn render_element(
                 format!("__{}__", inline.markup)
             };
             output.push(Block {
-                kind: HEADING,
+                kind: BlockKind::Heading,
                 level: tag[1..].parse().unwrap_or(1),
                 align: current.align,
                 quote: current.quote,
@@ -731,7 +730,9 @@ fn render_element(
             let text = plain_text(&element.children);
             if !text.is_empty() {
                 output.push(Block {
-                    kind: CODE,
+                    kind: BlockKind::Code {
+                        language: String::new(),
+                    },
                     level: 0,
                     align: current.align,
                     quote: current.quote,
@@ -743,7 +744,7 @@ fn render_element(
             }
         }
         "hr" => output.push(Block {
-            kind: RULE,
+            kind: BlockKind::Rule,
             align: current.align,
             quote: current.quote,
             indent: current.indent,
@@ -806,20 +807,21 @@ fn images(nodes: &[Node]) -> Vec<&Element> {
 fn image_block(element: &Element, context: &Context) -> Block {
     let size = image_size(element);
     Block {
-        kind: IMAGE,
+        kind: BlockKind::Image(ImageData {
+            source: element.attr("src").unwrap_or_default().to_owned(),
+            width_request: size.width,
+            height_request: size.height,
+            width_percent: size.width_percent,
+            max_width: size.max_width,
+            max_height: size.max_height,
+            max_width_percent: size.max_width_percent,
+        }),
         align: context.align,
         quote: context.quote,
         indent: context.indent,
         group: context.group,
         anchor: context.anchor.clone(),
-        source: element.attr("src").unwrap_or_default().to_owned(),
         text: element.attr("alt").unwrap_or_default().to_owned(),
-        image_width_request: size.width,
-        image_height_request: size.height,
-        image_width_percent: size.width_percent,
-        image_max_width: size.max_width,
-        image_max_height: size.max_height,
-        image_max_width_percent: size.max_width_percent,
         ..Default::default()
     }
 }
@@ -978,8 +980,8 @@ fn render_list(
         render_nodes(&item.children, context.clone(), control_base, state, output);
         if let Some(block) = output.get_mut(first) {
             block.marker = marker.clone();
-            if block.kind == BODY {
-                block.kind = LIST;
+            if matches!(block.kind, BlockKind::Body) {
+                block.kind = BlockKind::List;
                 block.level = context.indent.saturating_sub(1);
                 block.text = format!("{marker} {}", block.text);
             }
@@ -1017,7 +1019,7 @@ fn render_details(
     context.group = key;
     context.marker.clear();
     output.push(Block {
-        kind: DETAILS,
+        kind: BlockKind::Details,
         align: context.align,
         quote: context.quote,
         indent: context.indent,
@@ -1053,11 +1055,11 @@ fn push_text(output: &mut Vec<Block>, inline: Inline, context: &Context) {
     };
     output.push(Block {
         kind: if context.quote > 0 && context.indent == 0 {
-            super::parser::QUOTE
+            BlockKind::Quote
         } else if context.indent > 0 {
-            LIST
+            BlockKind::List
         } else {
-            BODY
+            BlockKind::Body
         },
         level: context.indent.saturating_sub(1).max(0),
         align: context.align,

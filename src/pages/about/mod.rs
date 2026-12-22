@@ -84,24 +84,23 @@ fn prepare(source: &str, images: &[(&str, &[u8])], state: &ViewState) -> Prepare
     let mut table_cells = Vec::new();
     let mut tab_items = Vec::new();
     let mut blocks = Vec::with_capacity(rendered.blocks.len());
-    for block in rendered.blocks {
+    for mut block in rendered.blocks {
         let line_start = ansi_line_starts.len() as i32;
-        if block.kind == parser::ANSI {
+        let spans = block.take_ansi();
+        if block.kind_type() == parser::BlockType::Ansi {
             ansi_line_starts.push(runs.len() as i32);
-            for span in &block.ansi {
+            for span in &spans {
                 if span.text.contains('\n') {
                     ansi_line_starts.push(runs.len() as i32);
                 }
                 push_run(&mut runs, span);
             }
             ansi_line_starts.push(runs.len() as i32);
-        } else {
-            for span in &block.ansi {
-                push_run(&mut runs, span);
-            }
         }
+        let table = block.take_table();
         let table_cell_start = table_cells.len() as i32;
-        for cell in block.table_cells {
+        let table_columns = table.columns;
+        for cell in table.cells {
             let image = if cell.image_source.is_empty() {
                 None
             } else {
@@ -128,26 +127,37 @@ fn prepare(source: &str, images: &[(&str, &[u8])], state: &ViewState) -> Prepare
             });
         }
         let table_cell_count = table_cells.len() as i32 - table_cell_start;
-        let table_row_count = if block.table_columns > 0 {
-            table_cell_count / block.table_columns
+        let table_row_count = if table_columns > 0 {
+            table_cell_count / table_columns
         } else {
             0
         };
+        let tabs = block.take_tabs();
         let tab_item_start = tab_items.len() as i32;
-        let tab_item_count = block.tab_items.len() as i32;
-        tab_items.extend(block.tab_items.into_iter().map(|item| MarkdownTabItem {
+        let tab_item_count = tabs.len() as i32;
+        tab_items.extend(tabs.into_iter().map(|item| MarkdownTabItem {
             title: item.title.into(),
             index: item.index,
             selected: item.selected,
         }));
-        let image = if block.kind == parser::IMAGE && !block.source.is_empty() {
-            load_image(&block.source, images)
-        } else {
-            None
+        let image = match &block.kind {
+            parser::BlockKind::Image(data) if !data.source.is_empty() => {
+                load_image(&data.source, images)
+            }
+            _ => None,
         };
         let (image_width, image_height) = image.as_ref().map_or((0, 0), |image| {
             (image.size().width as i32, image.size().height as i32)
         });
+        let source = block.source().to_owned();
+        let language = block.language().to_owned();
+        let image_data = block.image();
+        let image_width_request = image_data.map_or(0, |data| data.width_request);
+        let image_height_request = image_data.map_or(0, |data| data.height_request);
+        let image_width_percent = image_data.map_or(0, |data| data.width_percent);
+        let image_max_width = image_data.map_or(0, |data| data.max_width);
+        let image_max_height = image_data.map_or(0, |data| data.max_height);
+        let image_max_width_percent = image_data.map_or(0, |data| data.max_width_percent);
         let styled = if block.styled.is_empty() {
             StyledText::from_plain_text(&block.text)
         } else {
@@ -155,7 +165,7 @@ fn prepare(source: &str, images: &[(&str, &[u8])], state: &ViewState) -> Prepare
                 .unwrap_or_else(|_| StyledText::from_plain_text(&block.text))
         };
         blocks.push(MarkdownBlock {
-            kind: block.kind,
+            kind: block.kind.id(),
             level: block.level,
             align: block.align,
             indent: block.indent,
@@ -170,28 +180,28 @@ fn prepare(source: &str, images: &[(&str, &[u8])], state: &ViewState) -> Prepare
             control: block.control,
             selected: block.selected,
             checked: block.marker == "☑",
-            source: block.source.into(),
+            source: source.into(),
             raw: block.raw.into(),
             source_start: block.source_start as i32,
             source_end: block.source_end as i32,
             marker: block.marker.into(),
-            language: block.language.into(),
+            language: language.into(),
             image: image.unwrap_or_default(),
             image_width,
             image_height,
-            image_width_request: block.image_width_request,
-            image_height_request: block.image_height_request,
-            image_width_percent: block.image_width_percent,
-            image_max_width: block.image_max_width,
-            image_max_height: block.image_max_height,
-            image_max_width_percent: block.image_max_width_percent,
+            image_width_request,
+            image_height_request,
+            image_width_percent,
+            image_max_width,
+            image_max_height,
+            image_max_width_percent,
             run_start: 0,
             run_count: 0,
             line_start,
             line_count: (ansi_line_starts.len() as i32 - line_start).saturating_sub(1),
             table_cell_start,
             table_cell_count,
-            table_columns: block.table_columns,
+            table_columns,
             table_row_count,
             tab_item_start,
             tab_item_count,
@@ -323,7 +333,7 @@ mod tests {
                 IMAGES,
                 &ViewState::default(),
             );
-            assert_eq!(prepared.blocks[0].kind, parser::IMAGE);
+            assert_eq!(prepared.blocks[0].kind, parser::BlockType::Image.id());
             assert_eq!(prepared.blocks[0].text, "替代文字");
             assert_eq!(prepared.blocks[0].source, destination);
             assert_eq!(prepared.blocks[0].image_width, 0);
@@ -356,12 +366,12 @@ mod tests {
             prepared
                 .blocks
                 .iter()
-                .any(|block| block.kind == parser::CALLOUT)
+                .any(|block| block.kind == parser::BlockType::Callout.id())
         );
         let ansi = prepared
             .blocks
             .iter()
-            .find(|block| block.kind == parser::ANSI)
+            .find(|block| block.kind == parser::BlockType::Ansi.id())
             .unwrap();
         assert!(ansi.line_count > 0);
         assert!(prepared.runs.iter().any(|run| run.has_foreground));
