@@ -101,7 +101,7 @@ related = ["port.process", "port.local"]
 [[group.pages]]
 id = "api"
 icon = "\uE774"
-related = ["api.collections", "api.environments", "api.history", "api.auth", "api.import_curl"]
+related = ["api.request", "api.send", "api.auth", "api.response", "api.save_request"]
 [[group.pages]]
 id = "file_share"
 icon = "\uE72D"

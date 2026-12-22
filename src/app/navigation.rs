@@ -196,8 +196,15 @@ mod tests {
             ("Ed25519", "ssh_key"),
             ("ECDSA", "ssh_key"),
             ("RSA", "ssh_key"),
+            ("保存请求", "api"),
         ] {
             assert_eq!(index.search(query)[0].id, expected, "{query}");
+        }
+        for query in ["集合", "环境", "历史", "cURL"] {
+            assert!(
+                !index.search(query).iter().any(|item| item.id == "api"),
+                "{query}"
+            );
         }
         assert_eq!(
             index.search(""),

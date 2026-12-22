@@ -495,6 +495,10 @@ mod tests {
     fn builtin_sources_are_selectable_and_searchable() {
         let mut locale = Locale::builtins();
         assert_eq!(locale.code(), default_locale());
+        let keys = BUILTINS[0].text.keys().collect::<Vec<_>>();
+        for pack in &BUILTINS[1..] {
+            assert_eq!(pack.text.keys().collect::<Vec<_>>(), keys);
+        }
         for &(_, text) in SOURCES {
             let pack = Pack::parse(text).unwrap();
             let index = locale
@@ -509,6 +513,19 @@ mod tests {
             }
             for (key, fallback) in &BUILTINS[0].text {
                 assert_eq!(&locale.tr(key), pack.text.get(key).unwrap_or(fallback));
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_dictionaries_cover_markdown_warning_keys() {
+        for key in [
+            "markdown.depth_limit",
+            "markdown.unclosed",
+            "markdown.unclosed_tabs",
+        ] {
+            for pack in &*BUILTINS {
+                assert!(pack.text.contains_key(key), "{}: {key}", pack.code);
             }
         }
     }
