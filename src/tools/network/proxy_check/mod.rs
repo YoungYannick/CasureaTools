@@ -226,6 +226,7 @@ fn present(app: &AppWindow, state: &State) {
 async fn batch(
     targets: Vec<(usize, Endpoint)>,
     limit: usize,
+    request_timeout: Duration,
     state: Arc<Mutex<State>>,
     token: Token,
 ) -> Result<(), Issue> {
@@ -240,7 +241,7 @@ async fn batch(
             && let Some((id, endpoint)) = queue.next()
         {
             token.check()?;
-            running.spawn(async move { (id, check::diagnose(&endpoint).await) });
+            running.spawn(async move { (id, check::diagnose(&endpoint, request_timeout).await) });
         }
         if running.is_empty() {
             return Ok(());
@@ -369,6 +370,11 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             ui.set_message("proxy.concurrency_error".into());
             return;
         };
+        let Ok(timeout_seconds @ 1..=120) = ui.get_timeout().trim().parse::<u64>() else {
+            ui.set_message("proxy.timeout_error".into());
+            return;
+        };
+        let timeout = Duration::from_secs(timeout_seconds);
         let mut current = stored.lock().unwrap();
         let selected: HashSet<_> = ids.iter().collect();
         // 选中项使用稳定的行标识，检测全部不受搜索和排序影响
@@ -397,13 +403,13 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         let results = stored.clone();
         let logger = worker.clone();
         let rounds = targets.len().div_ceil(limit) as u32;
-        let budget =
-            (check::TIMEOUT * 4 + Duration::from_secs(5)) * rounds + Duration::from_secs(30);
+        let budget = (timeout * 4 + Duration::from_secs(5)) * rounds + Duration::from_secs(30);
         worker.run_with_timeout(
             JOB,
             budget,
             move |token| {
-                tokio::runtime::Handle::current().block_on(batch(targets, limit, work, token))
+                tokio::runtime::Handle::current()
+                    .block_on(batch(targets, limit, timeout, work, token))
             },
             move |app, result| {
                 let ui = app.global::<ProxyCheck>();

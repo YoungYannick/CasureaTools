@@ -379,11 +379,8 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                             .into(),
                         );
                         match data.preview {
-                            Ok(preview) => {
+                            Ok(_) => {
                                 ui.set_output(data.output.into());
-                                ui.set_actual_start(preview.range.start as i32);
-                                ui.set_actual_end(preview.range.end as i32);
-                                ui.set_replacement(preview.replacement.into());
                                 let (start, end) = data.actual.unwrap();
                                 ui.set_range_info(range_text(app, start, end).into());
                                 ui.set_issue(Default::default());

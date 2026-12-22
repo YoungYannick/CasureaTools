@@ -503,6 +503,7 @@ pub struct MarkdownSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProxySettings {
     pub concurrency: u16,
+    pub timeout_seconds: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -766,7 +767,10 @@ impl Default for ToolPreferences {
                 forum: false,
                 ansi: false,
             },
-            proxy: ProxySettings { concurrency: 16 },
+            proxy: ProxySettings {
+                concurrency: 16,
+                timeout_seconds: 10,
+            },
             asn: AsnSettings { large: false },
             open_port: OpenPortSettings {
                 protocol: PortProtocol::All,
@@ -881,6 +885,10 @@ impl ToolPreferences {
         }
         if !(1..=256).contains(&self.proxy.concurrency) {
             self.proxy.concurrency = defaults.proxy.concurrency;
+            invalid = true;
+        }
+        if !(1..=120).contains(&self.proxy.timeout_seconds) {
+            self.proxy.timeout_seconds = defaults.proxy.timeout_seconds;
             invalid = true;
         }
         invalid |= self.image_compress.validate(&defaults.image_compress);
@@ -1000,7 +1008,7 @@ impl Config {
                         read_tool!(tools, uuid => version, count, upper, hyphens, braces);
                         read_tool!(tools, diff => encoding, ignore_case, trim, normalize, filtered, sync);
                         read_tool!(tools, markdown => view, forum, ansi);
-                        read_tool!(tools, proxy => concurrency);
+                        read_tool!(tools, proxy => concurrency, timeout_seconds);
                         read_tool!(tools, asn => large);
                         read_tool!(tools, open_port => protocol);
                         read_tool!(tools, window_info => top_only, hexadecimal);
@@ -1145,7 +1153,7 @@ mod tests {
     #[test]
     fn invalid_fields_are_localized() {
         let (_dir, paths) = fixture();
-        fs::write(&paths.config, "theme = 'other'\npure_black = false\nlocale = 'en-US'\n[window]\nwidth = 1\nheight = 880\nx = -30\n[sidebar]\npinned = 1\ncollapsed = true\n[tools.json_yaml]\nindent = 3\n[tools.timestamp]\nzone = 'custom'\noffset = '24:00'\n[tools.radix]\nfrom_base = 1\nto_base = 37\n[tools.password]\nlength = 0\ncount = 10001\n[tools.uuid]\nversion = 'v6'\ncount = 0\n[tools.proxy]\nconcurrency = 300").unwrap();
+        fs::write(&paths.config, "theme = 'other'\npure_black = false\nlocale = 'en-US'\n[window]\nwidth = 1\nheight = 880\nx = -30\n[sidebar]\npinned = 1\ncollapsed = true\n[tools.json_yaml]\nindent = 3\n[tools.timestamp]\nzone = 'custom'\noffset = '24:00'\n[tools.radix]\nfrom_base = 1\nto_base = 37\n[tools.password]\nlength = 0\ncount = 10001\n[tools.uuid]\nversion = 'v6'\ncount = 0\n[tools.proxy]\nconcurrency = 300\ntimeout_seconds = 0").unwrap();
         let (loaded, warning) = Config::load(&paths).unwrap();
         assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
         assert_eq!(loaded.theme, Theme::System);
@@ -1163,6 +1171,24 @@ mod tests {
         assert_eq!(loaded.tools.uuid.version, UuidVersion::V4);
         assert_eq!(loaded.tools.uuid.count, 8);
         assert_eq!(loaded.tools.proxy.concurrency, 16);
+        assert_eq!(loaded.tools.proxy.timeout_seconds, 10);
+    }
+
+    #[test]
+    fn proxy_timeout_round_trips_with_custom_seconds() {
+        let (_dir, paths) = fixture();
+        fs::write(&paths.config, "[tools.proxy]\nconcurrency = 32\n").unwrap();
+        let (legacy, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(legacy.tools.proxy.concurrency, 32);
+        assert_eq!(legacy.tools.proxy.timeout_seconds, 10);
+
+        let mut config = Config::default();
+        config.tools.proxy.timeout_seconds = 120;
+        config.save(&paths).unwrap();
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(loaded.tools.proxy.timeout_seconds, 120);
     }
 
     #[test]

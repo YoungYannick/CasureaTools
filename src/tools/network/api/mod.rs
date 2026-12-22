@@ -139,6 +139,12 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
     };
     let read_only = error.is_some();
     let load_error = error.clone();
+    let mut collapsed: HashSet<_> = workspace
+        .folders
+        .iter()
+        .map(|folder| folder.id.clone())
+        .collect();
+    collapsed.insert("@unfiled".into());
     let session = Session {
         shared: Arc::new(Mutex::new(State {
             workspace,
@@ -150,7 +156,7 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
             reveal: false,
             running: HashMap::new(),
             dialog: String::new(),
-            collapsed: HashSet::new(),
+            collapsed,
         })),
         store: opened.ok(),
         jobs: Some(jobs.clone()),

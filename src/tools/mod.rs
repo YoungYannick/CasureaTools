@@ -276,6 +276,8 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
 
     app.global::<ProxyCheck>()
         .set_concurrency(preferences.proxy.concurrency.to_string().into());
+    app.global::<ProxyCheck>()
+        .set_timeout(preferences.proxy.timeout_seconds.to_string().into());
     app.global::<AsnCidr>().set_large(preferences.asn.large);
     app.global::<OpenPort>()
         .set_protocol(preferences.open_port.protocol.index());
@@ -457,6 +459,15 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
         && (1..=256).contains(&concurrency)
     {
         preferences.proxy.concurrency = concurrency;
+    }
+    if let Ok(timeout) = app
+        .global::<ProxyCheck>()
+        .get_timeout()
+        .trim()
+        .parse::<u16>()
+        && (1..=120).contains(&timeout)
+    {
+        preferences.proxy.timeout_seconds = timeout;
     }
     preferences.asn.large = app.global::<AsnCidr>().get_large();
     if let Some(protocol) = PortProtocol::from_index(app.global::<OpenPort>().get_protocol()) {

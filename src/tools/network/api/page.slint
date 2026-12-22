@@ -544,7 +544,7 @@ export component ApiPage inherits Rectangle {
     }
     if ApiWorkbench.dialog-kind != "": Rectangle {
         width: root.width; height: root.height;
-        background: Theme.overlay;
+        background: transparent;
         TouchArea { }
         Surface {
             x: max(8px, (parent.width - self.width) / 2);

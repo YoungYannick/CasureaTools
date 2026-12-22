@@ -106,7 +106,6 @@ export component WindowInspectorPage inherits Rectangle {
             }
             Button {
                 text: I18n.t(WindowInspector.picking ? "window_info.picking" : "window_info.pick");
-                icon: Icons.pick;
                 primary: true;
                 pressed => { if !WindowInspector.picking { WindowInspector.pick(); } }
             }

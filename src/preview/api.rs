@@ -311,7 +311,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     action(app, "save-request");
     assert_eq!(ui.get_tree().row_count(), 1, "文件夹作为一个分组显示");
     assert_eq!(ui.get_tree().row_data(0).unwrap().kind, 0);
-    assert!(ui.get_tree().row_data(0).unwrap().expanded);
+    assert!(
+        !ui.get_tree().row_data(0).unwrap().expanded,
+        "新文件夹默认收起"
+    );
     assert_eq!(ui.get_tree().row_data(0).unwrap().children.row_count(), 1);
     let folder_id = ui.get_tree().row_data(0).unwrap().id;
     let request_id = ui
@@ -324,14 +327,14 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         .id;
     ui.invoke_action(format!("toggle:{folder_id}").into());
     assert_eq!(ui.get_tree().row_count(), 1);
-    assert!(!ui.get_tree().row_data(0).unwrap().expanded);
+    assert!(ui.get_tree().row_data(0).unwrap().expanded);
     assert_eq!(
         ui.get_tree().row_data(0).unwrap().children.row_count(),
         1,
         "收起后保留子请求数据供高度动画使用"
     );
     ui.invoke_action(format!("toggle:{folder_id}").into());
-    assert!(ui.get_tree().row_data(0).unwrap().expanded);
+    assert!(!ui.get_tree().row_data(0).unwrap().expanded);
 
     action(app, "new-folder");
     edit(app, "dialog-input", "Other");

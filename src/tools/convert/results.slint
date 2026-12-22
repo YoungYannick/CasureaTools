@@ -9,6 +9,7 @@ export component ResultLine inherits Rectangle {
     in property <bool> pending;
     in property <length> label-width: 190px;
     in property <bool> last;
+    in property <bool> elide: false;
     height: 46px;
     if !root.last: Rectangle {
         height: 1px;
@@ -27,9 +28,20 @@ export component ResultLine inherits Rectangle {
         }
         Rectangle {
             min-width: 0px;
+            height: 32px;
             horizontal-stretch: 1;
             clip: true;
-            TextInput {
+            if root.elide: Label {
+                width: parent.width;
+                height: parent.height;
+                text: root.pending ? "" : root.value;
+                font-family: "Consolas";
+                font-size: 15px;
+                color: Theme.ink;
+                horizontal-alignment: left;
+                overflow: TextOverflow.elide;
+            }
+            if !root.elide: TextInput {
                 width: parent.width;
                 height: parent.height;
                 read-only: true;

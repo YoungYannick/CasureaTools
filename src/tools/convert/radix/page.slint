@@ -68,12 +68,14 @@ export component RadixPage inherits Rectangle {
                     height: 56px;
                     label: I18n.t(key);
                     pending: Radix.busy;
+                    elide: true;
                     value: Radix.values.length == 5 ? Radix.values[index] : "";
                 }
                 ResultLine {
                     height: 56px;
                     label: I18n.t("convert.custom");
                     pending: Radix.busy;
+                    elide: true;
                     value: Radix.values.length == 5 ? Radix.values[4] : "";
                     last: true;
                     Select {

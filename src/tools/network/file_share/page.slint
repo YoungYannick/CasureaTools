@@ -142,21 +142,10 @@ component ShareEndpointItem inherits HorizontalLayout {
 export component FileSharePage inherits Rectangle {
     private property <bool> editable: FileShare.status == 0 || FileShare.status == 4;
     private property <bool> running: FileShare.status == 2;
+    private property <bool> showing-stop: FileShare.status == 2 || FileShare.status == 3;
     private property <bool> can-toggle: FileShare.status == 0 || FileShare.status == 2 || FileShare.status == 4;
     private property <string> action-text:
-        FileShare.status == 2 ? I18n.t("share.stop")
-        : FileShare.status == 0 || FileShare.status == 4 ? I18n.t("share.start")
-        : root.status-text;
-    private property <string> action-icon:
-        FileShare.status == 2 ? "\u{e71a}"
-        : FileShare.status == 0 || FileShare.status == 4 ? "\u{e768}"
-        : "\u{e769}";
-    private property <string> status-text:
-        FileShare.status == 1 ? I18n.t("share.starting")
-        : FileShare.status == 2 ? I18n.t("share.running")
-        : FileShare.status == 3 ? I18n.t("share.stopping")
-        : FileShare.status == 4 ? I18n.t("share.failed")
-        : I18n.t("share.stopped");
+        root.showing-stop ? I18n.t("share.stop") : I18n.t("share.start");
     changed visible => { if (self.visible) { FileShare.action("refresh"); } }
     Timer {
         interval: 500ms;
@@ -167,39 +156,6 @@ export component FileSharePage inherits Rectangle {
         spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.file_share");
-            Rectangle {
-                width: 8px;
-                height: 8px;
-                border-radius: 4px;
-                background: FileShare.status == 2 ? #25855a
-                    : FileShare.status == 1 || FileShare.status == 3 ? #b98519
-                    : FileShare.status == 4 ? Theme.ink : Theme.disabled;
-            }
-            Label {
-                visible: FileShare.status != 1 && FileShare.status != 3;
-                text: root.status-text;
-                color: FileShare.status == 2 ? Theme.ink : Theme.secondary;
-                font-size: Theme.type-caption;
-            }
-            Button {
-                text: root.action-text;
-                icon: root.action-icon;
-                primary: root.editable;
-                enabled: root.can-toggle;
-                clicked => {
-                    if root.running {
-                        FileShare.action("stop");
-                    } else {
-                        FileShare.action("start");
-                    }
-                }
-            }
-        }
-
-        HorizontalLayout {
-            height: 34px;
-            spacing: 10px;
-            cross-axis-alignment: center;
             Label { width: 58px; text: I18n.t("share.port"); color: Theme.secondary; }
             Field {
                 width: 100px;
@@ -213,11 +169,21 @@ export component FileSharePage inherits Rectangle {
                 checked <=> FileShare.allow-external;
                 toggled(value) => { FileShare.external-toggle(value); }
             }
-            Rectangle { horizontal-stretch: 1; }
             Button {
                 text: I18n.t("share.access_rules");
-                icon: "\u{e72e}";
                 clicked => { FileShare.action("edit-rules"); }
+            }
+            Button {
+                text: root.action-text;
+                primary: root.editable;
+                enabled: root.can-toggle;
+                clicked => {
+                    if root.running {
+                        FileShare.action("stop");
+                    } else {
+                        FileShare.action("start");
+                    }
+                }
             }
         }
 
@@ -237,15 +203,17 @@ export component FileSharePage inherits Rectangle {
                         font-weight: Theme.weight-strong;
                         horizontal-stretch: 1;
                     }
-                    Button {
-                        text: I18n.t("share.add_file");
+                    IconButton {
+                        width: 32px; height: 32px;
                         icon: "\u{e8a5}";
+                        label: I18n.t("share.add_file");
                         enabled: FileShare.shares.length < 128;
                         clicked => { FileShare.action("add-file"); }
                     }
-                    Button {
-                        text: I18n.t("share.add_directory");
+                    IconButton {
+                        width: 32px; height: 32px;
                         icon: "\u{e8b7}";
+                        label: I18n.t("share.add_directory");
                         enabled: FileShare.shares.length < 128;
                         clicked => { FileShare.action("add-directory"); }
                     }
@@ -438,7 +406,7 @@ export component FileSharePage inherits Rectangle {
     if FileShare.edit-open : Rectangle {
         x: 0; y: 0;
         width: parent.width; height: parent.height;
-        background: Theme.overlay;
+        background: transparent;
         Surface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -468,9 +436,11 @@ export component FileSharePage inherits Rectangle {
                         read-only: true;
                         placeholder: I18n.t("share.source_path");
                     }
-                    Button {
-                        text: I18n.t("share.replace_path");
+                    IconButton {
+                        width: 32px;
+                        height: 32px;
                         icon: "\u{e8b7}";
+                        label: I18n.t("share.replace_path");
                         enabled: root.editable || root.running;
                         clicked => { FileShare.action("edit-choose-path"); }
                     }
@@ -495,7 +465,7 @@ export component FileSharePage inherits Rectangle {
     if FileShare.rules-open : Rectangle {
         x: 0; y: 0;
         width: parent.width; height: parent.height;
-        background: Theme.overlay;
+        background: transparent;
         Surface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -538,7 +508,7 @@ export component FileSharePage inherits Rectangle {
     if FileShare.confirm-stop : Rectangle {
         x: 0; y: 0;
         width: parent.width; height: parent.height;
-        background: Theme.overlay;
+        background: transparent;
         Surface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;

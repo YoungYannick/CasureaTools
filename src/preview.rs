@@ -797,17 +797,32 @@ fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert!(diff.get_ready() && diff.get_marks().row_count() == 0);
     go(app, "cron");
     let cron = app.global::<Cron>();
-    cron.invoke_style(0, true);
+    assert_eq!(cron.get_expression(), "", "首次打开应保持表达式为空");
+    assert_eq!(cron.get_parts().row_count(), 5);
+    assert!(
+        cron.get_parts().iter().all(|part| part.as_str() == "*"),
+        "空表达式应保留可直接编辑的默认规则"
+    );
+    assert_eq!(cron.get_times().row_count(), 0);
     settle(jobs);
     cron.set_expression("30 1 * * *".into());
     cron.invoke_update(true);
-    assert_eq!(cron.get_times().row_count(), 5);
     settle(jobs);
+    assert_eq!(cron.get_times().row_count(), 5);
     assert_eq!(cron.get_times().row_data(0).unwrap().time, "01:30:00");
     cron.set_expression("30 1".into());
     cron.invoke_update(true);
+    settle(jobs);
     assert_eq!(cron.get_times().row_count(), 0);
     assert!(!cron.get_issue().is_empty());
+    cron.invoke_clear();
+    settle(jobs);
+    assert_eq!(cron.get_expression(), "", "清空按钮应真正清空表达式");
+    assert_eq!(cron.get_parts().row_count(), 5);
+    assert!(
+        cron.get_parts().iter().all(|part| part.as_str() == "*"),
+        "清空后规则区仍应可编辑"
+    );
 }
 
 fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::Jobs) {

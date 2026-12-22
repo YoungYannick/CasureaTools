@@ -218,6 +218,7 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
                 workspace::duplicate(workspace, &selected)
             }) {
                 Ok(id) => {
+                    state.collapsed.insert(id.clone());
                     state.selected = id;
                     state.error = None;
                     view::refresh(app, &state, session.store.as_ref());
@@ -279,6 +280,7 @@ fn confirm_dialog(app: &AppWindow, session: &Session) {
                 workspace::create_folder(workspace, &input)
             }) {
                 Ok(id) => {
+                    state.collapsed.insert(id.clone());
                     state.selected = id;
                     Ok(())
                 }

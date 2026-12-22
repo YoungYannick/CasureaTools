@@ -32,9 +32,6 @@ export global Strings {
     in property <string> range-info;
     in property <[string]> full-stats;
     in property <[string]> selection-stats;
-    in property <int> actual-start;
-    in property <int> actual-end;
-    in property <string> replacement;
     in property <[StringsFrequency]> rows;
     pure callback byte-length(string) -> int;
     callback invalidate();
@@ -171,11 +168,6 @@ export component StringsPage inherits Rectangle {
             Button {
                 text: I18n.t("strings.statistics"); selected: root.statistics-open;
                 clicked => { root.statistics-open = !root.statistics-open; }
-            }
-            Button {
-                text: I18n.t("strings.apply"); primary: true;
-                enabled: Strings.ready && !delay.scheduled && !original.composing;
-                clicked => { original.replace(Strings.actual-start, Strings.actual-end, Strings.replacement); }
             }
         }
         HorizontalLayout {

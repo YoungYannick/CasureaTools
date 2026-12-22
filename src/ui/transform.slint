@@ -130,12 +130,6 @@ export component TransformPage inherits Rectangle {
                 enabled: root.source != "";
                 clicked => { root.run(TransformAction.validate); }
             }
-            if root.document: Button {
-                text: I18n.t("codec.format") + " " + (root.reverse ? root.right-title : root.left-title);
-                enabled: root.source != "";
-                primary: true;
-                clicked => { root.run(TransformAction.format); }
-            }
             if wait.show: Button {
                 text: I18n.t("tool.stop");
                 clicked => { root.run(TransformAction.reset); }

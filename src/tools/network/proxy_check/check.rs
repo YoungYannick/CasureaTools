@@ -15,7 +15,8 @@ use tokio::{
 use tokio_rustls::TlsConnector;
 
 pub(super) const SITE: &str = "https://example.com/";
-pub(super) const TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(test)]
+const TIMEOUT: Duration = Duration::from_secs(10);
 const PING_TIMEOUT_MS: u64 = 1_500;
 type Check<T> = Result<T, &'static str>;
 
@@ -81,9 +82,9 @@ async fn ping_latency(endpoint: &Endpoint) -> Option<f64> {
     parse_ping_latency(&text)
 }
 
-async fn tcp_latency(endpoint: &Endpoint) -> Option<f64> {
+async fn tcp_latency(endpoint: &Endpoint, timeout: Duration) -> Option<f64> {
     let start = Instant::now();
-    tokio::time::timeout(TIMEOUT, TcpStream::connect(&endpoint.address))
+    tokio::time::timeout(timeout, TcpStream::connect(&endpoint.address))
         .await
         .ok()?
         .ok()?;
@@ -132,7 +133,7 @@ fn request_reason(error: &reqwest::Error) -> &'static str {
     }
 }
 
-fn client(endpoint: &Endpoint, protocol: &str) -> reqwest::Result<Client> {
+fn client(endpoint: &Endpoint, protocol: &str, timeout: Duration) -> reqwest::Result<Client> {
     let mut proxy = Proxy::all(format!(
         "{}://{}",
         protocol.to_ascii_lowercase(),
@@ -151,7 +152,7 @@ fn client(endpoint: &Endpoint, protocol: &str) -> reqwest::Result<Client> {
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .https_only(true)
-        .timeout(TIMEOUT)
+        .timeout(timeout)
         .build()
 }
 
@@ -300,11 +301,11 @@ async fn socks_request(endpoint: &Endpoint, protocol: &str) -> Check<StatusCode>
     Err("@proxy.request")
 }
 
-async fn request(endpoint: &Endpoint, protocol: &str) -> Check<StatusCode> {
+async fn request(endpoint: &Endpoint, protocol: &str, timeout: Duration) -> Check<StatusCode> {
     if matches!(protocol, "SOCKS4" | "SOCKS5") {
         return socks_request(endpoint, protocol).await;
     }
-    client(endpoint, protocol)
+    client(endpoint, protocol, timeout)
         .map_err(|_| "@proxy.client")?
         .head(SITE)
         .send()
@@ -313,10 +314,13 @@ async fn request(endpoint: &Endpoint, protocol: &str) -> Check<StatusCode> {
         .map_err(|error| request_reason(&error))
 }
 
-async fn probe_candidates(endpoint: &Endpoint) -> (Option<&'static str>, String) {
+async fn probe_candidates(
+    endpoint: &Endpoint,
+    timeout: Duration,
+) -> (Option<&'static str>, String) {
     let mut reason = "@proxy.request".to_owned();
     for protocol in &endpoint.candidates {
-        match tokio::time::timeout(TIMEOUT, request(endpoint, protocol)).await {
+        match tokio::time::timeout(timeout, request(endpoint, protocol, timeout)).await {
             Ok(Ok(status)) => {
                 return (Some(protocol), response_reason(status));
             }
@@ -330,11 +334,11 @@ async fn probe_candidates(endpoint: &Endpoint) -> (Option<&'static str>, String)
     (None, reason)
 }
 
-pub(super) async fn diagnose(endpoint: &Endpoint) -> Outcome {
+pub(super) async fn diagnose(endpoint: &Endpoint, timeout: Duration) -> Outcome {
     let (ping_ms, tcp_ms, response) = tokio::join!(
         ping_latency(endpoint),
-        tcp_latency(endpoint),
-        probe_candidates(endpoint)
+        tcp_latency(endpoint, timeout),
+        probe_candidates(endpoint, timeout)
     );
     Outcome {
         protocol: response.0,
@@ -405,7 +409,7 @@ mod tests {
             #[expect(deprecated, reason = "与应用共用 ring 提供程序")]
             let _ = rustls::crypto::ring::default_provider().install_default();
             let (listener, endpoint) = local_proxy("HTTP").await;
-            let task = tokio::spawn(async move { diagnose(&endpoint).await });
+            let task = tokio::spawn(async move { diagnose(&endpoint, TIMEOUT).await });
             let mut stream = next_payload_connection(&listener).await;
             let mut head = Vec::new();
             while !head.ends_with(b"\r\n\r\n") {
@@ -433,7 +437,7 @@ mod tests {
     fn socks5_uses_the_given_credentials_and_reports_rejection() {
         run_local(async {
             let (listener, endpoint) = local_proxy("SOCKS5").await;
-            let task = tokio::spawn(async move { diagnose(&endpoint).await });
+            let task = tokio::spawn(async move { diagnose(&endpoint, TIMEOUT).await });
             let mut stream = next_payload_connection(&listener).await;
             let mut hello = [0; 4];
             stream.read_exact(&mut hello).await.unwrap();

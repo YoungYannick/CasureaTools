@@ -15,7 +15,7 @@ export component SearchOverlay inherits Rectangle {
     private property <int> current: 0;
     private property <length> row-height: 38px;
     private property <int> capacity: clamp(floor((root.height * 0.82 - 126px) / root.row-height), 1, 10);
-    background: Theme.overlay.transparentize(1 - progress);
+    background: transparent;
     init => { editor.focus(); }
     changed reset-revision => {
         root.current = 0;

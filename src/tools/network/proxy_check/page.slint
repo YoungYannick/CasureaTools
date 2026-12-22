@@ -9,6 +9,7 @@ export global ProxyCheck {
     in property <string> site;
     in property <bool> busy;
     in-out property <string> concurrency: "16";
+    in-out property <string> timeout: "10";
     in property <int> completed;
     in property <int> total;
     in property <string> message;
@@ -35,6 +36,14 @@ export component ProxyPage inherits Rectangle {
                 placeholder: "1–256";
                 read-only: ProxyCheck.busy;
                 text <=> ProxyCheck.concurrency;
+                edited(_) => { Tools.settings(); }
+            }
+            Label { text: I18n.t("proxy.timeout_seconds"); font-size: 13px; color: Theme.secondary; }
+            Field {
+                width: 62px;
+                placeholder: "1–120";
+                read-only: ProxyCheck.busy;
+                text <=> ProxyCheck.timeout;
                 edited(_) => { Tools.settings(); }
             }
             Button {

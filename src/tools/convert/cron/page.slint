@@ -24,6 +24,7 @@ export global Cron {
     in property <string> issue;
     in property <string> error;
     callback style(int, bool);
+    callback clear();
     callback update(bool);
     callback select-field(int);
     callback select-mode(int);
@@ -134,7 +135,7 @@ export component CronPage inherits Rectangle {
                 current-index: Cron.dialect;
                 selected(index) => { Cron.style(index, false); }
             }
-            Button { text: I18n.t("cron.reset"); clicked => { Cron.style(Cron.dialect, true); } }
+            Button { text: I18n.t("tool.clear"); clicked => { Cron.clear(); } }
         }
         Surface {
             height: 54px;

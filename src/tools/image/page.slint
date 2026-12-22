@@ -389,7 +389,7 @@ export component ImageBatchPage inherits Rectangle {
                 clicked => { ImageBatch.clear(root.page-index); }
             }
             Button {
-                primary: true; icon: root.locked ? "\u{e71a}" : "\u{e768}";
+                primary: true;
                 text: I18n.t(root.locked ? "tool.stop" : root.page-index == 0 ? "image.compress" : "image.convert");
                 enabled: root.locked || root.session.rows.length > 0;
                 clicked => { if root.locked { ImageBatch.stop(root.page-index); } else { ImageBatch.run(root.page-index); } }

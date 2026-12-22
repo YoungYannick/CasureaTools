@@ -46,11 +46,6 @@ fn focus_original(app: &AppWindow) {
     click(app, editor_panes(app)[0].start + 85., 150.);
 }
 
-fn apply(app: &AppWindow) {
-    let size = app.window().size().to_logical(app.window().scale_factor());
-    click(app, size.width - 43., 25.);
-}
-
 fn transaction(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let ui = app.global::<Strings>();
     ui.set_category(0);
@@ -69,40 +64,8 @@ fn transaction(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!((ui.get_anchor(), ui.get_cursor()), (1, 5));
     assert!(ui.get_ready());
     assert_eq!(ui.get_output(), "aSSJ\u{30c}z!");
-    assert_eq!((ui.get_actual_start(), ui.get_actual_end()), (1, 5));
     assert_eq!(ui.get_source(), "aßǰz!", "预览不得提前改写原文");
-    apply(app);
-    settle(jobs);
-    assert_eq!(ui.get_source(), "aSSJ\u{30c}z!");
-    assert_eq!(
-        (ui.get_anchor(), ui.get_cursor()),
-        (1, 6),
-        "按输出字节重新选中完整组合字素"
-    );
-    modifiers(app, "z", false);
-    settle(jobs);
-    assert_eq!(ui.get_source(), "aßǰz!", "一次应用应只需一次撤销");
-    assert_eq!((ui.get_anchor(), ui.get_cursor()), (1, 5), "撤销恢复原选区");
-    modifiers(app, "y", false);
-    settle(jobs);
-    assert_eq!(ui.get_source(), "aSSJ\u{30c}z!");
-    assert_eq!(
-        (ui.get_anchor(), ui.get_cursor()),
-        (1, 6),
-        "重做恢复结果选区"
-    );
-    modifiers(app, "z", false);
-    modifiers(app, "z", false);
-    settle(jobs);
-    assert_eq!(ui.get_source(), "aßǰz", "应用事务应保留之前的输入历史");
-    modifiers(app, "z", true);
-    settle(jobs);
-    assert_eq!(ui.get_source(), "aßǰz!", "Ctrl+Shift+Z可重做原编辑");
-    modifiers(app, "z", true);
-    settle(jobs);
-    assert_eq!(ui.get_source(), "aSSJ\u{30c}z!");
-    assert_eq!((ui.get_anchor(), ui.get_cursor()), (1, 6));
-    snapshot(app, "strings-unicode-transaction");
+    snapshot(app, "strings-unicode-preview");
 }
 
 fn ranges_and_stale(app: &AppWindow, jobs: &crate::tools::Jobs) {
@@ -118,16 +81,11 @@ fn ranges_and_stale(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     assert_eq!((ui.get_anchor(), ui.get_cursor()), (1, 4));
     assert!(ui.get_ready());
-    assert_eq!((ui.get_actual_start(), ui.get_actual_end()), (0, 4));
     assert_eq!(
         ui.get_output(),
         "b\nz\nKEEP",
         "末端位于下一行首时不得排序该行"
     );
-    apply(app);
-    settle(jobs);
-    assert_eq!(ui.get_source(), "b\nz\nKEEP");
-    modifiers(app, "z", false);
     settle(jobs);
     assert_eq!(ui.get_source(), "z\nb\nKEEP");
     assert_eq!((ui.get_anchor(), ui.get_cursor()), (1, 4));
@@ -142,8 +100,7 @@ fn ranges_and_stale(app: &AppWindow, jobs: &crate::tools::Jobs) {
     slint::platform::update_timers_and_animations();
     assert!(!ui.get_ready(), "输入变化立即使旧预览失效");
     assert_eq!(ui.get_output(), "OLD", "等待期间保留上次预览");
-    apply(app);
-    assert_eq!(ui.get_source(), "new", "过期预览的应用按钮必须禁用");
+    assert_eq!(ui.get_source(), "new", "过期预览不得改写原文");
     settle(jobs);
     assert_eq!(ui.get_output(), "NEW");
     ui.set_scope(1);
@@ -152,9 +109,8 @@ fn ranges_and_stale(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     assert!(
         !ui.get_ready() && !ui.get_issue().is_empty(),
-        "无选区不得退回全文应用"
+        "无选区不得退回全文预览"
     );
-    apply(app);
     assert_eq!(ui.get_source(), "new");
     ui.set_scope(0);
     ui.invoke_run();
@@ -304,13 +260,12 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
                 ui.set_category(0);
                 ui.set_operation(2);
                 send(app, "last", jobs);
-                apply(app);
-                settle(jobs);
                 assert_eq!(
-                    ui.get_source(),
+                    ui.get_output(),
                     "LAST",
-                    "{locale}/{dimensions}/{appearance}下应用按钮应可操作"
+                    "{locale}/{dimensions}/{appearance}下预览应自动更新"
                 );
+                assert_eq!(ui.get_source(), "last");
                 snapshot(app, &format!("strings-{locale}-{dimensions}-{appearance}"));
             }
         }

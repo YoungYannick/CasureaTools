@@ -32,6 +32,23 @@ fn join_rule(mode: i32, first: &str, second: &str) -> String {
     }
 }
 
+fn every_parts(style: Dialect) -> Vec<String> {
+    let mut parts = vec!["*".to_owned(); style.fields().len()];
+    if style.quartz() {
+        // Quartz 要求日期与星期恰有一项不指定，其余字段仍全部选择每个值
+        parts[3] = "?".into();
+    }
+    parts
+}
+
+fn switched_expression(reset: bool, expression: &str) -> String {
+    if reset {
+        String::new()
+    } else {
+        expression.into()
+    }
+}
+
 fn choose(ui: &Cron<'_>, index: i32) {
     let style = Dialect::from(ui.get_dialect());
     let Some(field) = style.fields().get(index as usize) else {
@@ -78,7 +95,10 @@ fn refresh(ui: &Cron<'_>, jobs: &Jobs, manual: bool) {
     ui.set_error("".into());
     let style = Dialect::from(ui.get_dialect());
     let oversized = ui.get_expression().len() > MAX_BYTES;
-    let parts = if manual && !oversized {
+    let empty = ui.get_expression().trim().is_empty();
+    let parts = if manual && empty {
+        every_parts(style)
+    } else if manual && !oversized {
         ui.get_expression()
             .split_whitespace()
             .map(str::to_owned)
@@ -88,7 +108,7 @@ fn refresh(ui: &Cron<'_>, jobs: &Jobs, manual: bool) {
     } else {
         Vec::new()
     };
-    if ui.get_expression().len() > MAX_BYTES || parts.len() != style.fields().len() {
+    if !empty && (ui.get_expression().len() > MAX_BYTES || parts.len() != style.fields().len()) {
         ui.set_times(Default::default());
         ui.set_parts(Default::default());
         ui.set_issue(
@@ -104,6 +124,10 @@ fn refresh(ui: &Cron<'_>, jobs: &Jobs, manual: bool) {
     ui.set_parts(model(parts.iter().map(SharedString::from).collect()));
     if manual {
         choose(ui, ui.get_selected());
+    }
+    if empty {
+        ui.set_times(Default::default());
+        return;
     }
     let schedule = match style.parse(&parts) {
         Ok(value) => value,
@@ -174,6 +198,14 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         }
     });
     let weak = app.as_weak();
+    ui.on_clear(move || {
+        let Some(app) = weak.upgrade() else { return };
+        app.global::<Tools>().invoke_settings();
+        let ui = app.global::<Cron>();
+        ui.set_expression("".into());
+        ui.invoke_update(true);
+    });
+    let weak = app.as_weak();
     ui.on_select_mode(move |mode| {
         let Some(app) = weak.upgrade() else { return };
         app.global::<Tools>().invoke_settings();
@@ -201,12 +233,9 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         let Some(app) = weak.upgrade() else { return };
         app.global::<Tools>().invoke_settings();
         let ui = app.global::<Cron>();
-        let previous = Dialect::from(ui.get_dialect());
-        let style = Dialect::from(index);
-        if reset || ui.get_expression() == previous.example() {
-            ui.set_expression(style.example().into());
-        }
+        ui.set_expression(switched_expression(reset, &ui.get_expression()).into());
         ui.set_dialect(index);
+        let style = Dialect::from(index);
         ui.set_fields(model(
             style.fields().iter().map(|f| f.key().into()).collect(),
         ));
@@ -236,5 +265,28 @@ mod tests {
             let (mode, a, b) = split_rule(input);
             assert_eq!(join_rule(mode, a, b), input);
         }
+    }
+
+    #[test]
+    fn empty_expression_uses_editable_every_value_rules() {
+        assert_eq!(every_parts(Dialect::Unix).join(" "), "* * * * *");
+        assert_eq!(every_parts(Dialect::WithSeconds).join(" "), "* * * * * *");
+        assert_eq!(every_parts(Dialect::Quartz).join(" "), "* * * ? * *");
+        assert_eq!(every_parts(Dialect::QuartzYear).join(" "), "* * * ? * * *");
+        for style in [
+            Dialect::Unix,
+            Dialect::WithSeconds,
+            Dialect::Quartz,
+            Dialect::QuartzYear,
+        ] {
+            assert!(style.parse(&every_parts(style)).is_ok(), "{style:?}");
+        }
+    }
+
+    #[test]
+    fn initial_dialect_keeps_expression_empty() {
+        assert_eq!(switched_expression(true, "manual"), "");
+        assert_eq!(switched_expression(false, ""), "");
+        assert_eq!(switched_expression(false, "manual"), "manual");
     }
 }

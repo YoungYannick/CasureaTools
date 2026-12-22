@@ -15,20 +15,7 @@ export component Amount inherits VerticalLayout {
         Label { text: root.label; horizontal-stretch: 1; }
         Label { text: "1–" + root.maximum; font-size: 13px; color: Theme.secondary; }
     }
-    HorizontalLayout {
-        spacing: 4px;
-        Field { text <=> root.value; placeholder: root.label; edited(_) => { root.edited(); } }
-        for step in [-1, 1]: Button {
-            text: step < 0 ? "−" : "+";
-            width: 32px;
-            label: I18n.t(step < 0 ? "generator.decrease" : "generator.increase");
-            tip: self.label;
-            clicked => {
-                root.value = clamp(round(root.value.to-float()) + step, 1, root.maximum);
-                root.edited();
-            }
-        }
-    }
+    Field { text <=> root.value; placeholder: root.label; edited(_) => { root.edited(); } }
 }
 
 export component Generator inherits VerticalLayout {

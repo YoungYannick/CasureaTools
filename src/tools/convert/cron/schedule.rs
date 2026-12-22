@@ -135,15 +135,6 @@ impl Dialect {
         matches!(self, Self::Quartz | Self::QuartzYear)
     }
 
-    pub fn example(self) -> &'static str {
-        match self {
-            Self::Unix => "30 9 * * 1-5",
-            Self::WithSeconds => "0 30 9 * * 1-5",
-            Self::Quartz => "0 30 9 ? * MON-FRI",
-            Self::QuartzYear => "0 30 9 ? * MON-FRI *",
-        }
-    }
-
     pub fn parse(self, fields: &[String]) -> Result<Cron, Failure> {
         let order = self.fields();
         if order.len() != fields.len() {
@@ -207,8 +198,13 @@ mod tests {
 
     #[test]
     fn dialect_count_weekday_and_modifiers_are_validated_separately() {
-        for style in [Unix, WithSeconds, Quartz, QuartzYear] {
-            assert!(parse(style, style.example()).is_ok());
+        for (style, example) in [
+            (Unix, "30 9 * * 1-5"),
+            (WithSeconds, "0 30 9 * * 1-5"),
+            (Quartz, "0 30 9 ? * MON-FRI"),
+            (QuartzYear, "0 30 9 ? * MON-FRI *"),
+        ] {
+            assert!(parse(style, example).is_ok());
         }
         assert_eq!(parse(Unix, "0 0 * * * *").unwrap_err(), Failure::Count);
         assert!(parse(WithSeconds, "0 0 0 * * 0").is_ok());
