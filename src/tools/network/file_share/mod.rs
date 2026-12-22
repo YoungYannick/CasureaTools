@@ -52,6 +52,8 @@ struct Inner {
     notice: Option<&'static str>,
     rules_open: bool,
     rules_error: Option<&'static str>,
+    upload_open: bool,
+    upload_error: Option<&'static str>,
     editor: Option<ShareEditor>,
     editor_error: Option<&'static str>,
 }
@@ -85,6 +87,8 @@ impl Controller {
                 notice: None,
                 rules_open: false,
                 rules_error: None,
+                upload_open: false,
+                upload_error: None,
                 editor: None,
                 editor_error: None,
             })),
@@ -255,6 +259,10 @@ impl Controller {
         let changed = inner.config.port != before.port
             || inner.config.allow_external != before.allow_external
             || inner.config.trusted != before.trusted
+            || inner.config.upload_enabled != before.upload_enabled
+            || inner.config.upload_allowed != before.upload_allowed
+            || inner.config.upload_file_bytes != before.upload_file_bytes
+            || inner.config.upload_concurrency != before.upload_concurrency
             || inner.config.shares.len() != before.shares.len()
             || inner
                 .config
@@ -266,6 +274,7 @@ impl Controller {
                         || left.name != right.name
                         || left.path != right.path
                         || left.kind != right.kind
+                        || left.upload_enabled != right.upload_enabled
                 });
         let config = inner.config.clone();
         if !changed {
@@ -342,7 +351,7 @@ impl Control {
         Snapshot {
             status,
             home_url,
-            active_downloads: self.controller.activity.active_downloads(),
+            active_downloads: self.controller.activity.active_transfers(),
             visitors,
         }
     }
@@ -394,6 +403,8 @@ pub fn install(
             notice: None,
             rules_open: false,
             rules_error: None,
+            upload_open: false,
+            upload_error: None,
             editor: None,
             editor_error: None,
         })),
@@ -457,7 +468,7 @@ fn action(app: &AppWindow, jobs: &Jobs, controller: &Controller, action: &str) {
             if controller.lock().status != ServiceStatus::Running {
                 return;
             }
-            let active = controller.activity.active_downloads();
+            let active = controller.activity.active_transfers();
             if active > 0 {
                 app.global::<FileShare>().set_confirm_stop(true);
                 app.global::<FileShare>().set_stop_text(
@@ -526,6 +537,95 @@ fn action(app: &AppWindow, jobs: &Jobs, controller: &Controller, action: &str) {
                     drop(inner);
                     app.global::<FileShare>().set_rules_error(tr(app, key));
                 }
+            }
+        }
+        "edit-upload" => {
+            let config = controller.config();
+            let mut inner = controller.lock();
+            if matches!(
+                inner.status,
+                ServiceStatus::Starting | ServiceStatus::Stopping
+            ) {
+                return;
+            }
+            inner.upload_open = true;
+            inner.upload_error = None;
+            drop(inner);
+            let global = app.global::<FileShare>();
+            global.set_upload_enabled(config.upload_enabled);
+            global
+                .set_upload_allowed_text(model::upload_allowed_text(&config.upload_allowed).into());
+            global.set_upload_max_mib_text(
+                (config.upload_file_bytes / (1024 * 1024))
+                    .to_string()
+                    .into(),
+            );
+            global.set_upload_concurrency_text(config.upload_concurrency.to_string().into());
+            global.set_upload_error(SharedString::default());
+            global.set_upload_open(true);
+        }
+        "cancel-upload" => {
+            let mut inner = controller.lock();
+            inner.upload_open = false;
+            inner.upload_error = None;
+            drop(inner);
+            app.global::<FileShare>().set_upload_open(false);
+        }
+        "save-upload" => {
+            let global = app.global::<FileShare>();
+            let allowed = match model::parse_upload_allowed(&global.get_upload_allowed_text()) {
+                Ok(value) => value,
+                Err(key) => {
+                    controller.lock().upload_error = Some(key);
+                    global.set_upload_error(tr(app, key));
+                    return;
+                }
+            };
+            let max_mib = global.get_upload_max_mib_text().trim().parse::<u64>();
+            let concurrency = global.get_upload_concurrency_text().trim().parse::<u8>();
+            let (Ok(max_mib), Ok(concurrency)) = (max_mib, concurrency) else {
+                let key = "share.upload_limit_invalid";
+                controller.lock().upload_error = Some(key);
+                global.set_upload_error(tr(app, key));
+                return;
+            };
+            if !(1..=102_400).contains(&max_mib) || !(1..=16).contains(&concurrency) {
+                let key = "share.upload_limit_invalid";
+                controller.lock().upload_error = Some(key);
+                global.set_upload_error(tr(app, key));
+                return;
+            }
+            let enabled = global.get_upload_enabled();
+            let bytes = max_mib * 1024 * 1024;
+            let before = controller.config();
+            if before.upload_enabled == enabled
+                && before.upload_allowed == allowed
+                && before.upload_file_bytes == bytes
+                && before.upload_concurrency == concurrency
+            {
+                let mut inner = controller.lock();
+                inner.upload_open = false;
+                inner.upload_error = None;
+                drop(inner);
+                global.set_upload_open(false);
+                return;
+            }
+            if controller.mutate(|config| {
+                config.upload_enabled = enabled;
+                config.upload_allowed = allowed;
+                config.upload_file_bytes = bytes;
+                config.upload_concurrency = concurrency;
+            }) {
+                let mut inner = controller.lock();
+                inner.upload_open = false;
+                inner.upload_error = None;
+                drop(inner);
+                global.set_upload_open(false);
+                view::refresh(app, controller, true);
+            } else {
+                let key = controller.lock().message.unwrap_or("share.error_save");
+                controller.lock().upload_error = Some(key);
+                global.set_upload_error(tr(app, key));
             }
         }
         _ if action.starts_with("open:") => {
@@ -625,6 +725,7 @@ fn add_path(app: &AppWindow, controller: &Controller, kind: SharedPathKind) {
             name: selected.name,
             path: selected.path,
             kind,
+            upload_enabled: false,
         });
     });
     view::refresh(app, controller, saved);
@@ -664,6 +765,8 @@ fn edit_share(app: &AppWindow, controller: &Controller, id: &str) {
             "share.file_kind"
         },
     ));
+    global.set_edit_can_upload(share.kind == SharedPathKind::Directory);
+    global.set_edit_upload_enabled(share.upload_enabled);
     global.set_edit_error(SharedString::default());
     global.set_edit_open(true);
 }
@@ -701,6 +804,7 @@ fn choose_edit_path(app: &AppWindow, controller: &Controller) {
     drop(inner);
     app.global::<FileShare>()
         .set_edit_path(selected.path.to_string_lossy().into_owned().into());
+    app.global::<FileShare>().set_edit_upload_enabled(false);
     app.global::<FileShare>()
         .set_edit_error(SharedString::default());
 }
@@ -711,7 +815,8 @@ fn save_edit(app: &AppWindow, controller: &Controller) {
     };
     let name = app.global::<FileShare>().get_edit_name().to_string();
     let name = name.trim();
-    match commit_editor(controller, &editor, name) {
+    let upload_enabled = app.global::<FileShare>().get_edit_upload_enabled();
+    match commit_editor(controller, &editor, name, upload_enabled) {
         Ok(EditOutcome::Missing | EditOutcome::Unchanged) => {
             close_editor(app, controller);
         }
@@ -733,6 +838,7 @@ fn commit_editor(
     controller: &Controller,
     editor: &ShareEditor,
     name: &str,
+    upload_enabled: bool,
 ) -> Result<EditOutcome, &'static str> {
     if !valid_name(name) {
         return Err("share.edit_error_name");
@@ -741,7 +847,8 @@ fn commit_editor(
         return Ok(EditOutcome::Missing);
     };
     let path_changed = editor.path != share.path || editor.kind != share.kind;
-    if !path_changed && share.name == name {
+    let next_upload = !path_changed && share.upload_enabled == upload_enabled;
+    if !path_changed && share.name == name && next_upload {
         return Ok(EditOutcome::Unchanged);
     }
     let saved = controller.mutate(|config| {
@@ -749,6 +856,8 @@ fn commit_editor(
             share.name = name.to_owned();
             share.path = editor.path.clone();
             share.kind = editor.kind;
+            share.upload_enabled =
+                editor.kind == SharedPathKind::Directory && !path_changed && upload_enabled;
         }
     });
     if !saved {
@@ -798,8 +907,12 @@ pub(crate) fn self_check() -> Result<(), &'static str> {
         .is_ok_and(|address| defaults.allows(address));
     if !defaults.allows(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
         || external_allowed
+        || defaults.upload_enabled
+        || !defaults.upload_allowed.is_empty()
         || model::parse_trusted("192.168.1.0/24").is_err()
         || model::parse_trusted("192.168.1.0/33").is_ok()
+        || model::parse_upload_allowed("127.0.0.1").is_err()
+        || model::parse_upload_allowed("127.0.0.1/33").is_ok()
         || path::validate_component("..")
         || !path::validate_component("readme.txt")
     {
@@ -834,6 +947,8 @@ mod view {
             notice,
             rules_open,
             rules_error,
+            upload_open,
+            upload_error,
             edit_open,
             edit_error,
         ) = {
@@ -846,6 +961,8 @@ mod view {
                 inner.notice,
                 inner.rules_open,
                 inner.rules_error,
+                inner.upload_open,
+                inner.upload_error,
                 inner.editor.is_some(),
                 inner.editor_error,
             )
@@ -924,7 +1041,7 @@ mod view {
         }
         let (transfers, visitors) = controller.activity.snapshot();
         global.set_visitors(visitors as i32);
-        global.set_active_downloads(controller.activity.active_downloads() as i32);
+        global.set_active_downloads(controller.activity.active_transfers() as i32);
         global.set_transfers(sync(
             global.get_transfers(),
             transfers
@@ -944,6 +1061,14 @@ mod view {
             );
         } else {
             global.set_rules_error(SharedString::default());
+        }
+        global.set_upload_open(upload_open);
+        if upload_open {
+            global.set_upload_error(
+                upload_error.map_or_else(SharedString::default, |key| tr(app, key)),
+            );
+        } else {
+            global.set_upload_error(SharedString::default());
         }
         global.set_edit_open(edit_open);
         if edit_open {
@@ -979,10 +1104,10 @@ mod view {
             active: transfer.state == TransferState::Active,
             kind: tr(
                 app,
-                if transfer.kind == TransferKind::Download {
-                    "share.transfer_download"
-                } else {
-                    "share.transfer_preview"
+                match transfer.kind {
+                    TransferKind::Download => "share.transfer_download",
+                    TransferKind::Preview => "share.transfer_preview",
+                    TransferKind::Upload => "share.transfer_upload",
                 },
             ),
         }
@@ -1027,17 +1152,14 @@ mod tests {
         let replacement = workspace.path().join("新目录");
         fs::create_dir_all(&original).unwrap();
         fs::create_dir_all(&replacement).unwrap();
-        let initial = RuntimeConfig {
-            port: 8080,
-            allow_external: false,
-            trusted: Vec::new(),
-            shares: vec![model::Share {
-                id: "docs".into(),
-                name: "旧名称".into(),
-                path: original,
-                kind: SharedPathKind::Directory,
-            }],
-        };
+        let mut initial = RuntimeConfig::from_settings(&FileShareSettings::default());
+        initial.shares = vec![model::Share {
+            id: "docs".into(),
+            name: "旧名称".into(),
+            path: original,
+            kind: SharedPathKind::Directory,
+            upload_enabled: true,
+        }];
         let controller = Controller {
             inner: Arc::new(Mutex::new(Inner {
                 config: initial,
@@ -1051,6 +1173,8 @@ mod tests {
                 notice: None,
                 rules_open: false,
                 rules_error: None,
+                upload_open: false,
+                upload_error: None,
                 editor: None,
                 editor_error: None,
             })),
@@ -1065,18 +1189,19 @@ mod tests {
         };
 
         assert_eq!(
-            commit_editor(&controller, &editor, "新名称"),
+            commit_editor(&controller, &editor, "新名称", true),
             Ok(EditOutcome::Saved { path_changed: true })
         );
         let saved = file_share_store::load(&paths).unwrap().0;
         assert_eq!(saved.shares[0].name, "新名称");
         assert_eq!(saved.shares[0].path, replacement.to_string_lossy());
+        assert!(!saved.shares[0].upload_enabled);
         assert_eq!(
-            commit_editor(&controller, &editor, "新名称"),
+            commit_editor(&controller, &editor, "新名称", false),
             Ok(EditOutcome::Unchanged)
         );
         assert_eq!(
-            commit_editor(&controller, &editor, "无效\n名称"),
+            commit_editor(&controller, &editor, "无效\n名称", false),
             Err("share.edit_error_name")
         );
     }
@@ -1098,6 +1223,8 @@ mod tests {
                 notice: None,
                 rules_open: false,
                 rules_error: None,
+                upload_open: false,
+                upload_error: None,
                 editor: None,
                 editor_error: None,
             })),

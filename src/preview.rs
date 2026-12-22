@@ -894,10 +894,23 @@ fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::Jobs) {
                     state.set_edit_path(r"D:\Workspace\Shared\项目资料".into());
                     state.set_edit_kind("目录".into());
                     state.set_edit_error("".into());
+                    state.set_edit_can_upload(true);
+                    state.set_edit_upload_enabled(true);
                     state.set_edit_open(true);
                     app.window().request_redraw();
                     capture(app, "file_share-edit-zh-light");
                     state.set_edit_open(false);
+                    state.set_edit_can_upload(false);
+                    state.set_edit_upload_enabled(false);
+                    state.set_upload_enabled(true);
+                    state.set_upload_allowed_text("192.168.1.0/24\nfd12::/64".into());
+                    state.set_upload_max_mib_text("1024".into());
+                    state.set_upload_concurrency_text("3".into());
+                    state.set_upload_error("".into());
+                    state.set_upload_open(true);
+                    app.window().request_redraw();
+                    capture(app, "file_share-upload-zh-light");
+                    state.set_upload_open(false);
                 }
             } else {
                 snapshot(app, &name);
@@ -1475,6 +1488,8 @@ fn clear_file_share_preview(app: &AppWindow) {
     let state = app.global::<crate::FileShare>();
     state.set_edit_open(false);
     state.set_edit_error("".into());
+    state.set_upload_open(false);
+    state.set_upload_error("".into());
     state.set_status(0);
     state.set_visitors(0);
     state.set_active_downloads(0);

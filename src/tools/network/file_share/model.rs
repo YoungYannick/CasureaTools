@@ -13,6 +13,7 @@ pub struct Share {
     pub name: String,
     pub path: PathBuf,
     pub kind: SharedPathKind,
+    pub upload_enabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -20,6 +21,10 @@ pub struct RuntimeConfig {
     pub port: u16,
     pub allow_external: bool,
     pub trusted: Vec<Cidr>,
+    pub upload_enabled: bool,
+    pub upload_allowed: Vec<Cidr>,
+    pub upload_file_bytes: u64,
+    pub upload_concurrency: u8,
     pub shares: Vec<Share>,
 }
 
@@ -34,6 +39,15 @@ impl RuntimeConfig {
             }
         }
         trusted.truncate(CIDR_LIMIT);
+        let mut upload_allowed = Vec::new();
+        for text in &settings.upload_allowed_cidrs {
+            if let Ok(cidr) = Cidr::parse(text)
+                && !upload_allowed.contains(&cidr)
+            {
+                upload_allowed.push(cidr);
+            }
+        }
+        upload_allowed.truncate(CIDR_LIMIT);
         let mut ids = HashSet::new();
         let mut shares = Vec::new();
         for share in &settings.shares {
@@ -55,6 +69,7 @@ impl RuntimeConfig {
                 name: share.name.clone(),
                 path: PathBuf::from(&share.path),
                 kind: share.kind,
+                upload_enabled: share.kind == SharedPathKind::Directory && share.upload_enabled,
             });
         }
         Self {
@@ -65,6 +80,20 @@ impl RuntimeConfig {
             },
             allow_external: settings.allow_external,
             trusted,
+            upload_enabled: settings.upload_enabled,
+            upload_allowed,
+            upload_file_bytes: if (1..=100 * 1024 * 1024 * 1024)
+                .contains(&settings.upload_file_bytes)
+            {
+                settings.upload_file_bytes
+            } else {
+                1024 * 1024 * 1024
+            },
+            upload_concurrency: if (1..=16).contains(&settings.upload_concurrency) {
+                settings.upload_concurrency
+            } else {
+                3
+            },
             shares,
         }
     }
@@ -79,11 +108,33 @@ impl RuntimeConfig {
         self.shares.iter().find(|share| share.id == id)
     }
 
+    pub fn allows_upload(&self, address: IpAddr, share_id: &str) -> bool {
+        let Some(share) = self.share(share_id) else {
+            return false;
+        };
+        self.allows(address)
+            && self.upload_enabled
+            && share.kind == SharedPathKind::Directory
+            && share.upload_enabled
+            && self
+                .upload_allowed
+                .iter()
+                .any(|network| network.contains(address))
+    }
+
     pub fn to_settings(&self) -> FileShareSettings {
         FileShareSettings {
             port: self.port,
             allow_external: self.allow_external,
             trusted_cidrs: self.trusted.iter().map(ToString::to_string).collect(),
+            upload_enabled: self.upload_enabled,
+            upload_allowed_cidrs: self
+                .upload_allowed
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            upload_file_bytes: self.upload_file_bytes,
+            upload_concurrency: self.upload_concurrency,
             shares: self
                 .shares
                 .iter()
@@ -92,6 +143,7 @@ impl RuntimeConfig {
                     name: share.name.clone(),
                     path: share.path.to_string_lossy().into_owned(),
                     kind: share.kind,
+                    upload_enabled: share.upload_enabled,
                 })
                 .collect(),
         }
@@ -122,6 +174,28 @@ pub fn trusted_text(networks: &[Cidr]) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+pub fn parse_upload_allowed(text: &str) -> Result<Vec<Cidr>, &'static str> {
+    let mut result = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if result.len() == CIDR_LIMIT {
+            return Err("share.upload_whitelist_limit");
+        }
+        let network = Cidr::parse(line).map_err(|()| "share.upload_whitelist_invalid")?;
+        if !result.contains(&network) {
+            result.push(network);
+        }
+    }
+    Ok(result)
+}
+
+pub fn upload_allowed_text(networks: &[Cidr]) -> String {
+    trusted_text(networks)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +230,7 @@ pub struct Endpoint {
 pub enum TransferKind {
     Download,
     Preview,
+    Upload,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,5 +291,33 @@ mod tests {
     #[test]
     fn invalid_rule_does_not_partially_commit() {
         assert!(parse_trusted("10.0.0.0/8\nnot-a-network").is_err());
+    }
+
+    #[test]
+    fn upload_requires_master_directory_and_source_allowlists() {
+        let settings = FileShareSettings {
+            upload_enabled: true,
+            upload_allowed_cidrs: vec!["127.0.0.0/8".into()],
+            shares: vec![SharedPath {
+                id: "docs".into(),
+                name: "资料".into(),
+                path: "unused".into(),
+                kind: SharedPathKind::Directory,
+                upload_enabled: true,
+            }],
+            ..FileShareSettings::default()
+        };
+        let mut config = RuntimeConfig::from_settings(&settings);
+        let local = "127.0.0.1".parse().unwrap();
+        assert!(config.allows_upload(local, "docs"));
+        assert!(!config.allows_upload("192.168.1.2".parse().unwrap(), "docs"));
+        config.upload_enabled = false;
+        assert!(!config.allows_upload(local, "docs"));
+        config.upload_enabled = true;
+        config.shares[0].upload_enabled = false;
+        assert!(!config.allows_upload(local, "docs"));
+        config.shares[0].upload_enabled = true;
+        config.shares[0].kind = SharedPathKind::File;
+        assert!(!config.allows_upload(local, "docs"));
     }
 }

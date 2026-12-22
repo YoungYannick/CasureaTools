@@ -13,6 +13,7 @@ use socket2::{Domain, Protocol, Socket, Type};
 use std::{
     io::{self, SeekFrom},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    path::Path,
     sync::{
         LazyLock, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -34,6 +35,7 @@ const STREAM_BUFFER_SIZE: usize = 512 * 1024;
 const FILE_CHECK_INTERVAL: u64 = 4 * 1024 * 1024;
 const TEXT_PREVIEW_LIMIT: u64 = 2 * 1024 * 1024;
 const STREAM_BUFFER_POOL_LIMIT: usize = 32;
+const UPLOAD_HEADER: &str = "x-casurea-upload";
 const NO_PROGRESS_TIMEOUT: Duration = Duration::from_secs(60);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
 const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -742,7 +744,8 @@ async fn handle_connection(
             let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
             break;
         }
-        if request.method != "GET" && request.method != "HEAD" {
+        let is_upload = request.method == "POST" && request.target.starts_with("/api/upload/");
+        if request.method != "GET" && request.method != "HEAD" && !is_upload {
             stream.keep_alive = false;
             let _ = write_simple(
                 &mut stream,
@@ -753,10 +756,20 @@ async fn handle_connection(
             .await;
             break;
         }
-        if request.header("transfer-encoding").is_some()
-            || request
-                .header("content-length")
-                .is_some_and(|value| value.trim() != "0")
+        if request.header("transfer-encoding").is_some() {
+            stream.keep_alive = false;
+            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
+            break;
+        }
+        if is_upload {
+            stream.keep_alive = false;
+            if request.header("content-length").is_none() {
+                let _ = write_simple(&mut stream, 411, "Length Required", b"Length required").await;
+                break;
+            }
+        } else if request
+            .header("content-length")
+            .is_some_and(|value| value.trim() != "0")
         {
             stream.keep_alive = false;
             let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
@@ -796,6 +809,31 @@ async fn route(
     let head = request.method == "HEAD";
     let language = controller.language();
     let text = WebText::from_request(request, &language);
+    if request.method == "POST" {
+        let Some(suffix) = raw_path.strip_prefix("/api/upload/") else {
+            return write_simple(stream, 404, "Not Found", b"Not found").await;
+        };
+        let (id, relative) = match split_share_path(suffix) {
+            Ok(value) => value,
+            Err(()) => return write_simple(stream, 400, "Bad Request", b"Bad request").await,
+        };
+        let Some(name) = upload_name(query) else {
+            return write_simple(stream, 400, "Bad Request", b"Bad request").await;
+        };
+        let Some(length) = request
+            .header("content-length")
+            .and_then(|value| value.trim().parse::<u64>().ok())
+        else {
+            return write_simple(stream, 400, "Bad Request", b"Bad request").await;
+        };
+        let Some(share) = config.share(&id).cloned() else {
+            return write_simple(stream, 404, "Not Found", b"Not found").await;
+        };
+        return upload(
+            stream, request, peer, &share, &relative, &name, length, controller, stop,
+        )
+        .await;
+    }
     if raw_path == "/" || raw_path.starts_with("/view/") {
         return write_page(stream, 200, "OK", spa_shell(text), head, &html_headers()).await;
     }
@@ -876,7 +914,7 @@ async fn route(
         let Some((page_path, directory_query)) = page_target(query) else {
             return write_simple(stream, 400, "Bad Request", b"Bad request").await;
         };
-        let loaded = match load_page(config, &page_path, directory_query, text).await {
+        let loaded = match load_page(config, &page_path, directory_query, text, peer).await {
             Ok(loaded) => loaded,
             Err(()) => return write_simple(stream, 404, "Not Found", b"Not found").await,
         };
@@ -967,6 +1005,236 @@ async fn route(
             .await
         }
     }
+}
+
+fn upload_name(query: &str) -> Option<String> {
+    let value = query
+        .split('&')
+        .find_map(|part| part.strip_prefix("name="))?;
+    let name = percent_decode_str(value).decode_utf8().ok()?.into_owned();
+    (!name.is_empty() && name.len() <= 255).then_some(name)
+}
+
+fn upload_request_headers(request: &Request) -> bool {
+    if request.header(UPLOAD_HEADER) != Some("1") {
+        return false;
+    }
+    let Some(host) = request.header("host") else {
+        return false;
+    };
+    if !local_host(host) {
+        return false;
+    }
+    match request.header("origin") {
+        Some(origin) => origin
+            .strip_prefix("http://")
+            .is_some_and(|origin_host| origin_host.eq_ignore_ascii_case(host)),
+        None => true,
+    }
+}
+
+fn local_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") || host.starts_with("localhost:") {
+        return host
+            .strip_prefix("localhost")
+            .is_none_or(|rest| rest.is_empty() || rest.strip_prefix(':').is_some_and(valid_port));
+    }
+    if let Some(rest) = host.strip_prefix('[') {
+        let Some((address, tail)) = rest.split_once(']') else {
+            return false;
+        };
+        return address.parse::<Ipv6Addr>().is_ok()
+            && (tail.is_empty() || tail.strip_prefix(':').is_some_and(valid_port));
+    }
+    let (address, port) = host
+        .rsplit_once(':')
+        .map_or((host, None), |(a, p)| (a, Some(p)));
+    address.parse::<Ipv4Addr>().is_ok() && port.is_none_or(valid_port)
+}
+
+fn valid_port(port: &str) -> bool {
+    !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upload(
+    stream: &mut Connection,
+    request: &Request,
+    peer: IpAddr,
+    share: &Share,
+    relative: &[String],
+    name: &str,
+    length: u64,
+    controller: &Controller,
+    stop: &mut watch::Receiver<bool>,
+) -> io::Result<()> {
+    let config = controller.config();
+    if !upload_request_headers(request) || !config.allows_upload(peer, &share.id) {
+        return write_simple(stream, 403, "Forbidden", b"Forbidden").await;
+    }
+    if length > config.upload_file_bytes {
+        return write_simple(stream, 413, "Payload Too Large", b"File too large").await;
+    }
+    let mut target = match path::begin_upload(&share.path, relative, name) {
+        Ok(target) => target,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return write_simple(stream, 404, "Not Found", b"Not found").await;
+        }
+        Err(_) => return write_simple(stream, 400, "Bad Request", b"Bad request").await,
+    };
+    let Some(handle) = controller.activity.register_upload(
+        controller.generation(),
+        &share.id,
+        name,
+        peer,
+        length,
+        config.upload_concurrency,
+    ) else {
+        return write_simple(stream, 503, "Service Unavailable", b"Busy").await;
+    };
+    let current = controller.config();
+    if !current.allows_upload(peer, &share.id) {
+        controller
+            .activity
+            .finish(handle.id, TransferState::Revoked);
+        return write_simple(stream, 403, "Forbidden", b"Forbidden").await;
+    }
+    if length > current.upload_file_bytes {
+        controller
+            .activity
+            .finish(handle.id, TransferState::Revoked);
+        return write_simple(stream, 413, "Payload Too Large", b"File too large").await;
+    }
+    let directory = target.directory().to_path_buf();
+    let reserved = controller.activity.reserved_upload_bytes();
+    let enough_space = tokio::task::spawn_blocking(move || available_space(&directory))
+        .await
+        .ok()
+        .flatten()
+        .is_none_or(|available| available >= reserved);
+    if !enough_space {
+        controller.activity.finish(handle.id, TransferState::Failed);
+        return write_simple(stream, 507, "Insufficient Storage", b"Insufficient storage").await;
+    }
+    let progress = AtomicU64::new(0);
+    let result = guarded_transfer(
+        write_upload_body(
+            stream,
+            &mut target,
+            length,
+            &controller.activity,
+            handle.id,
+            &progress,
+        ),
+        &handle.cancel,
+        stop,
+        &progress,
+    )
+    .await;
+    match result {
+        Guarded::Done(Ok(())) => {
+            let now = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_millis() as u64);
+            let name = match target.finish(now) {
+                Ok(name) => name,
+                Err(_) => {
+                    controller.activity.finish(handle.id, TransferState::Failed);
+                    return write_simple(stream, 500, "Internal Server Error", b"Upload failed")
+                        .await;
+                }
+            };
+            controller
+                .activity
+                .finish(handle.id, TransferState::Completed);
+            let body = serde_json::to_vec(&serde_json::json!({ "name": name }))
+                .map_err(io::Error::other)?;
+            write_page(
+                stream,
+                201,
+                "Created",
+                body,
+                false,
+                &[
+                    ("Content-Type", "application/json; charset=utf-8".into()),
+                    ("Cache-Control", "no-store".into()),
+                ],
+            )
+            .await
+        }
+        Guarded::Done(Err(error)) => {
+            finish_io_error(&controller.activity, handle.id, &error);
+            Err(error)
+        }
+        Guarded::Cancelled => {
+            controller.activity.finish(
+                handle.id,
+                if controller.is_stopping() {
+                    TransferState::Stopped
+                } else {
+                    TransferState::Revoked
+                },
+            );
+            Ok(())
+        }
+    }
+}
+
+async fn write_upload_body(
+    stream: &mut Connection,
+    target: &mut path::UploadTarget,
+    length: u64,
+    activity: &Activity,
+    id: u64,
+    progress: &AtomicU64,
+) -> io::Result<()> {
+    let mut buffer = [0u8; BUFFER_SIZE];
+    let mut written = 0u64;
+    while written < length {
+        let wanted =
+            usize::try_from((length - written).min(BUFFER_SIZE as u64)).unwrap_or(BUFFER_SIZE);
+        let count = if stream.incoming.is_empty() {
+            timeout(
+                NO_PROGRESS_TIMEOUT,
+                stream.stream.read(&mut buffer[..wanted]),
+            )
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "upload timeout"))??
+        } else {
+            let count = wanted.min(stream.incoming.len());
+            buffer[..count].copy_from_slice(&stream.incoming[..count]);
+            stream.incoming.drain(..count);
+            count
+        };
+        if count == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "upload ended early",
+            ));
+        }
+        target.file.write_all(&buffer[..count]).await?;
+        written += count as u64;
+        progress.store(written, Ordering::Relaxed);
+        activity.update(id, written);
+    }
+    target.file.flush().await?;
+    target.file.sync_data().await?;
+    Ok(())
+}
+
+fn available_space(directory: &Path) -> Option<u64> {
+    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
+    let target = directory.to_string_lossy().to_ascii_lowercase();
+    disks
+        .iter()
+        .filter_map(|disk| {
+            let mount = disk.mount_point().to_string_lossy().to_ascii_lowercase();
+            target
+                .starts_with(&mount)
+                .then_some((mount.len(), disk.available_space()))
+        })
+        .max_by_key(|(length, _)| *length)
+        .map(|(_, available)| available)
 }
 
 #[derive(Clone, Copy)]
@@ -1083,6 +1351,7 @@ async fn load_page(
     raw_path: &str,
     query: DirectoryQuery,
     text: WebText<'_>,
+    peer: IpAddr,
 ) -> Result<LoadedPage, ()> {
     if raw_path == "/" {
         return Ok(LoadedPage {
@@ -1097,7 +1366,14 @@ async fn load_page(
     let data = match opened {
         Opened::Directory(entries) => {
             return Ok(LoadedPage {
-                data: directory_page(share, &relative, entries, query, text),
+                data: directory_page(
+                    share,
+                    &relative,
+                    entries,
+                    query,
+                    text,
+                    config.allows_upload(peer, &share.id),
+                ),
                 tracked: None,
             });
         }
@@ -1953,6 +2229,7 @@ fn directory_page(
     mut entries: Vec<path::DirectoryEntry>,
     query: DirectoryQuery,
     text: WebText<'_>,
+    can_upload: bool,
 ) -> PageData {
     entries.sort_by(|left, right| {
         right
@@ -2132,6 +2409,29 @@ fn directory_page(
         if pages > 1 {
             content.push_str(&pagination(&current, page, pages, query.size, text));
         }
+    }
+    if can_upload {
+        let upload_url = if encoded_current.is_empty() {
+            format!("/api/upload/{}/", share.id)
+        } else {
+            format!("/api/upload/{}/{}/", share.id, encoded_current)
+        };
+        content.push_str(&format!(
+            "<section class=\"upload-panel\" data-upload-url=\"{}\" data-uploading=\"{}\" data-completed=\"{}\" data-failed=\"{}\" data-cancelled=\"{}\" data-forbidden=\"{}\" data-too-large=\"{}\" data-busy=\"{}\" data-no-space=\"{}\" data-bad-name=\"{}\"><div class=\"upload-head\"><h2>{}</h2><div class=\"upload-actions\"><input id=\"upload-input\" class=\"sr-only\" type=\"file\" multiple><button class=\"button\" id=\"upload-select\" type=\"button\">{}</button><button class=\"button upload-cancel\" id=\"upload-cancel\" type=\"button\" hidden>{}</button></div></div><div id=\"upload-status\" class=\"upload-status\" aria-live=\"polite\"></div></section>",
+            escape(&upload_url),
+            escape(text.get("share.web_uploading")),
+            escape(text.get("share.web_upload_completed")),
+            escape(text.get("share.web_upload_failed")),
+            escape(text.get("share.web_upload_cancelled")),
+            escape(text.get("share.web_upload_forbidden")),
+            escape(text.get("share.web_upload_too_large")),
+            escape(text.get("share.web_upload_busy")),
+            escape(text.get("share.web_upload_no_space")),
+            escape(text.get("share.web_upload_bad_name")),
+            escape(text.get("share.web_upload_title")),
+            escape(text.get("share.web_upload_select")),
+            escape(text.get("share.web_upload_cancel"))
+        ));
     }
     PageData {
         title: share.name.clone(),
@@ -2611,8 +2911,10 @@ main{width:85%;margin:0 auto;padding-top:28px;flex:1;display:flex;flex-direction
 .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 12px;border:1px solid var(--ink);border-radius:4px;background:var(--ink);color:var(--canvas);font-weight:600;text-decoration:none;white-space:nowrap}.button .icon{width:15px;height:15px}.button:hover{opacity:.84}.pagination-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px}.page-size{display:flex;align-items:center;gap:8px;color:var(--secondary);font-size:12px}.page-size-control{position:relative;display:inline-flex;flex:none}.page-size-control .select-chevron{top:7px;right:8px}.page-size select{appearance:none;-webkit-appearance:none;height:30px;min-width:72px;padding:0 28px 0 8px;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body);font:inherit;cursor:pointer}.page-size-submit{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body)}.pager{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:10px 0}.pagination-bar .pager{padding:0}.page-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body);font-size:12px;text-decoration:none}.page-button:hover{background:var(--hover);color:var(--ink)}.page-button.disabled{color:var(--disabled);background:var(--card)}.page-jump{display:flex;align-items:center;gap:6px}.page-jump input[type=number]{width:58px;height:30px;padding:0 6px;border:1px solid var(--outline);border-radius:4px;background:var(--canvas);color:var(--body);font:inherit;text-align:center}.page-jump .page-button{padding:0 8px}.page-status{color:var(--secondary);font-size:12px;white-space:nowrap}
 .empty{min-height:150px;display:flex;align-items:center;justify-content:center;padding:28px;text-align:center;color:var(--secondary)}.empty p{margin:0}.panel-head{min-height:36px;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--divider);color:var(--secondary);font-size:12px}.panel-head h1{min-width:0;margin:0;color:var(--body);font-size:13px;font-weight:400;overflow-wrap:anywhere}.text-preview{margin:0;padding:18px 20px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);color:var(--body);font:12px/1.7 Consolas,"SFMono-Regular",monospace}
 .media{min-height:220px;display:grid;place-items:center;background:var(--canvas)}.media img,.media video{display:block;max-width:100%;max-height:75vh}.media audio{display:block;width:min(520px,calc(100% - 32px))}.media-meta{margin:8px 0 0;color:var(--secondary);font-size:12px}.site-footer{width:85%;min-height:48px;margin:auto auto 0;padding:14px 0;border-top:1px solid var(--divider);display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--secondary);font-size:12px}.site-footer>span{min-width:0;overflow-wrap:anywhere}.version{color:var(--muted);white-space:nowrap}
+.upload-panel{margin-top:14px;padding:14px;border:1px solid var(--outline);border-radius:4px;background:var(--card)}.upload-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.upload-head h2{margin:0;color:var(--ink);font-size:13px;font-weight:600}.upload-actions{display:flex;gap:8px}.upload-cancel{border-color:var(--outline);background:var(--canvas);color:var(--body)}.upload-status{display:flex;flex-direction:column;gap:8px;margin-top:10px}.upload-row{display:grid;grid-template-columns:minmax(0,1fr) 140px auto;align-items:center;gap:10px;min-width:0;color:var(--body);font-size:12px}.upload-row-name{min-width:0;overflow-wrap:anywhere}.upload-progress{height:3px;border-radius:2px;background:var(--divider);overflow:hidden}.upload-progress-bar{height:100%;width:0;background:var(--ink)}.upload-row-state{color:var(--secondary);white-space:nowrap}
 @keyframes spin{to{transform:rotate(360deg)}}@keyframes route-progress{0%{transform:translateX(-100%)}50%{transform:translateX(20%)}100%{transform:translateX(100%)}}@keyframes page-enter{from{opacity:.58}to{opacity:1}}
 @media(max-width:640px){.topbar-inner,main,.site-footer{width:calc(100% - 24px)}.topbar-inner{gap:10px}.top-actions{gap:8px}.brand{gap:7px}.theme-controls{gap:6px}main{padding-top:18px}.page-head{align-items:flex-start}.crumbs{gap:5px 6px;padding-top:6px}.listing .type,.listing .size,.listing .modified{display:none}.listing th,.listing td{padding-left:10px;padding-right:10px}.listing td{height:60px}.listing .actions{width:72px}.mobile-meta{display:block}.button{height:32px;padding:0 10px}.pagination-bar{flex-wrap:wrap;gap:8px}.pagination-bar .pager{flex:1;justify-content:flex-end}.pager{justify-content:space-between}.text-preview{padding:14px}.site-footer{padding:12px 0}}
+@media(max-width:640px){.upload-head{align-items:flex-start;flex-wrap:wrap}.upload-row{grid-template-columns:minmax(0,1fr) auto}.upload-progress{grid-column:1/-1;grid-row:2}}
 @media(max-width:360px){.topbar-inner{flex-wrap:wrap}.top-actions{width:100%}.theme-controls{width:100%;justify-content:space-between}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 "#;
@@ -2722,6 +3024,91 @@ history.pushState({scrollY:0},"",next);
 }
 navigate(url.href,0);
 }
+let uploadQueue=[];
+let uploadRequest=null;
+let uploadRunning=false;
+function uploadPanel(){return document.querySelector(".upload-panel")}
+function uploadStatus(file,state,progress){
+const status=document.getElementById("upload-status");
+const panel=uploadPanel();
+if(!status||!panel)return null;
+let row=Array.from(status.children).find(item=>item.dataset.file===file.name);
+if(!row){
+row=document.createElement("div");
+row.className="upload-row";
+row.dataset.file=file.name;
+const name=document.createElement("span");name.className="upload-row-name";name.textContent=file.name;
+const bar=document.createElement("div");bar.className="upload-progress";
+const fill=document.createElement("div");fill.className="upload-progress-bar";bar.append(fill);
+const label=document.createElement("span");label.className="upload-row-state";
+row.append(name,bar,label);
+status.append(row);
+}
+const fill=row.querySelector(".upload-progress-bar");
+const label=row.querySelector(".upload-row-state");
+if(fill)fill.style.width=Math.max(0,Math.min(100,progress||0))+"%";
+if(label&&state)label.textContent=state;
+return row;
+}
+function uploadError(panel,status){
+if(status===403)return panel.dataset.forbidden;
+if(status===413)return panel.dataset.tooLarge;
+if(status===503)return panel.dataset.busy;
+if(status===507)return panel.dataset.noSpace;
+if(status===400)return panel.dataset.badName;
+return panel.dataset.failed;
+}
+function runUploads(){
+if(uploadRunning||uploadQueue.length===0)return;
+const panel=uploadPanel();
+if(!panel)return;
+uploadRunning=true;
+const cancel=document.getElementById("upload-cancel");
+if(cancel)cancel.hidden=false;
+const next=()=>{
+if(uploadQueue.length===0){
+uploadRunning=false;uploadRequest=null;
+if(cancel)cancel.hidden=true;
+setTimeout(()=>navigate(location.pathname+location.search,window.scrollY),350);
+return;
+}
+const file=uploadQueue.shift();
+uploadStatus(file,panel.dataset.uploading,0);
+const xhr=new XMLHttpRequest();
+uploadRequest=xhr;
+const url=panel.dataset.uploadUrl+"?name="+encodeURIComponent(file.name);
+xhr.open("POST",url,true);
+xhr.setRequestHeader("X-Casurea-Upload","1");
+xhr.setRequestHeader("Content-Type","application/octet-stream");
+xhr.upload.onprogress=event=>{if(event.lengthComputable)uploadStatus(file,panel.dataset.uploading,event.loaded/event.total*100)};
+xhr.onload=()=>{
+if(xhr.status===201){
+let name=file.name;
+try{name=JSON.parse(xhr.responseText).name||name}catch(_){}
+uploadStatus(file,panel.dataset.completed+" · "+name,100);
+}else uploadStatus(file,uploadError(panel,xhr.status),0);
+next();
+};
+xhr.onerror=()=>{uploadStatus(file,panel.dataset.failed,0);next()};
+xhr.onabort=()=>{uploadStatus(file,panel.dataset.cancelled,0);next()};
+xhr.send(file);
+};
+next();
+}
+function startUploads(files){
+const panel=uploadPanel();
+if(!panel)return;
+for(const file of files){uploadQueue.push(file);uploadStatus(file,"",0)}
+runUploads();
+}
+function cancelUploads(){
+if(uploadRequest)uploadRequest.abort();
+if(uploadQueue.length){
+const panel=uploadPanel();
+const files=uploadQueue.splice(0);
+for(const file of files)uploadStatus(file,panel?panel.dataset.cancelled:"",0);
+}
+}
 function submitForm(form){
 const params=new URLSearchParams();
 for(const entry of new FormData(form).entries())if(typeof entry[1]==="string")params.set(entry[0],entry[1]);
@@ -2737,6 +3124,10 @@ if("scrollRestoration" in history)history.scrollRestoration="manual";
 history.replaceState(Object.assign({},history.state||{},{scrollY:0}),"",location.href);
 document.addEventListener("click",event=>{
 if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+const uploadButton=event.target instanceof Element?event.target.closest('#upload-select'):null;
+if(uploadButton){const input=document.getElementById("upload-input");if(input)input.click();return}
+const uploadCancel=event.target instanceof Element?event.target.closest('#upload-cancel'):null;
+if(uploadCancel){cancelUploads();return}
 const link=event.target instanceof Element?event.target.closest("a[href]"):null;
 if(!link||link.target&&link.target!=="_self")return;
 const url=targetUrl(link.href);
@@ -2745,6 +3136,8 @@ event.preventDefault();
 routeTo(url);
 });
 document.addEventListener("change",event=>{
+const uploadInput=event.target instanceof Element?event.target.closest('#upload-input'):null;
+if(uploadInput){startUploads(Array.from(uploadInput.files||[]));return}
 const select=event.target instanceof Element?event.target.closest("select[data-page-size]"):null;
 if(select&&select.form)submitForm(select.form);
 });
@@ -2772,7 +3165,7 @@ else start();
 mod tests {
     use super::*;
     use crate::services::locale::{LanguageCatalog, Locale};
-    use crate::tools::network::file_share::model::Share;
+    use crate::tools::network::file_share::model::{self, Share};
 
     fn free_port() -> u16 {
         std::net::TcpListener::bind("127.0.0.1:0")
@@ -2900,11 +3293,16 @@ mod tests {
             port: free_port(),
             allow_external: false,
             trusted: Vec::new(),
+            upload_enabled: false,
+            upload_allowed: Vec::new(),
+            upload_file_bytes: 1024 * 1024 * 1024,
+            upload_concurrency: 3,
             shares: vec![Share {
                 id: "shared".into(),
                 name: "项目资料".into(),
                 path: root,
                 kind: SharedPathKind::Directory,
+                upload_enabled: false,
             }],
         };
         let port = config.port;
@@ -2943,12 +3341,8 @@ mod tests {
             endpoint("fe80::20"),
             endpoint("2001:db8::20"),
         ];
-        let mut config = RuntimeConfig {
-            port: 8080,
-            allow_external: false,
-            trusted: Vec::new(),
-            shares: Vec::new(),
-        };
+        let mut config =
+            RuntimeConfig::from_settings(&crate::services::config::FileShareSettings::default());
 
         let local = filter_endpoints(&config, &candidates);
         assert!(local.iter().any(|item| item.address == ip("192.168.1.20")));
@@ -3156,6 +3550,195 @@ mod tests {
             .unwrap();
     }
 
+    #[tokio::test]
+    async fn uploads_enforce_policy_headers_limits_and_allocate_names() {
+        let (directory, controller, port, worker) = fixture().await;
+        let origin = format!("http://127.0.0.1:{port}");
+        let request = |name: &str, header: bool, request_origin: &str, body: &str| {
+            format!(
+                "POST /api/upload/shared/?name={name} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {request_origin}\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                if header {
+                    "X-Casurea-Upload: 1\r\n"
+                } else {
+                    ""
+                },
+                body.len()
+            )
+        };
+
+        let (status, _, _) = exchange(port, &request("report.txt", true, &origin, "hello")).await;
+        assert_eq!(status, 403);
+        assert!(!directory.path().join("report.txt").exists());
+
+        assert!(controller.mutate(|config| {
+            config.upload_enabled = true;
+            config.upload_allowed = model::parse_upload_allowed("127.0.0.1").unwrap();
+            config.upload_file_bytes = 5;
+            config.shares[0].upload_enabled = true;
+        }));
+        let (status, _, body) =
+            exchange(port, &request("report.txt", true, &origin, "hello")).await;
+        assert_eq!(status, 201);
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(created["name"], "report.txt");
+        assert_eq!(
+            std::fs::read(directory.path().join("report.txt")).unwrap(),
+            b"hello"
+        );
+
+        let (status, _, body) =
+            exchange(port, &request("report.txt", true, &origin, "world")).await;
+        assert_eq!(status, 201);
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let renamed = created["name"].as_str().unwrap();
+        assert!(renamed.starts_with("report-"));
+        assert!(renamed.ends_with(".txt"));
+        assert_eq!(
+            std::fs::read(directory.path().join("report.txt")).unwrap(),
+            b"hello"
+        );
+        assert_eq!(
+            std::fs::read(directory.path().join(renamed)).unwrap(),
+            b"world"
+        );
+
+        let child = directory.path().join("子目录");
+        std::fs::create_dir(&child).unwrap();
+        let child_request = format!(
+            "POST /api/upload/shared/%E5%AD%90%E7%9B%AE%E5%BD%95/?name=child.txt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Casurea-Upload: 1\r\nContent-Length: 5\r\nConnection: close\r\n\r\nchild"
+        );
+        let (status, _, body) = exchange(port, &child_request).await;
+        assert_eq!(status, 201);
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(created["name"], "child.txt");
+        assert_eq!(std::fs::read(child.join("child.txt")).unwrap(), b"child");
+
+        let (status, _, _) = exchange(
+            port,
+            &request(
+                "..%2Fcasurea-upload-escape-check.txt",
+                true,
+                &origin,
+                "hello",
+            ),
+        )
+        .await;
+        assert_eq!(status, 400);
+        let escaped_path = format!(
+            "POST /api/upload/shared/..%2Fcasurea-upload-escape-check/?name=escape.txt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Casurea-Upload: 1\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+        );
+        let (status, _, _) = exchange(port, &escaped_path).await;
+        assert_eq!(status, 400);
+        assert!(
+            !directory
+                .path()
+                .parent()
+                .unwrap()
+                .join("casurea-upload-escape-check")
+                .exists()
+        );
+        assert!(
+            !directory
+                .path()
+                .parent()
+                .unwrap()
+                .join("casurea-upload-escape-check.txt")
+                .exists()
+        );
+
+        let (status, _, _) = exchange(port, &request("missing.txt", false, &origin, "x")).await;
+        assert_eq!(status, 403);
+        let (status, _, _) = exchange(
+            port,
+            &request("missing.txt", true, "http://example.invalid", "x"),
+        )
+        .await;
+        assert_eq!(status, 403);
+        let (status, _, _) = exchange(port, &request("large.txt", true, &origin, "123456")).await;
+        assert_eq!(status, 413);
+
+        assert!(controller.mutate(|config| {
+            config.upload_allowed = model::parse_upload_allowed("10.0.0.0/8").unwrap();
+        }));
+        let (status, _, _) = exchange(port, &request("remote.txt", true, &origin, "x")).await;
+        assert_eq!(status, 403);
+
+        controller.stop();
+        timeout(Duration::from_secs(3), worker)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_concurrency_and_dynamic_revocation_clean_partial_files() {
+        let (directory, controller, port, worker) = fixture().await;
+        assert!(controller.mutate(|config| {
+            config.upload_enabled = true;
+            config.upload_allowed = model::parse_upload_allowed("127.0.0.1").unwrap();
+            config.upload_concurrency = 1;
+            config.upload_file_bytes = 1024;
+            config.shares[0].upload_enabled = true;
+        }));
+        let origin = format!("http://127.0.0.1:{port}");
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        stream
+            .write_all(
+                format!(
+                    "POST /api/upload/shared/?name=slow.bin HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\nX-Casurea-Upload: 1\r\nContent-Length: 100\r\n\r\npartial"
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        timeout(Duration::from_secs(2), async {
+            loop {
+                if controller
+                    .activity
+                    .snapshot()
+                    .0
+                    .iter()
+                    .any(|transfer| transfer.kind == TransferKind::Upload)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let busy = format!(
+            "POST /api/upload/shared/?name=busy.txt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\nX-Casurea-Upload: 1\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx"
+        );
+        let (status, _, _) = exchange(port, &busy).await;
+        assert_eq!(status, 503);
+
+        assert!(controller.mutate(|config| config.upload_enabled = false));
+        let mut tail = Vec::new();
+        timeout(Duration::from_secs(2), stream.read_to_end(&mut tail))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!directory.path().join("slow.bin").exists());
+        assert!(std::fs::read_dir(directory.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".casurea-upload-")
+        }));
+        assert!(controller.activity.snapshot().0.iter().any(|transfer| {
+            transfer.kind == TransferKind::Upload && transfer.state == TransferState::Revoked
+        }));
+
+        controller.stop();
+        timeout(Duration::from_secs(3), worker)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn large_files_pipeline_chunks_and_ranges_with_pooled_buffers() {
         let (directory, controller, port, worker) = fixture().await;
@@ -3318,6 +3901,35 @@ mod tests {
         assert_eq!(status, 200);
         assert_eq!(body, b"ok");
         assert_eq!(controller.activity.snapshot().1, 1);
+
+        controller.stop();
+        timeout(Duration::from_secs(3), worker)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_entry_is_rendered_only_for_the_current_authorized_peer() {
+        let (_directory, controller, port, worker) = fixture().await;
+        let data = page(port, "/view/shared/").await;
+        assert!(!page_content(&data).contains("upload-panel"));
+
+        assert!(controller.mutate(|config| {
+            config.upload_enabled = true;
+            config.upload_allowed = model::parse_upload_allowed("127.0.0.0/8").unwrap();
+            config.shares[0].upload_enabled = true;
+        }));
+        let data = page(port, "/view/shared/").await;
+        let content = page_content(&data);
+        assert!(content.contains("upload-panel"));
+        assert!(content.contains("data-upload-url=\"/api/upload/shared/\""));
+
+        assert!(controller.mutate(|config| {
+            config.upload_allowed = model::parse_upload_allowed("10.0.0.0/8").unwrap();
+        }));
+        let data = page(port, "/view/shared/").await;
+        assert!(!page_content(&data).contains("upload-panel"));
 
         controller.stop();
         timeout(Duration::from_secs(3), worker)
@@ -3521,7 +4133,7 @@ mod tests {
             response.push(byte[0]);
         }
         assert!(String::from_utf8_lossy(&response).contains("Content-Length: 16777216"));
-        assert_eq!(controller.activity.active_downloads(), 1);
+        assert_eq!(controller.activity.active_transfers(), 1);
 
         controller.stop();
         timeout(Duration::from_secs(3), worker)
@@ -3529,7 +4141,7 @@ mod tests {
             .unwrap()
             .unwrap();
         drop(client);
-        assert_eq!(controller.activity.active_downloads(), 0);
+        assert_eq!(controller.activity.active_transfers(), 0);
         assert_eq!(controller.activity.snapshot().1, 0);
         std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     }

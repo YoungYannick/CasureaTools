@@ -5,8 +5,10 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tempfile::{Builder, NamedTempFile};
 
 pub const DIRECTORY_PAGE_SIZE: usize = 200;
+const UPLOAD_TEMP_PREFIX: &str = ".casurea-upload-";
 
 #[derive(Debug)]
 pub enum Opened {
@@ -27,6 +29,94 @@ pub struct DirectoryEntry {
     pub directory: bool,
     pub size: u64,
     pub modified: Option<SystemTime>,
+}
+
+pub struct UploadTarget {
+    directory: PathBuf,
+    original: String,
+    temp: NamedTempFile,
+    pub file: tokio::fs::File,
+}
+
+impl UploadTarget {
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    pub fn finish(self, now_millis: u64) -> io::Result<String> {
+        let Self {
+            directory,
+            original,
+            mut temp,
+            file,
+        } = self;
+        drop(file);
+        let mut timestamp = now_millis;
+        let mut use_original = true;
+        loop {
+            let name = if use_original {
+                original.clone()
+            } else {
+                timestamped_name(&original, timestamp)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "file name"))?
+            };
+            let destination = directory.join(&name);
+            match temp.persist_noclobber(&destination) {
+                Ok(_) => return Ok(name),
+                Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                    if use_original {
+                        use_original = false;
+                    } else {
+                        timestamp = timestamp
+                            .checked_add(1)
+                            .ok_or_else(|| io::Error::other("timestamp"))?;
+                    }
+                    temp = error.file;
+                }
+                Err(error) => return Err(error.error),
+            }
+        }
+    }
+}
+
+pub fn begin_upload(root: &Path, relative: &[String], name: &str) -> io::Result<UploadTarget> {
+    if !validate_component(name) || name.starts_with(UPLOAD_TEMP_PREFIX) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "file name"));
+    }
+    let candidate = relative
+        .iter()
+        .try_fold(root.to_path_buf(), |path, component| {
+            validate_component(component).then(|| path.join(component))
+        });
+    let candidate = candidate.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path"))?;
+    let directory_handle = open_verified(root, &candidate)
+        .map_err(|()| io::Error::new(io::ErrorKind::NotFound, "directory"))?;
+    if !directory_handle.metadata()?.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "directory"));
+    }
+    let directory = final_path(&directory_handle)?;
+    let temp = Builder::new()
+        .prefix(UPLOAD_TEMP_PREFIX)
+        .suffix(".tmp")
+        .tempfile_in(&directory)?;
+    let writer = temp.as_file().try_clone()?;
+    Ok(UploadTarget {
+        directory,
+        original: name.to_owned(),
+        temp,
+        file: tokio::fs::File::from_std(writer),
+    })
+}
+
+fn timestamped_name(name: &str, timestamp: u64) -> Option<String> {
+    let path = Path::new(name);
+    let stem = path.file_stem()?.to_str()?;
+    let extension = path.extension().and_then(|value| value.to_str());
+    let candidate = match extension {
+        Some(extension) => format!("{stem}-{timestamp}.{extension}"),
+        None => format!("{stem}-{timestamp}"),
+    };
+    validate_component(&candidate).then_some(candidate)
 }
 
 pub fn resolve(root: &Path, kind: SharedPathKind, components: &[String]) -> Result<Opened, ()> {
@@ -295,7 +385,7 @@ fn list_directory(file: &File) -> Result<Vec<DirectoryEntry>, ()> {
                 let name = String::from_utf16(name).map_err(|_| ())?;
                 let directory = info.FileAttributes & 0x10 != 0;
                 let reparse = info.FileAttributes & 0x400 != 0;
-                if !reparse && validate_component(&name) {
+                if !reparse && validate_component(&name) && !name.starts_with(UPLOAD_TEMP_PREFIX) {
                     entries.push(DirectoryEntry {
                         name,
                         directory,
@@ -328,7 +418,10 @@ fn list_directory(file: &File) -> Result<Vec<DirectoryEntry>, ()> {
         let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
             continue;
         };
-        if metadata.file_type().is_symlink() || !validate_component(&name) {
+        if metadata.file_type().is_symlink()
+            || !validate_component(&name)
+            || name.starts_with(UPLOAD_TEMP_PREFIX)
+        {
             continue;
         }
         entries.push(DirectoryEntry {
@@ -344,6 +437,7 @@ fn list_directory(file: &File) -> Result<Vec<DirectoryEntry>, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::AsyncWriteExt;
 
     #[test]
     fn rejects_separator_device_and_windows_alias_components() {
@@ -382,5 +476,46 @@ mod tests {
         };
         assert_eq!(entries.len(), 205);
         assert!(entries.iter().all(|entry| entry.modified.is_some()));
+    }
+
+    #[tokio::test]
+    async fn uploads_commit_atomically_and_allocate_millisecond_names() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = canonical_selection(directory.path()).unwrap();
+        std::fs::write(root.join("报告.txt"), b"original").unwrap();
+
+        let mut target = begin_upload(&root, &[], "报告.txt").unwrap();
+        assert!(
+            resolve(&root, SharedPathKind::Directory, &[])
+                .ok()
+                .is_some_and(|opened| match opened {
+                    Opened::Directory(entries) => {
+                        entries
+                            .iter()
+                            .all(|entry| !entry.name.starts_with(UPLOAD_TEMP_PREFIX))
+                    }
+                    Opened::File(_) => false,
+                })
+        );
+        target.file.write_all(b"replacement").await.unwrap();
+        assert_eq!(
+            target.finish(1_797_928_671_220).unwrap(),
+            "报告-1797928671220.txt"
+        );
+        assert_eq!(std::fs::read(root.join("报告.txt")).unwrap(), b"original");
+        assert_eq!(
+            std::fs::read(root.join("报告-1797928671220.txt")).unwrap(),
+            b"replacement"
+        );
+
+        std::fs::write(root.join("notes.txt"), b"occupied").unwrap();
+        std::fs::write(root.join("notes-100.txt"), b"occupied").unwrap();
+        let mut target = begin_upload(&root, &[], "notes.txt").unwrap();
+        target.file.write_all(b"next").await.unwrap();
+        assert_eq!(target.finish(100).unwrap(), "notes-101.txt");
+        assert_eq!(
+            std::fs::read(root.join("notes-100.txt")).unwrap(),
+            b"occupied"
+        );
     }
 }

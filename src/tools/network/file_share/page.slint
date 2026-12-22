@@ -50,12 +50,20 @@ export global FileShare {
     in-out property <bool> rules-open;
     in-out property <string> rules-text;
     in property <string> rules-error;
+    in-out property <bool> upload-open;
+    in-out property <bool> upload-enabled;
+    in-out property <string> upload-allowed-text;
+    in-out property <string> upload-max-mib-text;
+    in-out property <string> upload-concurrency-text;
+    in property <string> upload-error;
     in-out property <bool> confirm-stop;
     in property <string> stop-text;
     in-out property <bool> edit-open;
     in-out property <string> edit-name;
     in-out property <string> edit-path;
     in-out property <string> edit-kind;
+    in-out property <bool> edit-can-upload;
+    in-out property <bool> edit-upload-enabled;
     in property <string> edit-error;
     callback action(string);
     callback port-edit(string);
@@ -172,6 +180,10 @@ export component FileSharePage inherits Rectangle {
             Button {
                 text: I18n.t("share.access_rules");
                 clicked => { FileShare.action("edit-rules"); }
+            }
+            Button {
+                text: I18n.t("share.upload_settings");
+                clicked => { FileShare.action("edit-upload"); }
             }
             Button {
                 text: root.action-text;
@@ -411,7 +423,7 @@ export component FileSharePage inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(540px, parent.width - 40px);
-            height: 270px;
+            height: FileShare.edit-can-upload ? 286px : 270px;
             VerticalLayout {
                 padding: 18px;
                 spacing: 8px;
@@ -444,6 +456,10 @@ export component FileSharePage inherits Rectangle {
                         enabled: root.editable || root.running;
                         clicked => { FileShare.action("edit-choose-path"); }
                     }
+                }
+                if FileShare.edit-can-upload : Check {
+                    text: I18n.t("share.edit_upload");
+                    checked <=> FileShare.edit-upload-enabled;
                 }
                 Label { height: 18px; text: FileShare.edit-error; color: Theme.secondary; font-size: Theme.type-caption; }
                 Rectangle { vertical-stretch: 1; }
@@ -501,6 +517,91 @@ export component FileSharePage inherits Rectangle {
                         Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("cancel-rules"); } }
                         Button { text: I18n.t("share.save"); primary: true; clicked => { FileShare.action("save-rules"); } }
                     }
+            }
+        }
+    }
+
+    if FileShare.upload-open : Rectangle {
+        x: 0; y: 0;
+        width: parent.width; height: parent.height;
+        background: transparent;
+        Surface {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(540px, parent.width - 40px);
+            height: 416px;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Label {
+                    text: I18n.t("share.upload_settings");
+                    color: Theme.ink;
+                    font-weight: Theme.weight-strong;
+                    font-size: Theme.type-heading;
+                }
+                Check {
+                    text: I18n.t("share.upload_enabled");
+                    checked <=> FileShare.upload-enabled;
+                }
+                Label {
+                    text: I18n.t("share.upload_whitelist_hint");
+                    color: Theme.secondary;
+                    font-size: Theme.type-caption;
+                    wrap: word-wrap;
+                }
+                Surface {
+                    height: 112px;
+                    TextInput {
+                        x: 10px; y: 8px;
+                        width: parent.width - 20px;
+                        height: parent.height - 16px;
+                        single-line: false;
+                        text <=> FileShare.upload-allowed-text;
+                        wrap: no-wrap;
+                        vertical-alignment: top;
+                        color: Theme.ink;
+                        font-family: "Consolas";
+                        font-size: Theme.type-body;
+                        selection-background-color: Theme.ink;
+                        selection-foreground-color: Theme.canvas;
+                        accessible-label: I18n.t("share.upload_whitelist");
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Label { text: I18n.t("share.upload_max_file"); color: Theme.secondary; font-size: Theme.type-caption; }
+                        Field {
+                            text <=> FileShare.upload-max-mib-text;
+                            placeholder: "1024";
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Label { text: I18n.t("share.upload_concurrency"); color: Theme.secondary; font-size: Theme.type-caption; }
+                        Field {
+                            text <=> FileShare.upload-concurrency-text;
+                            placeholder: "3";
+                        }
+                    }
+                }
+                Label {
+                    text: I18n.t("share.upload_limit_hint");
+                    color: Theme.secondary;
+                    font-size: Theme.type-caption;
+                    wrap: word-wrap;
+                }
+                Label { height: 18px; text: FileShare.upload-error; color: Theme.secondary; font-size: Theme.type-caption; }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("cancel-upload"); } }
+                    Button { text: I18n.t("share.save"); primary: true; clicked => { FileShare.action("save-upload"); } }
+                }
             }
         }
     }

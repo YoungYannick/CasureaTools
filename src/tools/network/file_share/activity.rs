@@ -80,8 +80,52 @@ impl Activity {
         total: u64,
         kind: TransferKind,
     ) -> Option<TransferHandle> {
+        self.register_with_limit(_generation, share_id, file, peer, total, kind, None)
+    }
+
+    pub fn register_upload(
+        &self,
+        generation: u64,
+        share_id: &str,
+        file: &str,
+        peer: IpAddr,
+        total: u64,
+        limit: u8,
+    ) -> Option<TransferHandle> {
+        self.register_with_limit(
+            generation,
+            share_id,
+            file,
+            peer,
+            total,
+            TransferKind::Upload,
+            Some(limit),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn register_with_limit(
+        &self,
+        _generation: u64,
+        share_id: &str,
+        file: &str,
+        peer: IpAddr,
+        total: u64,
+        kind: TransferKind,
+        kind_limit: Option<u8>,
+    ) -> Option<TransferHandle> {
         let mut inner = self.lock();
         if inner.active.len() >= ACTIVE_LIMIT {
+            return None;
+        }
+        if kind_limit.is_some_and(|limit| {
+            inner
+                .active
+                .values()
+                .filter(|transfer| transfer.kind == TransferKind::Upload)
+                .count()
+                >= limit as usize
+        }) {
             return None;
         }
         inner.next = inner.next.wrapping_add(1).max(1);
@@ -155,7 +199,11 @@ impl Activity {
             .active
             .iter()
             .filter(|(_, transfer)| {
-                !config.allows(transfer.peer) || config.share(&transfer.share_id).is_none()
+                if transfer.kind == TransferKind::Upload {
+                    !config.allows_upload(transfer.peer, &transfer.share_id)
+                } else {
+                    !config.allows(transfer.peer) || config.share(&transfer.share_id).is_none()
+                }
             })
             .map(|(id, _)| *id)
             .collect::<Vec<_>>();
@@ -249,12 +297,17 @@ impl Activity {
         (rows, visitors)
     }
 
-    pub fn active_downloads(&self) -> usize {
+    pub fn active_transfers(&self) -> usize {
+        self.lock().active.len()
+    }
+
+    pub fn reserved_upload_bytes(&self) -> u64 {
         self.lock()
             .active
             .values()
-            .filter(|transfer| transfer.kind == TransferKind::Download)
-            .count()
+            .filter(|transfer| transfer.kind == TransferKind::Upload)
+            .map(|transfer| transfer.total.saturating_sub(transfer.sent))
+            .sum()
     }
 
     #[cfg(test)]
@@ -326,6 +379,7 @@ mod tests {
                 name: "files".into(),
                 path: "unused".into(),
                 kind: SharedPathKind::Directory,
+                upload_enabled: false,
             }],
             ..FileShareSettings::default()
         };

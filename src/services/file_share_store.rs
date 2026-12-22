@@ -175,7 +175,9 @@ mod tests {
                 name: name.into(),
                 path: r"D:\不存在但保留的引用".into(),
                 kind: SharedPathKind::Directory,
+                upload_enabled: false,
             }],
+            ..FileShareSettings::default()
         }
     }
 
@@ -221,5 +223,23 @@ mod tests {
         assert_eq!(warning, Some(LoadWarning::NewerVersion(99)));
         assert!(save(&paths, &FileShareSettings::default()).is_err());
         assert_eq!(fs::read(primary).unwrap(), original);
+    }
+
+    #[test]
+    fn older_documents_receive_safe_upload_defaults() {
+        let (_dir, paths) = fixture();
+        let primary = paths.file_share.join(FILE_NAME);
+        fs::write(
+            &primary,
+            br#"{"schema":1,"settings":{"port":8080,"allow_external":false,"trusted_cidrs":[],"shares":[{"id":"docs","name":"docs","path":"D:\\docs","kind":"directory"}]}}"#,
+        )
+        .unwrap();
+        let (loaded, warning) = load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert!(!loaded.upload_enabled);
+        assert!(loaded.upload_allowed_cidrs.is_empty());
+        assert_eq!(loaded.upload_file_bytes, 1024 * 1024 * 1024);
+        assert_eq!(loaded.upload_concurrency, 3);
+        assert!(!loaded.shares[0].upload_enabled);
     }
 }
