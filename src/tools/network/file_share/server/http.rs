@@ -34,12 +34,25 @@ impl Request {
             .flat_map(|(_, value)| value.split(','))
             .any(|token| token.trim().eq_ignore_ascii_case("close"))
     }
+
+    fn has_conflicting_content_length(&self) -> bool {
+        let mut values = self
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .map(|(_, value)| value.as_str());
+        let Some(first) = values.next() else {
+            return false;
+        };
+        values.any(|value| value != first)
+    }
 }
 
 pub(super) struct Connection {
     pub(super) stream: TcpStream,
     pub(super) incoming: Vec<u8>,
     pub(super) keep_alive: bool,
+    pub(super) head: bool,
 }
 
 enum ReadRequest {
@@ -54,6 +67,7 @@ impl Connection {
             stream,
             incoming: Vec::with_capacity(4096),
             keep_alive: false,
+            head: false,
         }
     }
 
@@ -136,6 +150,7 @@ pub(super) async fn handle_connection(
         if *stop.borrow() {
             break;
         }
+        stream.head = false;
         let request = match stream.read_request(idle).await {
             Ok(ReadRequest::Request(request)) => request,
             Ok(ReadRequest::Malformed) => {
@@ -146,7 +161,13 @@ pub(super) async fn handle_connection(
             Ok(ReadRequest::Closed) | Err(_) => break,
         };
         idle = true;
+        stream.head = request.method == "HEAD";
         stream.keep_alive = request.allows_keep_alive();
+        if request.has_conflicting_content_length() {
+            stream.keep_alive = false;
+            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
+            break;
+        }
         let config = controller.config();
         if !config.allows(peer_ip) {
             controller.log(
@@ -325,7 +346,7 @@ pub(super) async fn write_simple(
         status,
         reason,
         body.to_vec(),
-        false,
+        stream.head,
         &[
             ("Content-Type", "text/plain; charset=utf-8".into()),
             ("X-Content-Type-Options", "nosniff".into()),

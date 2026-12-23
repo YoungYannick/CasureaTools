@@ -379,6 +379,15 @@ async fn real_http_round_trip_serves_preview_head_and_single_ranges() {
     assert!(head.contains("Content-Length: 11"));
     assert!(body.is_empty());
 
+    let (status, head, body) = exchange(
+        port,
+        "HEAD /missing HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert!(head.contains("Content-Length: 9"));
+    assert!(body.is_empty());
+
     let (status, head, _) = exchange(
         port,
         &format!(
@@ -388,6 +397,13 @@ async fn real_http_round_trip_serves_preview_head_and_single_ranges() {
     .await;
     assert_eq!(status, 416);
     assert!(head.contains("Content-Range: bytes */11"));
+
+    let (status, _, _) = exchange(
+        port,
+        "GET /assets/app.ico HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nContent-Length: 1\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 400);
 
     controller.stop();
     timeout(Duration::from_secs(3), worker)
