@@ -400,6 +400,7 @@ differs = "Mismatch"
 invalid = "Invalid digest. Check length and encoding"
 failed = "Read errors"
 read_error = "Cannot read file, check the path and permissions"
+hmac = "Cannot initialize HMAC. Check the key and try again"
 no_files = "Select files or drop one or more files here"
 too_many = "Too many files. Select up to {max} files at a time"
 

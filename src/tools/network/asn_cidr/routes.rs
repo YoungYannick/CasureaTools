@@ -151,13 +151,12 @@ impl Routes {
                     .trailing_zeros()
                     .min((end - start).ilog2())
                     .min(if large { 32 } else { 8 });
-                writeln!(
+                let _ = writeln!(
                     report.ipv4,
                     "{}/{}",
                     Ipv4Addr::from(start as u32),
                     32 - bits
-                )
-                .unwrap();
+                );
                 report.count_out += 1;
                 start += 1_u64 << bits;
             }
@@ -168,7 +167,7 @@ impl Routes {
             if i.is_multiple_of(512) {
                 check()?;
             }
-            writeln!(report.ipv6, "{addr}/{len}").unwrap();
+            let _ = writeln!(report.ipv6, "{addr}/{len}");
         }
         report.ipv4.pop();
         report.ipv6.pop();
@@ -262,7 +261,9 @@ pub(super) fn analyze(
             let mut fields = line.split_whitespace();
             match (fields.next().and_then(number), fields.next()) {
                 (Some(n), Some(cidr)) if n == id => {
-                    let description = line.split_once(cidr).unwrap().1.trim();
+                    let description = line
+                        .split_once(cidr)
+                        .map_or("", |(_, description)| description.trim());
                     routes.push(i + 1, cidr, None, description);
                 }
                 (Some(_), Some(_)) => (),

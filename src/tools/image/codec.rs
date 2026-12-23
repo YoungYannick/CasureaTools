@@ -26,8 +26,6 @@ pub const FILE_LIMIT: usize = 64 * 1024 * 1024;
 pub const EDGE_LIMIT: u32 = 8192;
 pub const PIXEL_LIMIT: u64 = 16 * 1024 * 1024;
 pub const ALLOCATION_LIMIT: u64 = 128 * 1024 * 1024;
-const GIF_ALLOCATION_LIMIT: NonZeroU64 =
-    NonZeroU64::new(ALLOCATION_LIMIT).expect("图片解码内存上限必须大于零");
 const METADATA_LIMIT: usize = 4 * 1024 * 1024;
 const ICO_LAYER_LIMIT: usize = 256;
 
@@ -286,7 +284,8 @@ fn gif_single_frame(bytes: &[u8]) -> Result<(), Issue> {
     };
     let mut options = gif::DecodeOptions::new();
     options.skip_frame_decoding(true);
-    options.set_memory_limit(gif::MemoryLimit::Bytes(GIF_ALLOCATION_LIMIT));
+    let allocation = NonZeroU64::new(ALLOCATION_LIMIT).ok_or_else(limit)?;
+    options.set_memory_limit(gif::MemoryLimit::Bytes(allocation));
     let mut decoder = options.read_info(Cursor::new(bytes)).map_err(issue)?;
     check_size(u32::from(decoder.width()), u32::from(decoder.height()))?;
     if decoder.next_frame_info().map_err(issue)?.is_none() {

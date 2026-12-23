@@ -1,3 +1,4 @@
+use crate::services::lock_unpoisoned;
 use crate::tools::{Issue, Jobs, TEXT_LIMIT, read, save, tr};
 use crate::{AppWindow, EditorBus, ImageCodec};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -253,7 +254,7 @@ fn show(ui: &ImageCodec, current: &Current, preview: Preview) {
             pixels.height(),
         ),
     ));
-    *current.lock().unwrap() = Some(Arc::new(source));
+    *lock_unpoisoned(current) = Some(Arc::new(source));
 }
 
 fn clear_preview(ui: &ImageCodec) {
@@ -345,7 +346,7 @@ fn export(app: &AppWindow, jobs: &Jobs, current: Current) {
     if ui.get_busy() || ui.get_saving() {
         return;
     }
-    let Some(source) = current.lock().unwrap().clone() else {
+    let Some(source) = lock_unpoisoned(&current).clone() else {
         return;
     };
     let extensions = source.format.extensions_str();
@@ -369,9 +370,7 @@ fn export(app: &AppWindow, jobs: &Jobs, current: Current) {
         move |app, result| {
             let ui = app.global::<ImageCodec>();
             ui.set_saving(false);
-            if current
-                .lock()
-                .unwrap()
+            if lock_unpoisoned(&current)
                 .as_ref()
                 .is_some_and(|p| Arc::ptr_eq(p, &saved))
             {
@@ -398,7 +397,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
             if !ui.get_restoring() {
                 ui.set_text(Default::default());
             }
-            if state.lock().unwrap().is_none() {
+            if lock_unpoisoned(&state).is_none() {
                 clear_preview(&ui);
             }
             ui.set_restoring(false);
@@ -412,7 +411,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_edit(move || {
         worker.cancel(JOB);
         // 输入已改变，立即撤销旧图的保存和编码权限，缩略图等新结果就绪后再替换
-        *state.lock().unwrap() = None;
+        *lock_unpoisoned(&state) = None;
         if let Some(app) = weak.upgrade() {
             let ui = app.global::<ImageCodec>();
             app.global::<EditorBus>()
@@ -482,7 +481,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_encode(move || {
         let Some(app) = weak.upgrade() else { return };
         let ui = app.global::<ImageCodec>();
-        let Some(source) = current.lock().unwrap().clone() else {
+        let Some(source) = lock_unpoisoned(&current).clone() else {
             return;
         };
         app.global::<EditorBus>()

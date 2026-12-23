@@ -225,7 +225,12 @@ CasureaTools/
 │   │   │   ├── ansi.rs             ANSI SGR 解析与静态样式
 │   │   │   ├── html.rs             基础 HTML 到原生内容块的受控转换
 │   │   │   ├── mod.rs              公共 Markdown 解析模块入口
-│   │   │   ├── parser.rs           基础语法、论坛容器与源码范围
+│   │   │   ├── parser.rs           解析入口、论坛容器与源码范围
+│   │   │   ├── parser/
+│   │   │   │   ├── inline.rs       行内样式、链接与转义标记
+│   │   │   │   ├── model.rs        块类型、专属数据与显示模型
+│   │   │   │   ├── render.rs       基础 Markdown、HTML 与表格块渲染
+│   │   │   │   └── tests.rs        解析、容器、HTML 与状态回归
 │   │   │   └── table.rs            表格单元格解析与源码保留
 │   │   ├── mod.rs                  服务模块入口
 │   │   ├── path_service.rs         便携目录和路径检查

@@ -3,6 +3,7 @@ use htmlparser::{ElementEnd, Token, Tokenizer};
 use std::fmt::Write;
 
 pub(super) const BLANK_LINE_SENTINEL: char = '\u{7f}';
+const BLANK_LINE_SENTINEL_TEXT: &str = "\u{7f}";
 
 #[derive(Clone)]
 enum Node {
@@ -101,7 +102,7 @@ pub(super) enum InlineAction {
 }
 
 pub(super) fn protect_block_blank_lines(source: &str) -> String {
-    let mut protected = source.as_bytes().to_vec();
+    let mut protected = source.to_owned();
     let mut stack = Vec::<String>::new();
     let mut fence = None::<(u8, usize)>;
     let mut line_start = 0usize;
@@ -125,7 +126,8 @@ pub(super) fn protect_block_blank_lines(source: &str) -> String {
             if !stack.is_empty()
                 && let Some(ending) = line.bytes().position(|byte| matches!(byte, b'\r' | b'\n'))
             {
-                protected[line_start + ending] = BLANK_LINE_SENTINEL as u8;
+                let index = line_start + ending;
+                protected.replace_range(index..index + 1, BLANK_LINE_SENTINEL_TEXT);
             }
             line_start += line.len();
             continue;
@@ -135,7 +137,7 @@ pub(super) fn protect_block_blank_lines(source: &str) -> String {
         }
         line_start += line.len();
     }
-    String::from_utf8(protected).expect("仅替换 ASCII 换行字节")
+    protected
 }
 
 fn starts_html_block(line: &str) -> bool {
@@ -1039,8 +1041,10 @@ fn render_details(
             .collect::<Vec<_>>();
         render_nodes(&body, context, control_base, state, output);
     }
-    if output.len() > start {
-        output.last_mut().unwrap().group_last = true;
+    if output.len() > start
+        && let Some(last) = output.last_mut()
+    {
+        last.group_last = true;
     }
 }
 
@@ -1142,7 +1146,7 @@ fn literal(inline: &mut Inline, value: &str) {
             || character.is_ascii_whitespace()
             || character == '\u{e541}'
         {
-            write!(inline.markup, "&#{};", u32::from(character)).unwrap();
+            let _ = write!(inline.markup, "&#{};", u32::from(character));
         } else {
             inline.markup.push(character);
         }
@@ -1158,7 +1162,7 @@ fn destination_markup(markup: &mut String, destination: &str) {
             ' ' => markup.push_str("%20"),
             '&' => markup.push_str("&amp;"),
             character if character.is_ascii_control() => {
-                write!(markup, "%{:02X}", u32::from(character)).unwrap();
+                let _ = write!(markup, "%{:02X}", u32::from(character));
             }
             _ => markup.push(character),
         }
@@ -1185,7 +1189,7 @@ fn plain_text(nodes: &[Node]) -> String {
 fn raw_html(element: &Element) -> String {
     let mut output = format!("<{}", element.tag);
     for (key, value) in &element.attrs {
-        write!(output, " {key}=\"{}\"", value.replace('"', "&quot;")).unwrap();
+        let _ = write!(output, " {key}=\"{}\"", value.replace('"', "&quot;"));
     }
     output.push('>');
     if is_void(&element.tag) {
@@ -1197,6 +1201,6 @@ fn raw_html(element: &Element) -> String {
             Node::Element(element) => output.push_str(&raw_html(element)),
         }
     }
-    write!(output, "</{}>", element.tag).unwrap();
+    let _ = write!(output, "</{}>", element.tag);
     output
 }

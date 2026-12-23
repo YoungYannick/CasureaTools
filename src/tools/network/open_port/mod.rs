@@ -2,7 +2,7 @@ use super::Jobs;
 use crate::{
     AppWindow, NetworkRow, OpenPort, Tools,
     platform::{self, LocalPort, TerminateError},
-    services::config::LogLevel,
+    services::{config::LogLevel, lock_unpoisoned},
     tools::{Issue, model, tr},
 };
 use slint::ComponentHandle;
@@ -81,7 +81,7 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
     api.set_rows(Default::default());
     api.set_tcp(0);
     api.set_udp(0);
-    owners.lock().unwrap().clear();
+    lock_unpoisoned(&owners).clear();
     let ports = match filter {
         Ok(ports) => ports,
         Err(e) => {
@@ -195,7 +195,7 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
             api.set_rows(model(
                 ports.iter().enumerate().map(|(id, p)| row(id, p)).collect(),
             ));
-            *owners.lock().unwrap() = ports;
+            *lock_unpoisoned(&owners) = ports;
         },
     );
 }
@@ -207,7 +207,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let pool = jobs.clone();
     let state = owners.clone();
     api.on_run(move || {
-        let app = weak.unwrap();
+        let Some(app) = weak.upgrade() else { return };
         app.global::<Tools>().invoke_settings();
         let api = app.global::<OpenPort>();
         if api.get_closing() {
@@ -239,13 +239,13 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         api.set_tcp(0);
         api.set_udp(0);
         api.set_message(if cancelled { "tool.cancelled" } else { "" }.into());
-        state.lock().unwrap().clear();
+        lock_unpoisoned(&state).clear();
     });
     let weak = app.as_weak();
     let pool = jobs.clone();
     api.on_confirm(move |id| {
-        let app = weak.unwrap();
-        let target = owners.lock().unwrap().get(id as usize).cloned();
+        let Some(app) = weak.upgrade() else { return };
+        let target = lock_unpoisoned(&owners).get(id as usize).cloned();
         if let Some(owner) = target.filter(LocalPort::can_terminate) {
             refresh(&app, &pool, &owners, Some(owner));
         }

@@ -1,6 +1,7 @@
 mod digest;
 
 use crate::services::config::LogLevel;
+use crate::services::lock_unpoisoned;
 use crate::tools::{Issue, Jobs, encode, model, tr};
 use crate::{AppWindow, DigestRow, EditorBus, HashTool, Tools};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -83,7 +84,7 @@ fn set_files(app: &AppWindow, jobs: &Jobs, paths: &Paths, selected: Vec<PathBuf>
             .map(|p| p.display().to_string().into())
             .collect(),
     ));
-    *paths.lock().unwrap() = selected;
+    *lock_unpoisoned(paths) = selected;
     ui.invoke_run();
 }
 
@@ -205,7 +206,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         };
         let ui = app.global::<HashTool>();
         ui.invoke_reset();
-        cleared.lock().unwrap().clear();
+        lock_unpoisoned(&cleared).clear();
         ui.set_files(Default::default());
         ui.set_file_index(0);
         ui.set_text(Default::default());
@@ -222,7 +223,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         ui.invoke_prepare();
         let file_mode = ui.get_file_mode();
         let source = if file_mode {
-            Source::Files(paths.lock().unwrap().clone())
+            Source::Files(lock_unpoisoned(&paths).clone())
         } else {
             Source::Text(ui.get_text().into(), ui.get_encoding())
         };

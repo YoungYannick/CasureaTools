@@ -100,10 +100,16 @@ impl Options {
             progress(index)?;
             chars.clear();
             for group in &required {
-                chars.push(*group.choose(&mut rng).unwrap());
+                let Some(character) = group.choose(&mut rng) else {
+                    return Err(Issue::new("password.empty_group"));
+                };
+                chars.push(*character);
             }
             while chars.len() < length {
-                chars.push(*allowed.choose(&mut rng).unwrap());
+                let Some(character) = allowed.choose(&mut rng) else {
+                    return Err(Issue::new("password.empty"));
+                };
+                chars.push(*character);
             }
             if !required.is_empty() {
                 chars.shuffle(&mut rng);

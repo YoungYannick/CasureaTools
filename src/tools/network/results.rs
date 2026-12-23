@@ -125,7 +125,10 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let api = app.global::<Results>();
     let weak = app.as_weak();
     api.on_arrange(move |rows, sort, reverse, query, _| {
-        arrange(&weak.unwrap(), rows, sort, reverse, &query)
+        let Some(app) = weak.upgrade() else {
+            return rows;
+        };
+        arrange(&app, rows, sort, reverse, &query)
     });
     api.on_includes(|ids, id| ids.iter().any(|x| x == id));
     api.on_column_widths(|weights, available| {

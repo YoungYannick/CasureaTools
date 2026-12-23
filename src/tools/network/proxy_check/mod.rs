@@ -7,7 +7,7 @@ use self::{
 };
 use crate::{
     AppWindow, EditorBus, NetworkRow, ProxyCheck, Tools,
-    services::{config::LogLevel, jobs::Token},
+    services::{config::LogLevel, jobs::Token, lock_unpoisoned},
     tools::{Issue, Jobs, editor, model},
 };
 use slint::{ComponentHandle, Model};
@@ -248,13 +248,13 @@ async fn batch(
         }
         if dirty && refresh.elapsed() >= interval {
             let state = state.clone();
-            token.update(move |app| present(app, &state.lock().unwrap()));
+            token.update(move |app| present(app, &lock_unpoisoned(&state)));
             refresh = Instant::now();
             dirty = false;
         }
         if let Ok(Some(done)) = timeout(interval, running.join_next()).await {
             let (id, outcome) = done.map_err(|_| Issue::new("tool.failed"))?;
-            let mut state = state.lock().unwrap();
+            let mut state = lock_unpoisoned(&state);
             // 与停止和重新解析共用同一把锁，旧任务不得写入新列表
             token.check()?;
             state.completed += 1;
@@ -289,7 +289,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         ui.set_busy(false);
         ui.set_message(Default::default());
         ui.set_total(0);
-        let mut state = stored.lock().unwrap();
+        let mut state = lock_unpoisoned(&stored);
         *state = State::default();
         present(&app, &state);
     });
@@ -301,7 +301,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         worker.cancel(JOB);
         let ui = app.global::<ProxyCheck>();
         ui.set_busy(false);
-        let state = stored.lock().unwrap();
+        let state = lock_unpoisoned(&stored);
         present(&app, &state);
         if !state.targets.is_empty() {
             log_batch(&worker, &state, "tool.cancelled");
@@ -337,7 +337,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
                             })
                             .collect::<Vec<_>>();
                         log_parse(&logger, &records);
-                        let mut state = stored.lock().unwrap();
+                        let mut state = lock_unpoisoned(&stored);
                         state.records = records;
                         present(app, &state);
                         let message = if ui.get_invalid() as usize == state.records.len() {
@@ -375,7 +375,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             return;
         };
         let timeout = Duration::from_secs(timeout_seconds);
-        let mut current = stored.lock().unwrap();
+        let mut current = lock_unpoisoned(&stored);
         let selected: HashSet<_> = ids.iter().collect();
         // 选中项使用稳定的行标识，检测全部不受搜索和排序影响
         let mut targets = Vec::new();
@@ -414,7 +414,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             move |app, result| {
                 let ui = app.global::<ProxyCheck>();
                 ui.set_busy(false);
-                let current = results.lock().unwrap();
+                let current = lock_unpoisoned(&results);
                 present(app, &current);
                 let message = match result {
                     Err(issue) => issue.key,

@@ -242,7 +242,7 @@ fn inline_keys(line: &str) -> Vec<Range<usize>> {
 fn literal(markup: &mut String, text: &str) {
     for c in text.chars() {
         if c.is_ascii_punctuation() || c.is_ascii_whitespace() {
-            write!(markup, "&#{};", c as u32).unwrap();
+            let _ = write!(markup, "&#{};", c as u32);
         } else {
             markup.push(c);
         }
@@ -266,12 +266,11 @@ fn highlight(line: &str, ink: Color) -> StyledText {
     let mut start = 0;
     for key in keys {
         literal(&mut markup, &line[start..key.start]);
-        write!(
+        let _ = write!(
             markup,
             "<font color=\"#{:06x}\">**",
             ink.as_argb_encoded() & 0xffffff
-        )
-        .unwrap();
+        );
         literal(&mut markup, &line[key.clone()]);
         markup.push_str("**</font>");
         start = key.end;

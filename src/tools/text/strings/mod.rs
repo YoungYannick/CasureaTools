@@ -1,5 +1,6 @@
 mod core;
 
+use crate::services::lock_unpoisoned;
 use crate::tools::{Issue, Jobs, model, tr};
 use crate::{AppWindow, Strings, StringsFrequency, Tools};
 use core::{Frequency, Operation, Position, Preview, Statistics};
@@ -188,7 +189,7 @@ pub(crate) fn self_check() -> Result<(), Issue> {
 fn render(app: &AppWindow, jobs: &Jobs, shared: &Arc<Mutex<State>>) {
     let ui = app.global::<Strings>();
     let data = {
-        let state = shared.lock().unwrap();
+        let state = lock_unpoisoned(shared);
         if !state.fresh {
             return;
         }
@@ -231,7 +232,7 @@ fn render(app: &AppWindow, jobs: &Jobs, shared: &Arc<Mutex<State>>) {
         move |app, result| {
             if let Ok(rows) = result {
                 let rows = Arc::new(rows);
-                shared.lock().unwrap().view = rows.clone();
+                lock_unpoisoned(&shared).view = rows.clone();
                 let ui = app.global::<Strings>();
                 ui.set_rows(ModelRc::new(Frequencies {
                     rows,
@@ -253,7 +254,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_invalidate(move || {
         queue.cancel("strings");
         queue.cancel("strings.distribution");
-        state.lock().unwrap().fresh = false;
+        lock_unpoisoned(&state).fresh = false;
         if let Some(app) = weak.upgrade() {
             let ui = app.global::<Strings>();
             ui.set_ready(false);
@@ -269,7 +270,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_run(move || {
         let Some(app) = weak.upgrade() else { return };
         queue.cancel("strings.distribution");
-        state.lock().unwrap().fresh = false;
+        lock_unpoisoned(&state).fresh = false;
         let ui = app.global::<Strings>();
         let source = ui.get_source().to_string();
         let anchor = ui.get_anchor().max(0) as usize;
@@ -381,8 +382,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                         match data.preview {
                             Ok(_) => {
                                 ui.set_output(data.output.into());
-                                let (start, end) = data.actual.unwrap();
-                                ui.set_range_info(range_text(app, start, end).into());
+                                if let Some((start, end)) = data.actual {
+                                    ui.set_range_info(range_text(app, start, end).into());
+                                } else {
+                                    ui.set_range_info(Default::default());
+                                }
                                 ui.set_issue(Default::default());
                                 ui.set_ready(true);
                             }
@@ -392,7 +396,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                             }
                         }
                         {
-                            let mut state = state.lock().unwrap();
+                            let mut state = lock_unpoisoned(&state);
                             state.frequencies = Arc::new(data.frequencies);
                             state.fresh = true;
                         }
@@ -423,7 +427,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         if !ui.get_analysis_ready() {
             return;
         }
-        let rows = shared.lock().unwrap().view.clone();
+        let rows = lock_unpoisoned(&shared).view.clone();
         let labels = Labels::new(&app);
         let selected_row = usize::try_from(ui.get_selected_row()).ok();
         queue.run(

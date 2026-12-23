@@ -1,8 +1,8 @@
 mod svg;
 
 use super::super::{Issue, Jobs, TEXT_LIMIT, decode, encode, model, save, tr};
-use crate::services::config::MarkdownSettings;
 use crate::services::markdown::{parser, table};
+use crate::services::{config::MarkdownSettings, lock_unpoisoned};
 use crate::tools::network::file_share::path::{open_verified, validate_component};
 use crate::{
     AppWindow, EditorBus, MarkdownBlock, MarkdownEdit, MarkdownRun, MarkdownTabItem,
@@ -497,7 +497,7 @@ fn load_image(
     source: &str,
     runtime: Option<&tokio::runtime::Handle>,
 ) -> ImageOutcome {
-    if let Some(cached) = session.cache.lock().unwrap().get(source) {
+    if let Some(cached) = lock_unpoisoned(&session.cache).get(source) {
         return ImageOutcome::Loaded(cached);
     }
     let result = if remote_url(source) {
@@ -525,11 +525,7 @@ fn load_image(
     };
     match result {
         ImageOutcome::Loaded(image) => {
-            session
-                .cache
-                .lock()
-                .unwrap()
-                .insert(source.to_owned(), image.clone());
+            lock_unpoisoned(&session.cache).insert(source.to_owned(), image.clone());
             ImageOutcome::Loaded(image)
         }
         outcome => outcome,
@@ -894,7 +890,7 @@ fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
     let ansi = tool.get_ansi();
     let revision = tool.get_revision();
     let snapshot = {
-        let session = session.lock().unwrap();
+        let session = lock_unpoisoned(session);
         Session {
             base: session.base.clone(),
             remote_allowed: session.remote_allowed.clone(),
@@ -1278,11 +1274,11 @@ fn open_path(app: &AppWindow, jobs: &Jobs, session: &SharedSession, path: PathBu
         move |app, result| match result {
             Ok((text, base)) => {
                 {
-                    let mut current = shared.lock().unwrap();
+                    let mut current = lock_unpoisoned(&shared);
                     current.base = Some(base);
                     current.remote_allowed.clear();
                     current.view = ViewState::default();
-                    current.cache.lock().unwrap().clear();
+                    lock_unpoisoned(&current.cache).clear();
                 }
                 clear_slint_image_cache();
                 app.global::<EditorBus>()
@@ -1434,11 +1430,11 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
     let shared = session.clone();
     let reset_shared = shared.clone();
     tool.on_reset_session(move || {
-        let mut session = reset_shared.lock().unwrap();
+        let mut session = lock_unpoisoned(&reset_shared);
         session.base = None;
         session.remote_allowed.clear();
         session.view = ViewState::default();
-        session.cache.lock().unwrap().clear();
+        lock_unpoisoned(&session.cache).clear();
         clear_slint_image_cache();
     });
     let toggle_task_weak = weak.clone();
@@ -1455,9 +1451,7 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
     let toggle_reads = reads.clone();
     let toggle_shared = shared.clone();
     tool.on_toggle(move |control, expanded| {
-        toggle_shared
-            .lock()
-            .unwrap()
+        lock_unpoisoned(&toggle_shared)
             .view
             .collapsed
             .insert(control, !expanded);
@@ -1469,7 +1463,7 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
     let reads = jobs.clone();
     let shared = session.clone();
     tool.on_select_tab(move |control, index| {
-        shared.lock().unwrap().view.tabs.insert(control, index);
+        lock_unpoisoned(&shared).view.tabs.insert(control, index);
         if let Some(app) = weak.upgrade() {
             bump_and_render(&app, &reads, &shared);
         }
@@ -1504,9 +1498,7 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
         if !remote_url(&source) {
             return;
         }
-        shared
-            .lock()
-            .unwrap()
+        lock_unpoisoned(&shared)
             .remote_allowed
             .insert(source.to_string());
         if let Some(app) = weak.upgrade() {

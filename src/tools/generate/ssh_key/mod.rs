@@ -4,6 +4,7 @@ mod files;
 
 use self::core::{Algorithm, KeyPair};
 use crate::services::config::LogLevel;
+use crate::services::lock_unpoisoned;
 use crate::tools::{Issue, Jobs};
 use crate::{AppWindow, SshKey, Tools};
 use slint::ComponentHandle;
@@ -52,7 +53,7 @@ impl ExportKind {
 
 fn export(app: &AppWindow, jobs: &Jobs, session: &Session, kind: ExportKind) {
     let (algorithm, contents, public) = {
-        let stored = session.lock().unwrap();
+        let stored = lock_unpoisoned(session);
         let Some(pair) = stored.as_ref() else { return };
         let contents = if kind == ExportKind::Public {
             Zeroizing::new(format!("{}\n", pair.public_key))
@@ -128,7 +129,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let worker = jobs.clone();
     ui.on_clear(move || {
         worker.cancel(JOB);
-        stored.lock().unwrap().take();
+        lock_unpoisoned(&stored).take();
         if let Some(app) = weak.upgrade() {
             let ui = app.global::<SshKey>();
             ui.set_busy(false);
@@ -149,7 +150,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_reveal_private(move || {
         if let Some(app) = weak.upgrade() {
             let ui = app.global::<SshKey>();
-            let stored = stored.lock().unwrap();
+            let stored = lock_unpoisoned(&stored);
             ui.set_private_key(if ui.get_private_shown() {
                 stored
                     .as_ref()
@@ -164,7 +165,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let weak = app.as_weak();
     ui.on_copy_private(move || {
         if let Some(app) = weak.upgrade()
-            && let Some(pair) = stored.lock().unwrap().as_ref()
+            && let Some(pair) = lock_unpoisoned(&stored).as_ref()
         {
             app.invoke_copy(pair.private_key.as_str().into());
         }
@@ -235,7 +236,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                         ui.set_private_shown(false);
                         ui.set_private_key(Default::default());
                         ui.set_public_key(pair.public_key.as_str().into());
-                        *stored.lock().unwrap() = Some(pair);
+                        *lock_unpoisoned(&stored) = Some(pair);
                         ui.set_has_result(true);
                         ui.set_stale(false);
                     }

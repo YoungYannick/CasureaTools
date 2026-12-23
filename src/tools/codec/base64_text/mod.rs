@@ -45,7 +45,7 @@ pub fn process(
             if !output.is_empty() {
                 output.push('\n');
             }
-            output.push_str(std::str::from_utf8(line).unwrap());
+            output.extend(line.iter().map(|&byte| char::from(byte)));
         }
         Ok(output)
     }

@@ -139,13 +139,11 @@ fn line_range(text: &str, range: Range<usize>) -> Range<usize> {
     let start = records
         .iter()
         .rfind(|line| line.start <= range.start)
-        .unwrap()
-        .start;
+        .map_or(0, |line| line.start);
     let end = records
         .iter()
         .find(|line| line.end() >= range.end)
-        .unwrap()
-        .end();
+        .map_or(text.len(), |line| line.end());
     start..end
 }
 
@@ -180,7 +178,9 @@ fn name_words(text: &str) -> Vec<&str> {
     let mut words = Vec::new();
     let mut start = None;
     for (i, &(offset, grapheme)) in clusters.iter().enumerate() {
-        let ch = grapheme.chars().next().unwrap();
+        let Some(ch) = grapheme.chars().next() else {
+            continue;
+        };
         if !ch.is_alphanumeric() {
             if let Some(start) = start.take() {
                 words.push(&text[start..offset]);
@@ -188,10 +188,13 @@ fn name_words(text: &str) -> Vec<&str> {
             continue;
         }
         if let Some(begin) = start {
-            let previous = clusters[i - 1].1.chars().next().unwrap();
             let next = clusters.get(i + 1).and_then(|(_, s)| s.chars().next());
-            let boundary = (previous.is_lowercase() || previous.is_numeric()) && upper_like(ch)
-                || upper_like(previous) && upper_like(ch) && next.is_some_and(char::is_lowercase);
+            let boundary = clusters[i - 1].1.chars().next().is_some_and(|previous| {
+                (previous.is_lowercase() || previous.is_numeric()) && upper_like(ch)
+                    || upper_like(previous)
+                        && upper_like(ch)
+                        && next.is_some_and(char::is_lowercase)
+            });
             if boundary {
                 words.push(&text[begin..offset]);
                 start = Some(offset);

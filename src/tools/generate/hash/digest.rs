@@ -26,21 +26,21 @@ impl<T: FixedOutput> Hasher for T {
     }
 }
 
-fn hashers(key: Option<&[u8]>) -> [Box<dyn Hasher>; ALGORITHMS.len()] {
+fn hashers(key: Option<&[u8]>) -> Result<[Box<dyn Hasher>; ALGORITHMS.len()], Issue> {
     // 空密钥仍按 HMAC 处理，只有关闭 HMAC 时才计算普通散列
     match key {
-        Some(key) => [
-            Box::new(Hmac::<Md5>::new_from_slice(key).unwrap()),
-            Box::new(Hmac::<Sha1>::new_from_slice(key).unwrap()),
-            Box::new(Hmac::<Sha256>::new_from_slice(key).unwrap()),
-            Box::new(Hmac::<Sha512>::new_from_slice(key).unwrap()),
-        ],
-        None => [
+        Some(key) => Ok([
+            Box::new(Hmac::<Md5>::new_from_slice(key).map_err(|_| Issue::new("hash.hmac"))?),
+            Box::new(Hmac::<Sha1>::new_from_slice(key).map_err(|_| Issue::new("hash.hmac"))?),
+            Box::new(Hmac::<Sha256>::new_from_slice(key).map_err(|_| Issue::new("hash.hmac"))?),
+            Box::new(Hmac::<Sha512>::new_from_slice(key).map_err(|_| Issue::new("hash.hmac"))?),
+        ]),
+        None => Ok([
             Box::<Md5>::default(),
             Box::<Sha1>::default(),
             Box::<Sha256>::default(),
             Box::<Sha512>::default(),
-        ],
+        ]),
     }
 }
 
@@ -50,7 +50,7 @@ pub fn compute(
     key: Option<&[u8]>,
     mut check: impl FnMut() -> Result<(), Issue>,
 ) -> Result<Option<Digests>, Issue> {
-    let mut states = hashers(key);
+    let mut states = hashers(key)?;
     let mut buf = vec![0; 128 * 1024];
     loop {
         check()?;
@@ -72,7 +72,7 @@ pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut text = String::with_capacity(2 * bytes.len());
     for b in bytes {
-        write!(text, "{b:02x}").unwrap();
+        let _ = write!(text, "{b:02x}");
     }
     text
 }
