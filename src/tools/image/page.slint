@@ -148,12 +148,13 @@ component FileQueue inherits Rectangle {
         Rectangle { height: 1px; background: Theme.divider; }
         queue := ScrollView {
             vertical-stretch: 1;
-            content-width: self.visible-width;
+            // 为覆盖式垂直滚动条留出空间，避免遮住每行末尾的删除按钮
+            content-width: max(0px, self.visible-width - 14px);
             content-height: root.session.rows.length * root.row-height;
             horizontal-scrollbar-policy: always-off;
             for row[index] in root.session.rows: Rectangle {
                 y: index * root.row-height;
-                width: queue.visible-width;
+                width: queue.content-width;
                 height: root.row-height;
                 background: root.session.selected == index ? Theme.selected : transparent;
                 Action {
