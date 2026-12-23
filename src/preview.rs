@@ -1173,6 +1173,18 @@ fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Jobs) {
         state.get_text()
     );
 
+    set_markdown_preview(app, jobs, "右侧正文\n", 0);
+    click(app, 900., 130.);
+    select_all(app);
+    key(app, "分栏编辑");
+    control_enter(app);
+    settle(jobs);
+    assert!(
+        state.get_text().contains("分栏编辑"),
+        "分栏视图右侧预览应允许直接编辑内容块，当前正文：{}",
+        state.get_text()
+    );
+
     set_markdown_preview(
         app,
         jobs,

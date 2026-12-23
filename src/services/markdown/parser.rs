@@ -811,14 +811,22 @@ impl<'a> Document<'a> {
             .filter(|byte| *byte == b'\n')
             .count()
             + 1;
-        self.push(Block {
+        let mut block = Block {
             kind: BlockKind::Warning {
                 line: line.to_string(),
             },
             text: key.to_owned(),
             control,
             ..Default::default()
-        })
+        };
+        let start = self.source[..offset]
+            .rfind('\n')
+            .map_or(0, |position| position + 1);
+        let end = self.source[offset..]
+            .find(['\r', '\n'])
+            .map_or(self.source.len(), |position| offset + position);
+        self.attach_source(&mut block, start, end);
+        self.push(block)
     }
 }
 

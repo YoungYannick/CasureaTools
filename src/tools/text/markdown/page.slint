@@ -422,7 +422,7 @@ component PreviewBlock inherits Rectangle {
     private property <length> marker-x: root.group-inset + root.quote-width + root.list-width;
     private property <length> text-x: root.marker-x + root.marker-width;
     private property <bool> task-marker: root.block.marker == "☑" || root.block.marker == "☐";
-    private property <bool> context-overlay: MarkdownTool.view == 2 && root.block.link == ""
+    private property <bool> context-overlay: MarkdownTool.view != 1 && root.block.link == ""
         && (root.block.kind == 0 || root.block.kind == 1 || root.block.kind == 2
             || root.block.kind == 3 || root.block.kind == 4 || root.block.kind == 5
             || root.block.kind == 11 || root.block.kind == 12 || root.block.kind == 14
@@ -550,7 +550,7 @@ component PreviewBlock inherits Rectangle {
     }
     // 位于块内容下层，只接住未被文本或交互控件处理的右键，不遮挡左键操作
     context-fallback := TouchArea {
-        enabled: MarkdownTool.view == 2 && root.block.kind != 6 && !root.editing;
+        enabled: MarkdownTool.view != 1 && root.block.kind != 6 && !root.editing;
         width: parent.width;
         height: root.block-height;
         pointer-event(event) => {
@@ -932,7 +932,7 @@ component PreviewBlock inherits Rectangle {
     }
     if root.block.link != "" && (root.block.kind == 0 || root.block.kind == 1
         || root.block.kind == 3 || root.block.kind == 4): TouchArea {
-        enabled: MarkdownTool.view == 2 && root.context-pass && !root.editing;
+        enabled: MarkdownTool.view != 1 && root.context-pass && !root.editing;
         width: parent.width;
         height: root.block-height;
         // 左键按下时让位给文本以保留选择与链接点击，禁用后的取消事件再恢复感应区

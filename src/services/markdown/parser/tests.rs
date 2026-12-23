@@ -158,6 +158,22 @@ fn quote_soft_breaks_and_task_ranges_keep_their_source() {
 fn basic_html_renders_as_native_markdown_blocks_without_executing_scripts() {
     let source = "<h1>标题</h1>\n\n<div align=\"center\">居中</div>\n\n<img src=\"images/a.ico\" alt=\"图标\" width=\"\">\n\n<div align=\"center\"><img src='images/b.png' alt='居中图' style='width: 120px; height: auto; max-width: 100%'></div>\n\n<script>alert(1)</script>";
     let rendered = parse(source, false, false, &ViewState::default()).unwrap();
+    assert!(rendered.blocks.len() > 1);
+    assert!(rendered.blocks.iter().all(|block| {
+        block.source_start <= block.source_end
+            && block.source_end <= source.len()
+            && block.raw == source[block.source_start..block.source_end]
+    }));
+    let first_range = (
+        rendered.blocks[0].source_start,
+        rendered.blocks[0].source_end,
+    );
+    assert!(
+        rendered
+            .blocks
+            .iter()
+            .any(|block| { (block.source_start, block.source_end) != first_range })
+    );
     let heading = rendered
         .blocks
         .iter()
@@ -1023,6 +1039,8 @@ fn unclosed_valid_containers_keep_their_body_and_report_the_position() {
             && block.text == "markdown.unclosed"
             && block.control == 0
             && block.source() == "1"
+            && block.raw == "::: details 更多"
+            && "::: details 更多\n正文"[block.source_start..block.source_end] == block.raw
     }));
 }
 

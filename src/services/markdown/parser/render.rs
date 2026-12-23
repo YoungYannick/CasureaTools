@@ -349,12 +349,12 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             self.document.ansi,
         ) && !blocks.is_empty()
         {
-            if let (Some(base), Some(raw_source)) = (self.base, self.source.get(range.clone()))
-                && let Some(first) = blocks.first_mut()
-            {
-                first.source_start = base + range.start;
-                first.source_end = base + range.end;
-                first.raw = raw_source.to_owned();
+            if let (Some(base), Some(raw_source)) = (self.base, self.source.get(range.clone())) {
+                for block in &mut blocks {
+                    block.source_start = base + range.start;
+                    block.source_end = base + range.end;
+                    block.raw = raw_source.to_owned();
+                }
             }
             for block in blocks {
                 self.document.push(block)?;

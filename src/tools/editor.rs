@@ -10,6 +10,10 @@ struct LinesState {
     starts: Vec<usize>,
     ink: Option<Color>,
     characters: usize,
+    selection: Option<(usize, usize)>,
+    force_full_update: bool,
+    // 高亮文本按行缓存，避免滚动、重绘或布局测量时重复解析同一行
+    styled: HashMap<usize, StyledText>,
 }
 
 struct Lines {
@@ -26,31 +30,46 @@ impl Lines {
                 text,
                 ink,
                 characters,
+                selection: None,
+                force_full_update: false,
+                styled: HashMap::new(),
             }),
             notify: ModelNotify::default(),
         }
+    }
+
+    fn reset_hint(&self) {
+        self.state.borrow_mut().force_full_update = true;
     }
 
     fn characters(&self) -> i32 {
         self.state.borrow().characters.min(i32::MAX as usize) as i32
     }
 
-    fn count_for(&self, text: SharedString) -> i32 {
+    fn count_for(&self, text: SharedString, anchor: i32, cursor: i32) -> i32 {
         let ink = self.state.borrow().ink;
-        self.update(text, ink);
+        self.update(text, ink, selection(anchor, cursor));
         self.characters()
     }
 
-    fn update(&self, text: SharedString, ink: Option<Color>) {
+    fn update(
+        &self,
+        text: SharedString,
+        ink: Option<Color>,
+        current_selection: Option<(usize, usize)>,
+    ) {
         let mut state = self.state.borrow_mut();
         let same_text = state.text.as_str().as_ptr() == text.as_str().as_ptr();
         if same_text && state.ink == ink {
+            state.selection = current_selection;
             return;
         }
         let old_count = state.starts.len();
         let style_changed = state.ink != ink;
         if same_text {
             state.ink = ink;
+            state.selection = current_selection;
+            state.styled.clear();
             drop(state);
             for row in 0..old_count {
                 self.notify.row_changed(row);
@@ -62,64 +81,81 @@ impl Lines {
         let old_text = std::mem::replace(&mut state.text, text.clone());
         let old_len = old_text.len();
         let new_len = text.len();
-        let old_bytes = old_text.as_bytes();
-        let new_bytes = text.as_bytes();
-        let mut prefix = old_bytes
-            .iter()
-            .zip(new_bytes)
-            .take_while(|(left, right)| left == right)
-            .count();
-        while prefix > 0 && (!old_text.is_char_boundary(prefix) || !text.is_char_boundary(prefix)) {
-            prefix -= 1;
-        }
-        let mut suffix = old_bytes[prefix..]
-            .iter()
-            .rev()
-            .zip(new_bytes[prefix..].iter().rev())
-            .take_while(|(left, right)| left == right)
-            .count();
-        while suffix > 0
-            && (!old_text.is_char_boundary(old_len - suffix)
-                || !text.is_char_boundary(new_len - suffix))
-        {
-            suffix -= 1;
-        }
-        let characters = old_characters - old_text[prefix..old_len - suffix].chars().count()
-            + text[prefix..new_len - suffix].chars().count();
-        let starts = updated_line_starts(
-            &old_starts,
-            &text,
-            prefix,
-            old_len.saturating_sub(suffix),
-            new_len.saturating_sub(suffix),
-            new_len as isize - old_len as isize,
-        );
+        let (prefix, old_end_byte, new_end_byte) = if state.force_full_update {
+            state.force_full_update = false;
+            full_edit_range(&old_text, &text)
+        } else {
+            hinted_edit_range(&old_text, &text, state.selection, current_selection)
+                .unwrap_or_else(|| full_edit_range(&old_text, &text))
+        };
+        let characters = old_characters - old_text[prefix..old_end_byte].chars().count()
+            + text[prefix..new_end_byte].chars().count();
         let first = old_starts
             .partition_point(|start| *start <= prefix)
             .saturating_sub(1)
-            .min(starts.len().saturating_sub(1));
+            .min(old_count.saturating_sub(1));
+        let old_end = old_starts
+            .partition_point(|start| *start <= old_end_byte)
+            .saturating_sub(1)
+            .min(old_count.saturating_sub(1));
+        let starts = updated_line_starts(
+            old_starts,
+            &text,
+            prefix,
+            old_len,
+            old_end_byte,
+            new_end_byte,
+            new_len as isize - old_len as isize,
+        );
         let new_end = starts
-            .partition_point(|start| *start <= new_len.saturating_sub(suffix))
+            .partition_point(|start| *start <= new_end_byte)
             .saturating_sub(1)
             .min(if style_changed {
                 0
             } else {
                 starts.len().saturating_sub(1)
             });
+        let line_shift = new_end as isize - old_end as isize;
+        let old_styled = std::mem::take(&mut state.styled);
+        let mut styled = HashMap::with_capacity(old_styled.len());
+        if !style_changed {
+            for (index, value) in old_styled {
+                if index < first {
+                    styled.insert(index, value);
+                } else if index > old_end
+                    && let Some(shifted) = index.checked_add_signed(line_shift)
+                    && shifted < starts.len()
+                {
+                    styled.insert(shifted, value);
+                }
+            }
+        }
         let new_count = starts.len();
         state.starts = starts;
         state.ink = ink;
         state.characters = characters;
+        state.selection = current_selection;
+        state.styled = styled;
         drop(state);
         if style_changed {
             self.notify.reset();
-        } else if old_count != new_count {
-            self.notify.row_removed(first, old_count - first);
-            self.notify.row_added(first, new_count - first);
         } else {
-            let first = first.min(new_end);
-            for row in first..=new_end {
+            let old_region = old_end - first + 1;
+            let new_region = new_end - first + 1;
+            let common = old_region.min(new_region);
+            for row in first..first + common {
                 self.notify.row_changed(row);
+            }
+            if new_region > old_region {
+                self.notify
+                    .row_added(first + old_region, new_region - old_region);
+            } else if old_region > new_region {
+                self.notify
+                    .row_removed(first + new_region, old_region - new_region);
+            }
+            if old_count == new_count && old_region == new_region && common == 0 {
+                self.notify
+                    .row_changed(first.min(new_count.saturating_sub(1)));
             }
         }
     }
@@ -136,30 +172,136 @@ fn line_starts(text: &str) -> Vec<usize> {
 }
 
 fn updated_line_starts(
-    old: &[usize],
+    mut old: Vec<usize>,
     text: &str,
     prefix: usize,
+    old_len: usize,
     old_end: usize,
     new_end: usize,
     shift: isize,
 ) -> Vec<usize> {
-    let keep = old.partition_point(|start| *start <= prefix);
-    let retained = old.partition_point(|start| *start <= old_end);
-    let mut starts = old[..keep].to_vec();
+    let mut changed = Vec::new();
     let bytes = text.as_bytes();
-    for (offset, byte) in bytes[prefix..new_end].iter().enumerate() {
-        let index = prefix + offset;
+    let scan_start = prefix.saturating_sub(1);
+    let scan_end = new_end.saturating_add(2).min(bytes.len());
+    let old_scan_end = old_end.saturating_add(2).min(old_len);
+    let keep = old.partition_point(|start| *start <= scan_start);
+    let retained = old.partition_point(|start| *start <= old_scan_end);
+    for (offset, byte) in bytes[scan_start..scan_end].iter().enumerate() {
+        let index = scan_start + offset;
         if *byte == b'\n' || (*byte == b'\r' && bytes.get(index + 1) != Some(&b'\n')) {
-            starts.push(index + 1);
+            changed.push(index + 1);
         }
     }
-    starts.extend(
-        old[retained..]
-            .iter()
-            .filter_map(|start| start.checked_add_signed(shift)),
-    );
-    starts.dedup();
-    starts
+    let changed_len = changed.len();
+    old.splice(keep..retained, changed);
+    for start in &mut old[keep + changed_len..] {
+        if let Some(shifted) = start.checked_add_signed(shift) {
+            *start = shifted;
+        }
+    }
+    old.dedup();
+    old
+}
+
+fn selection(anchor: i32, cursor: i32) -> Option<(usize, usize)> {
+    Some((usize::try_from(anchor).ok()?, usize::try_from(cursor).ok()?))
+}
+
+fn full_edit_range(old: &str, new: &str) -> (usize, usize, usize) {
+    let old_bytes = old.as_bytes();
+    let new_bytes = new.as_bytes();
+    let mut prefix = old_bytes
+        .iter()
+        .zip(new_bytes)
+        .take_while(|(left, right)| left == right)
+        .count();
+    while prefix > 0 && (!old.is_char_boundary(prefix) || !new.is_char_boundary(prefix)) {
+        prefix -= 1;
+    }
+    let mut suffix = old_bytes[prefix..]
+        .iter()
+        .rev()
+        .zip(new_bytes[prefix..].iter().rev())
+        .take_while(|(left, right)| left == right)
+        .count();
+    while suffix > 0
+        && (!old.is_char_boundary(old.len() - suffix) || !new.is_char_boundary(new.len() - suffix))
+    {
+        suffix -= 1;
+    }
+    (prefix, old.len() - suffix, new.len() - suffix)
+}
+
+fn hinted_edit_range(
+    old: &str,
+    new: &str,
+    previous: Option<(usize, usize)>,
+    current: Option<(usize, usize)>,
+) -> Option<(usize, usize, usize)> {
+    let (old_anchor, old_cursor) = previous?;
+    let (new_anchor, new_cursor) = current?;
+    if old_anchor > old.len()
+        || old_cursor > old.len()
+        || new_anchor > new.len()
+        || new_cursor > new.len()
+        || !old.is_char_boundary(old_anchor)
+        || !old.is_char_boundary(old_cursor)
+        || !new.is_char_boundary(new_anchor)
+        || !new.is_char_boundary(new_cursor)
+    {
+        return None;
+    }
+    let old_start = old_anchor.min(old_cursor);
+    let old_end = old_anchor.max(old_cursor);
+    if new_anchor != new_cursor {
+        return None;
+    }
+    let (prefix, old_end, new_end) = if old_start != old_end {
+        let inserted = new.len().checked_sub(old.len() - (old_end - old_start))?;
+        let new_end = old_start.checked_add(inserted)?;
+        if new_cursor != new_end {
+            return None;
+        }
+        (old_start, old_end, new_end)
+    } else if old_start == old_end {
+        let changed = old.len().abs_diff(new.len());
+        if new.len() >= old.len() {
+            let new_end = old_start.checked_add(changed)?;
+            if new_cursor != new_end {
+                return None;
+            }
+            (old_start, old_start, new_end)
+        } else if new_cursor.checked_add(changed) == Some(old_start) {
+            (new_cursor, old_start, new_cursor)
+        } else if new_cursor == old_start {
+            (old_start, old_start.checked_add(changed)?, old_start)
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+    if old_end > old.len() || new_end > new.len() || old_end < prefix || new_end < prefix {
+        return None;
+    }
+    if !old.is_char_boundary(prefix)
+        || !old.is_char_boundary(old_end)
+        || !new.is_char_boundary(prefix)
+        || !new.is_char_boundary(new_end)
+    {
+        return None;
+    }
+    let old_tail = old.len() - old_end;
+    let new_tail = new.len() - new_end;
+    if old_tail != new_tail {
+        return None;
+    }
+    // 字符串切片比较使用优化过的字节比较，同时准确排除批量替换等非局部改动
+    if old[..prefix] != new[..prefix] || old[old_end..] != new[new_end..] {
+        return None;
+    }
+    Some((prefix, old_end, new_end))
 }
 
 // 识别当前映射项的键，字符串内部与网址里的冒号不应被识别为分隔符
@@ -285,24 +427,36 @@ impl Model for Lines {
         self.state.borrow().starts.len()
     }
     fn row_data(&self, index: usize) -> Option<EditorLine> {
-        let state = self.state.borrow();
+        let mut state = self.state.borrow_mut();
         let start = *state.starts.get(index)?;
         let end = state
             .starts
             .get(index + 1)
             .copied()
             .unwrap_or(state.text.len());
-        let line = state.text[start..end].trim_end_matches(['\r', '\n']);
+        let line = state.text[start..end]
+            .trim_end_matches(['\r', '\n'])
+            .to_owned();
+        let styled = if let Some(cached) = state.styled.get(&index) {
+            cached.clone()
+        } else {
+            let value = state
+                .ink
+                .map(|ink| highlight(&line, ink))
+                .unwrap_or_default();
+            if state.styled.len() >= 512 {
+                state.styled.clear();
+            }
+            state.styled.insert(index, value.clone());
+            value
+        };
         Some(EditorLine {
             text: if state.starts.len() == 1 {
                 state.text.clone()
             } else {
                 line.into()
             },
-            styled: state
-                .ink
-                .map(|ink| highlight(line, ink))
-                .unwrap_or_default(),
+            styled,
         })
     }
     fn model_tracker(&self) -> &dyn ModelTracker {
@@ -365,7 +519,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         (Rc<Lines>, ModelRc<EditorLine>),
     >::new()));
     let character_models = line_models.clone();
-    bus.on_characters(move |slot, text| {
+    bus.on_characters(move |slot, text, anchor, cursor| {
         let mut models = character_models.borrow_mut();
         let (lines, _) = models
             .entry(slot)
@@ -376,9 +530,10 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             })
             .clone();
         drop(models);
-        lines.count_for(text)
+        lines.count_for(text, anchor, cursor)
     });
-    bus.on_lines(move |slot, text, syntax, ink| {
+    let line_models_for_reset = line_models.clone();
+    bus.on_lines(move |slot, text, syntax, ink, anchor, cursor| {
         let mut models = line_models.borrow_mut();
         let (lines, model) = models
             .entry(slot)
@@ -389,8 +544,13 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             })
             .clone();
         drop(models);
-        lines.update(text, syntax.then_some(ink));
+        lines.update(text, syntax.then_some(ink), selection(anchor, cursor));
         model
+    });
+    bus.on_reset(move |slot| {
+        if let Some((lines, _)) = line_models_for_reset.borrow().get(&slot) {
+            lines.reset_hint();
+        }
     });
     bus.on_find(|text, needle, offset, back| find(&text, &needle, offset, back));
     bus.on_allowed(|text, limit| text.len() <= limit.clamp(0, 8 * 1024 * 1024) as usize);
@@ -541,18 +701,82 @@ mod tests {
         assert_eq!(model.row_count(), 2);
         assert_eq!(model.characters(), 3);
         assert_eq!(model.row_data(0).unwrap().text, "甲");
-        model.update("丙\n乙".into(), None);
+        model.update("丙\n乙".into(), None, None);
         assert_eq!(model.row_count(), 2);
         assert_eq!(model.characters(), 3);
         assert_eq!(model.row_data(0).unwrap().text, "丙");
-        model.update("丙\n乙\n丁".into(), None);
+        model.update("丙\n乙\n丁".into(), None, None);
         assert_eq!(model.row_count(), 3);
         assert_eq!(model.characters(), 5);
         assert_eq!(model.row_data(2).unwrap().text, "丁");
-        model.update("甲🐶\n乙".into(), None);
+        model.update("甲🐶\n乙".into(), None, None);
         assert_eq!(model.characters(), 4);
         let state = model.state.borrow();
         assert_eq!(state.starts, line_starts(&state.text));
+    }
+
+    #[test]
+    fn hinted_edits_cover_insert_delete_replace_and_reject_unrelated_changes() {
+        let old = "甲\r\n🐶乙";
+        let start = "甲\r\n".len();
+        let inserted = "甲\r\n🐶🐶乙".to_owned();
+        assert_eq!(
+            hinted_edit_range(
+                old,
+                &inserted,
+                Some((start, start)),
+                Some((start + "🐶".len(), start + "🐶".len()))
+            ),
+            Some((start, start, start + "🐶".len()))
+        );
+
+        let cursor = start + "🐶".len();
+        let deleted = "甲\r\n乙";
+        assert_eq!(
+            hinted_edit_range(old, deleted, Some((cursor, cursor)), Some((start, start))),
+            Some((start, cursor, start))
+        );
+
+        let replaced = "甲\r\n狗乙";
+        assert_eq!(
+            hinted_edit_range(
+                old,
+                replaced,
+                Some((start, cursor)),
+                Some((start + "狗".len(), start + "狗".len()))
+            ),
+            Some((start, cursor, start + "狗".len()))
+        );
+
+        let prior = format!("{}cursor", "a".repeat(300));
+        let unrelated = format!("Z{}cursor", "a".repeat(300));
+        assert!(
+            hinted_edit_range(&prior, &unrelated, Some((300, 300)), Some((301, 301))).is_none()
+        );
+    }
+
+    #[test]
+    fn long_text_updates_keep_line_starts_and_character_count_exact() {
+        let old = format!("head\r\n{}尾", "line\n".repeat(2_000));
+        let end = old.len();
+        let model = Lines::new(old.clone().into(), None);
+        model.update(old.clone().into(), None, Some((end as usize, end as usize)));
+        let next = format!("{old}🐶");
+        model.update(next.clone().into(), None, Some((next.len(), next.len())));
+        let state = model.state.borrow();
+        assert_eq!(state.starts, line_starts(&next));
+        assert_eq!(state.characters, next.chars().count());
+        assert_eq!(state.text.as_str(), next);
+    }
+
+    #[test]
+    fn inserting_and_deleting_lf_after_cr_keeps_line_starts_exact() {
+        let model = Lines::new("甲\r乙".into(), None);
+        model.update("甲\r\n乙".into(), None, None);
+        assert_eq!(model.state.borrow().starts, vec![0, 5]);
+
+        model.update("甲\r乙".into(), None, None);
+        assert_eq!(model.state.borrow().starts, vec![0, 4]);
     }
 
     #[test]
