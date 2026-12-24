@@ -10,6 +10,8 @@
 
 </div>
 
+![preview](./preview/home-black.png)
+
 ## 快速开始
 
 ### 选择压缩包
@@ -176,6 +178,7 @@ CasureaTools/
 │   │   ├── app.ico                 Windows 应用图标
 │   │   └── app-mark.png            窗口图标和关于页标志
 │   └── navigation.toml             可用页面、图标及导航顺序
+├── preview/                        预览图
 ├── src/
 │   ├── main.rs                     桌面程序入口
 │   ├── lib.rs                      两种便携包共用的桌面程序库

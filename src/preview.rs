@@ -118,48 +118,50 @@ fn app() -> AppWindow {
     app.set_theme(ThemeMode::Dark);
     app.set_log_level(2);
     app.set_pure_black(true);
-    app.set_uptime("3 天 08:42:16".into());
+    app.set_uptime("10 天 14:45:14".into());
     app.set_data_path("D:\\Tools\\CasureaTools\\data".into());
     app.set_rows(ModelRc::new(VecModel::from(vec![
         row(
             DeviceKind::Cpu,
-            "Intel Core i7-13700",
-            "2.10 GHz",
-            "16 核 24 线程",
+            "AMD Ryzen 9 9950X3D2",
+            "4.30 GHz",
+            "16 核 32 线程",
         ),
-        row(DeviceKind::Board, "Lenovo 30GS", "Intel W680", ""),
+        row(DeviceKind::Board, "MSI MEG X870E GODLIKE", "AMD X870E", ""),
         row(
             DeviceKind::Memory,
-            "64 GB  DDR5",
-            "4800 MT/s",
-            "32 GB + 32 GB",
+            "256 GB DDR5",
+            "5600 MT/s",
+            "64 GB + 64 GB + 64 GB +64 GB",
         ),
-        row(DeviceKind::Gpu, "NVIDIA RTX A4000", "16 GB", ""),
-        row(DeviceKind::Gpu, "Intel UHD Graphics 770", "共享显存", ""),
+        row(DeviceKind::Gpu, "NVIDIA GeForce RTX 5090", "32 GB", ""),
+        row(DeviceKind::Gpu, "AMD Radeon Graphics", "共享显存", ""),
         row(
             DeviceKind::Display,
-            "Dell U2723QE",
+            "Samsung Odyssey G6 G60H",
             "27 英寸",
-            "3840 × 2160   60 Hz",
+            "2560 × 1440  600 Hz",
         ),
         row(
             DeviceKind::Display,
-            "Dell U2422H",
-            "23.8 英寸",
-            "1920 × 1080   60 Hz",
+            "LG UltraGear 25G590B-B",
+            "24.5 英寸",
+            "1920 × 1080  1000 Hz",
         ),
-        row(DeviceKind::Disk, "Samsung SSD 990 PRO", "SSD", "2 TB"),
-        row(DeviceKind::Disk, "WD_BLACK SN770", "SSD", "1 TB"),
-        row(DeviceKind::Disk, "Seagate BarraCuda", "HDD", "4 TB"),
-        row(DeviceKind::Audio, "Realtek High Definition Audio", "", ""),
+        row(DeviceKind::Disk, "Samsung SSD 9100 PRO", "SSD", "8 TB"),
+        row(DeviceKind::Disk, "Samsung SSD 9100 PRO", "SSD", "8 TB"),
+        row(DeviceKind::Disk, "Samsung SSD 9100 PRO", "SSD", "8 TB"),
+        row(DeviceKind::Disk, "Samsung SSD 9100 PRO", "SSD", "8 TB"),
+        row(DeviceKind::Audio, "Realtek ALC4082 + ESS ES9219Q", "", ""),
         row(DeviceKind::Audio, "NVIDIA High Definition Audio", "", ""),
+        row(DeviceKind::Network, "Marvell AQtion 10GbE", "", ""),
+        row(DeviceKind::Network, "Realtek 8126 5GbE", "", ""),
         row(
             DeviceKind::Network,
-            "Intel Ethernet Connection I219-LM",
+            "Qualcomm FastConnect 7800 Wi-Fi 7",
             "",
             "",
         ),
-        row(DeviceKind::Network, "Intel Wi-Fi 6E AX211", "", ""),
     ])));
     app
 }
@@ -506,8 +508,8 @@ fn render_initial_pages_and_responsive_states() {
     slint::platform::update_timers_and_animations();
     snapshot(&app, "home-loading");
     frame(&app, "home-loading-pulse", 650);
-    app.set_machine("ThinkStation P3 Tower".into());
-    app.set_os_name("Windows 11 专业版".into());
+    app.set_machine("Casurea Tools-预览".into());
+    app.set_os_name("Windows 11 专业工作站版".into());
     app.set_rows(rows);
     app.set_busy(false);
     snapshot(&app, "home-black");
