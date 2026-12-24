@@ -1,9 +1,14 @@
 use super::{Issue, Jobs, TEXT_LIMIT, decode, encode, model, read, save};
-use crate::{AppWindow, EditorBus, EditorLine, EditorMatch, Tools};
+use crate::{AppWindow, EditorBus, EditorLine, EditorMatch, EditorWindow, Tools};
 use slint::{
     Color, ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, SharedString, StyledText,
 };
 use std::{cell::RefCell, collections::HashMap, fmt::Write, ops::Range, path::PathBuf, rc::Rc};
+
+const LARGE_TEXT_BYTES: usize = 64 * 1024;
+const LARGE_TEXT_LINES: usize = 4096;
+const LARGE_LINE_BYTES: usize = 8 * 1024;
+const EDIT_WINDOW_BYTES: usize = 64 * 1024;
 
 struct LinesState {
     text: SharedString,
@@ -24,9 +29,10 @@ struct Lines {
 impl Lines {
     fn new(text: SharedString, ink: Option<Color>) -> Self {
         let characters = text.chars().count();
+        let starts = line_starts(&text);
         Self {
             state: RefCell::new(LinesState {
-                starts: line_starts(&text),
+                starts,
                 text,
                 ink,
                 characters,
@@ -50,6 +56,37 @@ impl Lines {
         let ink = self.state.borrow().ink;
         self.update(text, ink, selection(anchor, cursor));
         self.characters()
+    }
+
+    fn ensure(&self, text: SharedString, current_selection: Option<(usize, usize)>) {
+        let (ink, selection) = {
+            let state = self.state.borrow();
+            (state.ink, state.selection)
+        };
+        self.update(text, ink, current_selection.or(selection));
+    }
+
+    fn line_at(&self, offset: i32) -> i32 {
+        let state = self.state.borrow();
+        let offset = usize::try_from(offset)
+            .unwrap_or_default()
+            .min(state.text.len());
+        state
+            .starts
+            .partition_point(|start| *start <= offset)
+            .saturating_sub(1)
+            .min(i32::MAX as usize) as i32
+    }
+
+    fn window(&self, first_line: i32, visible_lines: i32, cursor: i32) -> EditorWindow {
+        let state = self.state.borrow();
+        text_window(
+            &state.text,
+            &state.starts,
+            first_line,
+            visible_lines,
+            cursor,
+        )
     }
 
     fn update(
@@ -161,6 +198,220 @@ impl Lines {
     }
 }
 
+fn text_is_large(text: &str, starts: &[usize]) -> bool {
+    if text.len() > LARGE_TEXT_BYTES || starts.len() > LARGE_TEXT_LINES {
+        return true;
+    }
+    starts.iter().enumerate().any(|(index, start)| {
+        let end = starts.get(index + 1).copied().unwrap_or(text.len());
+        end.saturating_sub(*start) > LARGE_LINE_BYTES
+    })
+}
+
+fn is_large_text(text: &str) -> bool {
+    if text.len() > LARGE_TEXT_BYTES {
+        return true;
+    }
+    text_is_large(text, &line_starts(text))
+}
+
+fn line_end(text: &str, starts: &[usize], index: usize) -> usize {
+    starts.get(index + 1).copied().unwrap_or(text.len())
+}
+
+fn clamped_line(first_line: i32, total: usize) -> usize {
+    usize::try_from(first_line.max(0))
+        .unwrap_or_default()
+        .min(total.saturating_sub(1))
+}
+
+fn clamp_char_start(text: &str, offset: usize) -> usize {
+    let mut offset = offset.min(text.len());
+    while offset > 0 && !text.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    offset
+}
+
+fn clamp_char_end(text: &str, offset: usize) -> usize {
+    let mut offset = offset.min(text.len());
+    while offset < text.len() && !text.is_char_boundary(offset) {
+        offset += 1;
+    }
+    offset
+}
+
+fn avoid_crlf_split(text: &str, mut start: usize, mut end: usize) -> (usize, usize) {
+    let bytes = text.as_bytes();
+    if start > 0 && start < bytes.len() && bytes[start - 1] == b'\r' && bytes[start] == b'\n' {
+        start = start.saturating_sub(1);
+    }
+    if end > 0 && end < bytes.len() && bytes[end - 1] == b'\r' && bytes[end] == b'\n' {
+        end = end.saturating_add(1).min(bytes.len());
+    }
+    (start, end)
+}
+
+fn line_containing(starts: &[usize], offset: usize) -> usize {
+    starts
+        .partition_point(|start| *start <= offset)
+        .saturating_sub(1)
+}
+
+fn text_window(
+    text: &str,
+    starts: &[usize],
+    first_line: i32,
+    visible_lines: i32,
+    cursor: i32,
+) -> EditorWindow {
+    let total = starts.len().max(1);
+    let visible = usize::try_from(visible_lines.max(1)).unwrap_or(1);
+    let mut view_first = clamped_line(first_line, total);
+    let mut view_end = view_first.saturating_add(visible).min(total);
+    if cursor >= 0 {
+        let cursor = clamp_char_start(text, usize::try_from(cursor).unwrap_or_default());
+        let cursor_line = line_containing(starts, cursor);
+        if cursor_line < view_first || cursor_line >= view_end {
+            view_first = cursor_line.saturating_sub(visible / 3);
+            view_end = view_first.saturating_add(visible).min(total);
+        }
+    }
+    let view_start = starts[view_first];
+    let view_end = line_end(text, starts, view_end.saturating_sub(1)).min(text.len());
+    let (start, end, first, last) = if view_end.saturating_sub(view_start) <= EDIT_WINDOW_BYTES {
+        let mut first = view_first;
+        let mut last = view_end.max(view_first + 1).min(total);
+        loop {
+            let mut expanded = false;
+            if first > 0
+                && line_end(text, starts, last.saturating_sub(1)) - starts[first - 1]
+                    <= EDIT_WINDOW_BYTES
+            {
+                first -= 1;
+                expanded = true;
+            }
+            if last < total && line_end(text, starts, last) - starts[first] <= EDIT_WINDOW_BYTES {
+                last += 1;
+                expanded = true;
+            }
+            if !expanded {
+                break;
+            }
+        }
+        (starts[first], line_end(text, starts, last - 1), first, last)
+    } else {
+        let focus = cursor
+            .try_into()
+            .ok()
+            .filter(|offset: &usize| *offset >= view_start && *offset <= view_end)
+            .unwrap_or(view_start);
+        let mut start = focus.saturating_sub(EDIT_WINDOW_BYTES / 2).max(view_start);
+        let mut end = start.saturating_add(EDIT_WINDOW_BYTES).min(view_end);
+        if end == view_end && end.saturating_sub(start) < EDIT_WINDOW_BYTES {
+            start = end.saturating_sub(EDIT_WINDOW_BYTES).max(view_start);
+        }
+        start = snap_grapheme_boundary(text, start, false);
+        end = snap_grapheme_boundary(text, end, true);
+        let range = avoid_crlf_split(text, start, end);
+        let mut start = range.0;
+        let mut end = range.1;
+        if end.saturating_sub(start) > EDIT_WINDOW_BYTES {
+            end = snap_grapheme_boundary(text, start.saturating_add(EDIT_WINDOW_BYTES), false);
+            if end > start
+                && end < text.len()
+                && text.as_bytes()[end - 1] == b'\r'
+                && text.as_bytes()[end] == b'\n'
+            {
+                end -= 1;
+            }
+        }
+        start = start.min(end);
+        let first = line_containing(starts, start);
+        let last = starts
+            .partition_point(|value| *value < end.max(start + 1))
+            .clamp(first + 1, total);
+        (start, end, first, last)
+    };
+    EditorWindow {
+        text: text[start..end].into(),
+        start: start.min(i32::MAX as usize) as i32,
+        end: end.min(i32::MAX as usize) as i32,
+        first_line: first.min(i32::MAX as usize) as i32,
+        last_line: last.min(i32::MAX as usize) as i32,
+    }
+}
+
+fn byte_length(text: &str) -> i32 {
+    text.len().min(i32::MAX as usize) as i32
+}
+
+fn text_slice(text: &str, start: i32, end: i32) -> SharedString {
+    let start = snap_grapheme_boundary(
+        text,
+        usize::try_from(start.max(0)).unwrap_or_default(),
+        false,
+    );
+    let end = snap_grapheme_boundary(
+        text,
+        usize::try_from(end.max(0)).unwrap_or(text.len()).max(start),
+        true,
+    );
+    text[start..end].into()
+}
+
+fn splice_text(text: &str, start: i32, old_length: i32, replacement: &str) -> SharedString {
+    let start = clamp_char_start(text, usize::try_from(start.max(0)).unwrap_or_default());
+    let end = clamp_char_end(text, start.saturating_add(old_length.max(0) as usize));
+    let mut output = String::with_capacity(
+        text.len()
+            .saturating_sub(end.saturating_sub(start))
+            .saturating_add(replacement.len()),
+    );
+    output.push_str(&text[..start]);
+    output.push_str(replacement);
+    output.push_str(&text[end..]);
+    output.into()
+}
+
+fn lines_for(
+    models: &mut HashMap<SharedString, (Rc<Lines>, ModelRc<EditorLine>)>,
+    slot: &SharedString,
+    text: SharedString,
+) -> Rc<Lines> {
+    let lines = models
+        .entry(slot.clone())
+        .or_insert_with(|| {
+            let lines = Rc::new(Lines::new(text.clone(), None));
+            let model = ModelRc::new(lines.clone());
+            (lines, model)
+        })
+        .0
+        .clone();
+    lines.ensure(text, None);
+    lines
+}
+
+fn lines_for_selection(
+    models: &mut HashMap<SharedString, (Rc<Lines>, ModelRc<EditorLine>)>,
+    slot: &SharedString,
+    text: SharedString,
+    anchor: i32,
+    cursor: i32,
+) -> Rc<Lines> {
+    let lines = models
+        .entry(slot.clone())
+        .or_insert_with(|| {
+            let lines = Rc::new(Lines::new(text.clone(), None));
+            let model = ModelRc::new(lines.clone());
+            (lines, model)
+        })
+        .0
+        .clone();
+    lines.ensure(text, selection(anchor, cursor));
+    lines
+}
+
 fn line_starts(text: &str) -> Vec<usize> {
     let mut starts = vec![0];
     for (i, byte) in text.bytes().enumerate() {
@@ -169,6 +420,26 @@ fn line_starts(text: &str) -> Vec<usize> {
         }
     }
     starts
+}
+
+fn snap_grapheme_boundary(text: &str, offset: usize, forward: bool) -> usize {
+    use unicode_segmentation::UnicodeSegmentation;
+
+    let offset = offset.min(text.len());
+    if offset == 0 || offset == text.len() {
+        return offset;
+    }
+    let mut previous = 0;
+    for (index, _) in text.grapheme_indices(true) {
+        if index == offset {
+            return index;
+        }
+        if index > offset {
+            return if forward { index } else { previous };
+        }
+        previous = index;
+    }
+    text.len()
 }
 
 fn updated_line_starts(
@@ -514,10 +785,47 @@ pub(super) fn drop_file(app: &AppWindow, jobs: &Jobs, slot: &str, path: PathBuf)
 
 pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let bus = app.global::<EditorBus>();
+    let large_models = Rc::new(RefCell::new(
+        HashMap::<SharedString, (SharedString, bool)>::new(),
+    ));
     let line_models = Rc::new(RefCell::new(HashMap::<
         SharedString,
         (Rc<Lines>, ModelRc<EditorLine>),
     >::new()));
+    let models = large_models;
+    bus.on_large(move |slot, text| {
+        let mut models = models.borrow_mut();
+        if let Some((cached, large)) = models.get(&slot)
+            && cached.as_str().as_ptr() == text.as_str().as_ptr()
+        {
+            return *large;
+        }
+        let large = is_large_text(&text);
+        if models.len() >= 64 && !models.contains_key(&slot) {
+            models.clear();
+        }
+        models.insert(slot, (text, large));
+        large
+    });
+    bus.on_length(|text| byte_length(&text));
+    bus.on_line_count(|text| line_starts(&text).len().min(i32::MAX as usize) as i32);
+    let models = line_models.clone();
+    bus.on_line_at(move |slot, text, offset| {
+        let mut models = models.borrow_mut();
+        lines_for(&mut models, &slot, text).line_at(offset)
+    });
+    let models = line_models.clone();
+    bus.on_window(
+        move |slot, text, first, visible, cursor, anchor, selection_cursor| {
+            let mut models = models.borrow_mut();
+            lines_for_selection(&mut models, &slot, text, anchor, selection_cursor)
+                .window(first, visible, cursor)
+        },
+    );
+    bus.on_splice(|text, start, old_length, replacement| {
+        splice_text(&text, start, old_length, replacement.as_str())
+    });
+    bus.on_slice(|text, start, end| text_slice(&text, start, end));
     let character_models = line_models.clone();
     bus.on_characters(move |slot, text, anchor, cursor| {
         let mut models = character_models.borrow_mut();
@@ -777,6 +1085,78 @@ mod tests {
 
         model.update("甲\r乙".into(), None, None);
         assert_eq!(model.state.borrow().starts, vec![0, 4]);
+    }
+
+    #[test]
+    fn large_text_thresholds_are_disabled_by_any_single_limit() {
+        let mut exact_total = String::new();
+        for _ in 0..LARGE_TEXT_BYTES / LARGE_LINE_BYTES {
+            exact_total.push_str(&"a".repeat(LARGE_LINE_BYTES - 1));
+            exact_total.push('\n');
+        }
+        assert_eq!(exact_total.len(), LARGE_TEXT_BYTES);
+        assert!(!is_large_text(&exact_total));
+        assert!(is_large_text(&format!("{exact_total}a")));
+
+        let lines = "a\n".repeat(LARGE_TEXT_LINES - 1);
+        assert!(!is_large_text(&lines));
+        assert!(is_large_text(&"a\n".repeat(LARGE_TEXT_LINES)));
+
+        assert!(!is_large_text(&"a".repeat(LARGE_LINE_BYTES)));
+        assert!(is_large_text(&"a".repeat(LARGE_LINE_BYTES + 1)));
+    }
+
+    #[test]
+    fn windows_stay_on_utf8_grapheme_and_crlf_boundaries() {
+        let text = format!(
+            "{}🐶e\u{301}\r\n{}",
+            "甲".repeat(25_000),
+            "乙".repeat(25_000)
+        );
+        let starts = line_starts(&text);
+        let window = text_window(&text, &starts, 0, 10, -1);
+        assert!(window.text.len() <= EDIT_WINDOW_BYTES);
+        assert!(window.start <= window.end);
+        assert!(text.is_char_boundary(window.start as usize));
+        assert!(text.is_char_boundary(window.end as usize));
+        assert!(!window.text.starts_with('\n'));
+        assert!(!window.text.ends_with('\r'));
+        assert_eq!(
+            window.text.as_str(),
+            &text[window.start as usize..window.end as usize]
+        );
+    }
+
+    #[test]
+    fn editing_a_window_and_merging_preserves_every_byte_outside_it() {
+        let text = format!(
+            "开头\r\n{}中间{}结尾\r\n末尾",
+            "甲".repeat(20_000),
+            "🐶".repeat(20_000)
+        );
+        let starts = line_starts(&text);
+        let window = text_window(&text, &starts, 0, 10, -1);
+        let replacement = window.text.replace("甲", "狗");
+        let merged = splice_text(
+            &text,
+            window.start,
+            window.end - window.start,
+            replacement.as_str(),
+        );
+        assert!(merged.starts_with(&text[..window.start as usize]));
+        assert!(merged.ends_with(&text[window.end as usize..]));
+        assert!(merged.contains("狗"));
+    }
+
+    #[test]
+    fn window_never_exceeds_limit_for_a_single_long_line() {
+        let text = "🐶".repeat(40_000);
+        let starts = line_starts(&text);
+        let window = text_window(&text, &starts, 0, 10, 6);
+        assert!(window.text.len() <= EDIT_WINDOW_BYTES);
+        assert_eq!(window.start, 0);
+        assert!(window.end < text.len() as i32);
+        assert!(text.is_char_boundary(window.end as usize));
     }
 
     #[test]

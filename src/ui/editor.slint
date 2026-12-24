@@ -7,9 +7,23 @@ import { Icons } from "icons.slint";
 export struct EditorLine { text: string, styled: styled-text }
 export struct EditorMatch { start: int, end: int }
 export struct EditorSnapshot { text: string, anchor: int, cursor: int }
+export struct EditorWindow {
+    text: string,
+    start: int,
+    end: int,
+    first-line: int,
+    last-line: int,
+}
 
 export global EditorBus {
     in property <int> revision;
+    pure callback large(string, string) -> bool;
+    pure callback length(string) -> int;
+    pure callback line-count(string) -> int;
+    pure callback line-at(string, string, int) -> int;
+    pure callback window(string, string, int, int, int, int, int) -> EditorWindow;
+    pure callback splice(string, int, int, string) -> string;
+    pure callback slice(string, int, int) -> string;
     pure callback lines(string, string, bool, color, int, int) -> [EditorLine];
     pure callback characters(string, string, int, int) -> int;
     pure callback find(string, string, int, bool) -> EditorMatch;
@@ -74,18 +88,25 @@ export component Editor inherits Surface {
     in property <bool> markdown-forum;
     in property <bool> markdown-ansi;
     in property <int> encoding;
-    out property <int> anchor-byte: input.anchor-position-byte-offset;
-    out property <int> cursor-byte: input.cursor-position-byte-offset;
     out property <bool> composing: input.preedit-text != "";
-    in-out property <string> text <=> input.text;
+    in-out property <string> text;
     in-out property <length> scroll-y <=> scroll.content-y;
     callback edited(string);
     callback loaded();
     callback selection-changed(int, int);
     callback markdown-command(int);
+    out property <int> anchor-byte;
+    out property <int> cursor-byte;
     private property <bool> wrapping: true;
     private property <bool> searching;
     private property <bool> missing;
+    private property <bool> applying;
+    private property <bool> selecting-all;
+    private property <bool> large: EditorBus.large(root.slot-id, root.text);
+    private property <bool> history-enabled: root.transactional || root.large;
+    private property <EditorWindow> viewport: {
+        text: "", start: 0, end: 0, first-line: 0, last-line: 0,
+    };
     private property <int> revision: EditorBus.revision;
     private property <length> menu-x;
     private property <length> menu-y;
@@ -106,9 +127,10 @@ export component Editor inherits Surface {
     );
     private property <length> gutter: max(40px, 16px + count.preferred-width);
     private property <length> line-height: max(1px, count.preferred-height);
-    private property <bool> can-wrap: root.lines.length <= 4096;
+    private property <bool> can-wrap: !root.large && root.lines.length <= 4096;
     private property <bool> wrapped: root.wrapping && root.can-wrap;
     private property <int> first: max(0, floor(-scroll.content-y / root.line-height));
+    private property <int> visible-lines: max(1, ceil(scroll.visible-height / root.line-height) + 1);
     horizontal-stretch: 1;
     min-width: 0px;
     vertical-stretch: 1;
@@ -120,22 +142,115 @@ export component Editor inherits Surface {
         if !root.can-wrap && root.wrapping { Tools.notice(I18n.t("editor.long")); }
         scroll.content-x = 0px;
     }
+    init => { root.sync-text(); root.watch-selection(); }
+    changed text => { if !root.applying { root.sync-text(); } }
+    changed scroll-y => { if root.large && !root.applying { root.ensure-window(); } }
     changed encoding => { EditorBus.invalidate(root.slot-id, root.encoding); }
     changed revision => { if !root.read-only { root.receive(EditorBus.take(root.slot-id)); } }
     changed anchor-byte => { root.selection-updated(); }
     changed cursor-byte => { root.selection-updated(); }
+    function watch-selection() {
+        if !root.large { root.anchor-byte = input.anchor-position-byte-offset; }
+        if !root.large { root.cursor-byte = input.cursor-position-byte-offset; }
+    }
     function snapshot() -> EditorSnapshot {
         return { text: root.text, anchor: root.anchor-byte, cursor: root.cursor-byte };
     }
     function selection-updated() {
-        if root.transactional { EditorBus.observe-selection(root.slot-id, root.anchor-byte, root.cursor-byte); }
+        if root.large && root.selecting-all {
+            EditorBus.observe-selection(root.slot-id, 0, EditorBus.length(root.text));
+            root.selection-changed(0, EditorBus.length(root.text));
+            return;
+        }
+        if root.history-enabled { EditorBus.observe-selection(root.slot-id, root.anchor-byte, root.cursor-byte); }
         root.selection-changed(root.anchor-byte, root.cursor-byte);
+    }
+    function install-window(value: EditorWindow, anchor: int, cursor: int, focus: bool, global: bool) {
+        root.applying = true;
+        root.viewport = value;
+        input.text = value.text;
+        input.set-selection-offsets(
+            clamp(anchor, value.start, value.end) - value.start,
+            clamp(cursor, value.start, value.end) - value.start
+        );
+        if root.selecting-all && !global { input.select-all(); }
+        if global {
+            root.anchor-byte = clamp(anchor, value.start, value.end);
+            root.cursor-byte = clamp(cursor, value.start, value.end);
+            root.selecting-all = false;
+        }
+        root.applying = false;
+        if focus { input.focus(); }
+        root.selection-updated();
+    }
+    function load-window(anchor: int, cursor: int, focus-first: bool, focus: bool, global: bool) {
+        if !root.large {
+            input.set-selection-offsets(anchor, cursor);
+            if global {
+                root.anchor-byte = anchor;
+                root.cursor-byte = cursor;
+            }
+            return;
+        }
+        let value = EditorBus.window(
+            root.slot-id,
+            root.text,
+            root.first,
+            root.visible-lines,
+            focus-first ? cursor : -1,
+            anchor,
+            cursor
+        );
+        root.install-window(value, anchor, cursor, focus, global);
+    }
+    function ensure-window() {
+        if !root.large { return; }
+        if root.viewport.text == ""
+            || root.first < root.viewport.first-line
+            || root.first + root.visible-lines > root.viewport.last-line {
+            root.load-window(root.anchor-byte, root.cursor-byte, false, false, false);
+        }
+    }
+    function sync-text() {
+        EditorBus.reset(root.slot-id);
+        if root.large {
+            root.load-window(
+                clamp(root.anchor-byte, 0, EditorBus.length(root.text)),
+                clamp(root.cursor-byte, 0, EditorBus.length(root.text)),
+                false, false, true
+            );
+            if root.history-enabled { EditorBus.record(root.slot-id, root.snapshot()); }
+        } else {
+            let length = EditorBus.length(root.text);
+            let anchor = clamp(root.anchor-byte, 0, length);
+            let cursor = clamp(root.cursor-byte, 0, length);
+            root.applying = true;
+            input.text = root.text;
+            input.set-selection-offsets(anchor, cursor);
+            root.applying = false;
+            root.anchor-byte = anchor;
+            root.cursor-byte = cursor;
+            root.selecting-all = false;
+        }
     }
     function apply(values: [EditorSnapshot], focus: bool) {
         if values.length > 0 {
+            EditorBus.reset(root.slot-id);
+            root.applying = true;
             root.text = values[0].text;
-            if focus { input.focus(); }
-            input.set-selection-offsets(values[0].anchor, values[0].cursor);
+            if root.large {
+                let line = EditorBus.line-at(root.slot-id, root.text, values[0].cursor);
+                scroll.content-y = max(0px, (line - floor(root.visible-lines / 3)) * root.line-height);
+                root.applying = false;
+                root.load-window(values[0].anchor, values[0].cursor, true, focus, true);
+            } else {
+                input.text = root.text;
+                input.set-selection-offsets(values[0].anchor, values[0].cursor);
+                if focus { input.focus(); }
+                root.anchor-byte = values[0].anchor;
+                root.cursor-byte = values[0].cursor;
+                root.applying = false;
+            }
             root.edited(root.text);
             root.selection-updated();
         }
@@ -159,11 +274,121 @@ export component Editor inherits Surface {
         }
     }
     function travel(redo: bool) {
-        if root.transactional {
+        if root.history-enabled {
             if !root.composing { root.restore(EditorBus.history(root.slot-id, root.snapshot(), redo)); }
         } else {
             if redo { input.redo(); } else { input.undo(); }
         }
+    }
+    function paste() {
+        if root.large {
+            let value = Tools.paste();
+            if value != "" {
+                let start = min(root.anchor-byte, root.cursor-byte);
+                let end = max(root.anchor-byte, root.cursor-byte);
+                root.restore(EditorBus.replace-selection(
+                    root.slot-id, root.snapshot(), start, end, value,
+                    start, start + EditorBus.length(value)
+                ));
+            }
+        } else {
+            input.paste();
+        }
+    }
+    function select-all() {
+        if root.large {
+            root.selecting-all = true;
+            root.anchor-byte = 0;
+            root.cursor-byte = EditorBus.length(root.text);
+            input.select-all();
+            root.selection-updated();
+        } else {
+            input.select-all();
+        }
+    }
+    function delete-selection() {
+        if root.large && root.selecting-all {
+            root.restore(EditorBus.replace-selection(
+                root.slot-id, root.snapshot(), 0, EditorBus.length(root.text), "", 0, 0
+            ));
+        } else if root.large && root.anchor-byte != root.cursor-byte {
+            root.restore(EditorBus.replace-selection(
+                root.slot-id, root.snapshot(),
+                min(root.anchor-byte, root.cursor-byte),
+                max(root.anchor-byte, root.cursor-byte), "", 0, 0
+            ));
+        }
+    }
+    function copy() {
+        if root.large {
+            if root.selecting-all {
+                Tools.copy(root.text);
+            } else if root.anchor-byte != root.cursor-byte {
+                Tools.copy(EditorBus.slice(
+                    root.text, min(root.anchor-byte, root.cursor-byte),
+                    max(root.anchor-byte, root.cursor-byte)
+                ));
+            }
+        } else {
+            input.copy();
+        }
+    }
+    function cut() {
+        if root.large && root.selecting-all {
+            Tools.copy(root.text);
+            root.restore(EditorBus.replace-selection(
+                root.slot-id, root.snapshot(), 0, EditorBus.length(root.text), "", 0, 0
+            ));
+        } else if root.large && root.anchor-byte != root.cursor-byte {
+            let start = min(root.anchor-byte, root.cursor-byte);
+            let end = max(root.anchor-byte, root.cursor-byte);
+            Tools.copy(EditorBus.slice(root.text, start, end));
+            root.restore(EditorBus.replace-selection(
+                root.slot-id, root.snapshot(), start, end, "", start, start
+            ));
+        } else {
+            input.cut();
+        }
+    }
+    function large-edit() {
+        let local-anchor = input.anchor-position-byte-offset;
+        let local-cursor = input.cursor-position-byte-offset;
+        root.anchor-byte = root.viewport.start + local-anchor;
+        root.cursor-byte = root.viewport.start + local-cursor;
+        let full = EditorBus.splice(
+            root.text,
+            root.viewport.start,
+            root.viewport.end - root.viewport.start,
+            input.text
+        );
+        if !EditorBus.allowed(full, root.byte-limit) {
+            input.text = root.viewport.text;
+            input.set-selection-offsets(
+                root.anchor-byte - root.viewport.start,
+                root.cursor-byte - root.viewport.start
+            );
+            Tools.notice(I18n.t(root.byte-limit > 4194304 ? "gzip.base64_limit" : "tool.limit"));
+            return;
+        }
+        root.applying = true;
+        root.text = full;
+        if root.large {
+            root.viewport = {
+                text: input.text,
+                start: root.viewport.start,
+                end: root.viewport.start + EditorBus.length(input.text),
+                first-line: root.viewport.first-line,
+                last-line: root.viewport.first-line + EditorBus.line-count(input.text),
+            };
+            root.anchor-byte = root.viewport.start + clamp(local-anchor, 0, EditorBus.length(input.text));
+            root.cursor-byte = root.viewport.start + clamp(local-cursor, 0, EditorBus.length(input.text));
+        } else {
+            input.text = full;
+            input.set-selection-offsets(root.anchor-byte, root.cursor-byte);
+            root.anchor-byte = clamp(root.anchor-byte, 0, EditorBus.length(full));
+            root.cursor-byte = clamp(root.cursor-byte, 0, EditorBus.length(full));
+        }
+        root.applying = false;
     }
     function can-use-content() -> bool {
         if root.pending { Tools.notice(I18n.t("tool.busy")); }
@@ -172,11 +397,19 @@ export component Editor inherits Surface {
     function receive(values: [string]) {
         if values.length > 0 {
             EditorBus.reset(root.slot-id);
-            root.text = values[0];
-            input.set-selection-offsets(0, 0);
-            if root.transactional { EditorBus.record(root.slot-id, root.snapshot()); }
             scroll.content-y = 0px;
             scroll.content-x = 0px;
+            root.applying = true;
+            root.text = values[0];
+            root.applying = false;
+            if root.large { root.load-window(0, 0, false, false, true); }
+            else {
+                input.text = root.text;
+                input.set-selection-offsets(0, 0);
+                root.anchor-byte = 0;
+                root.cursor-byte = 0;
+            }
+            if root.history-enabled { EditorBus.record(root.slot-id, root.snapshot()); }
             root.edited(root.text);
             root.loaded();
         }
@@ -189,15 +422,23 @@ export component Editor inherits Surface {
     function apply-match(hit: EditorMatch) {
         root.missing = hit.start < 0;
         if hit.start >= 0 {
-            input.focus();
-            input.set-selection-offsets(hit.start, hit.end);
+            if root.large {
+                let line = EditorBus.line-at(root.slot-id, root.text, hit.start);
+                scroll.content-y = max(0px, (line - floor(root.visible-lines / 3)) * root.line-height);
+                root.load-window(hit.start, hit.end, true, true, true);
+            } else {
+                input.focus();
+                input.set-selection-offsets(hit.start, hit.end);
+                root.anchor-byte = hit.start;
+                root.cursor-byte = hit.end;
+            }
         }
     }
     function find(previous: bool) {
         if query.text != "" {
             root.apply-match(EditorBus.find(root.text, query.text,
-                previous ? min(input.anchor-position-byte-offset, input.cursor-position-byte-offset)
-                    : max(input.anchor-position-byte-offset, input.cursor-position-byte-offset), previous));
+                previous ? min(root.anchor-byte, root.cursor-byte)
+                    : max(root.anchor-byte, root.cursor-byte), previous));
         }
     }
     count := Text {
@@ -212,9 +453,35 @@ export component Editor inherits Surface {
         KeyBinding { keys: @keys(Control + F); activated => { root.show-find(); } }
         KeyBinding { keys: @keys(F3); activated => { if root.searching { root.find(false); } else { root.show-find(); } } }
         capture-key-pressed(event) => {
-            if root.transactional && input.has-focus && !root.composing && event.modifiers.control {
+            if root.large && input.has-focus && !root.composing && event.modifiers.control
+                && (event.text == "a" || event.text == "A") {
+                root.select-all();
+                return accept;
+            }
+            if root.large && input.has-focus && !root.composing && !event.modifiers.control
+                && (root.selecting-all || root.anchor-byte != root.cursor-byte)
+                && (event.text == Key.Backspace || event.text == Key.Delete) {
+                root.delete-selection();
+                return accept;
+            }
+            if root.history-enabled && input.has-focus && !root.composing && event.modifiers.control {
                 if event.text == "z" || event.text == "Z" { root.travel(event.modifiers.shift); return accept; }
                 if event.text == "y" || event.text == "Y" { root.travel(true); return accept; }
+            }
+            if root.large && input.has-focus && !root.composing && event.modifiers.control
+                && (event.text == "v" || event.text == "V") {
+                root.paste();
+                return accept;
+            }
+            if root.large && input.has-focus && !root.composing && event.modifiers.control
+                && (event.text == "c" || event.text == "C") {
+                root.copy();
+                return accept;
+            }
+            if root.large && input.has-focus && !root.composing && event.modifiers.control
+                && (event.text == "x" || event.text == "X") {
+                root.cut();
+                return accept;
             }
             if root.pending && input.has-focus && event.modifiers.control &&
                 (event.text == "c" || event.text == "C" || event.text == "x" || event.text == "X" || event.text == Key.Insert) {
@@ -249,7 +516,7 @@ export component Editor inherits Surface {
                 if !root.read-only: EditorButton {
                     icon: "\u{e77f}";
                     label: I18n.t("tool.paste");
-                    clicked => { if root.can-use-content() { input.focus(); input.paste(); } }
+                    clicked => { if root.can-use-content() { input.focus(); root.paste(); } }
                 }
                 EditorButton {
                     icon: Icons.search;
@@ -297,10 +564,15 @@ export component Editor inherits Surface {
             width: max(1px, parent.width - self.x - 4px);
             height: max(1px, parent.height - self.y - 37px);
             content-width: root.wrapped ? self.visible-width : max(self.visible-width, input.preferred-width + 4px);
-            content-height: max(self.visible-height, input.preferred-height + root.line-height);
+            content-height: root.large
+                ? max(self.visible-height, root.lines.length * root.line-height + root.line-height)
+                : max(self.visible-height, input.preferred-height + root.line-height);
             input := TextInput {
                 width: scroll.content-width;
-                height: scroll.content-height;
+                y: root.large ? root.viewport.first-line * root.line-height : 0px;
+                height: root.large
+                    ? max(root.line-height, (root.viewport.last-line - root.viewport.first-line) * root.line-height)
+                    : scroll.content-height;
                 single-line: false;
                 // 新结果到达前仍可滚动和选择，禁止用旧内容反向覆盖新输入
                 read-only: root.read-only || root.pending;
@@ -313,16 +585,67 @@ export component Editor inherits Surface {
                 selection-background-color: Theme.ink;
                 selection-foreground-color: Theme.canvas;
                 edited => {
-                    if !EditorBus.allowed(self.text, root.byte-limit) { self.undo(); Tools.notice(I18n.t(root.byte-limit > 4194304 ? "gzip.base64_limit" : "tool.limit")); }
-                    if root.transactional { EditorBus.record(root.slot-id, root.snapshot()); }
-                    root.edited(self.text);
+                    if root.large {
+                        if root.selecting-all {
+                            root.restore(EditorBus.replace-selection(
+                                root.slot-id, root.snapshot(), 0, EditorBus.length(root.text),
+                                input.text, EditorBus.length(input.text), EditorBus.length(input.text)
+                            ));
+                        } else {
+                            root.large-edit();
+                        }
+                    } else {
+                        if !EditorBus.allowed(self.text, root.byte-limit) {
+                            self.undo();
+                            Tools.notice(I18n.t(root.byte-limit > 4194304 ? "gzip.base64_limit" : "tool.limit"));
+                            return;
+                        }
+                        let anchor = self.anchor-position-byte-offset;
+                        let cursor = self.cursor-position-byte-offset;
+                        root.applying = true;
+                        root.text = self.text;
+                        root.applying = false;
+                        root.anchor-byte = anchor;
+                        root.cursor-byte = cursor;
+                        if root.large {
+                            root.load-window(anchor, cursor, true, false, true);
+                        }
+                    }
+                    root.selecting-all = false;
+                    if root.history-enabled { EditorBus.record(root.slot-id, root.snapshot()); }
+                    root.edited(root.text);
                 }
                 cursor-position-changed(pos) => {
+                    if root.selecting-all && !root.applying && !input.has-selection {
+                        root.selecting-all = false;
+                    }
+                    if !root.applying {
+                        root.anchor-byte = input.anchor-position-byte-offset;
+                        root.cursor-byte = input.cursor-position-byte-offset;
+                        if root.large {
+                            root.anchor-byte += root.viewport.start;
+                            root.cursor-byte += root.viewport.start;
+                        }
+                    }
                     if pos.x + scroll.content-x < 0px || pos.x + scroll.content-x > scroll.visible-width - 3px {
                         scroll.content-x = clamp(0.5 * scroll.visible-width - pos.x, min(0px, scroll.visible-width - self.width), 0px);
                     }
-                    if pos.y + scroll.content-y < 0px || pos.y + scroll.content-y > scroll.visible-height - root.line-height {
-                        scroll.content-y = clamp(0.5 * scroll.visible-height - pos.y, min(0px, scroll.visible-height - self.height), 0px);
+                    let global-y = root.large ? input.y + pos.y : pos.y;
+                    if global-y + scroll.content-y < 0px || global-y + scroll.content-y > scroll.visible-height - root.line-height {
+                        scroll.content-y = clamp(
+                            0.5 * scroll.visible-height - global-y,
+                            min(0px, scroll.visible-height - root.lines.length * root.line-height),
+                            0px
+                        );
+                    }
+                    if root.large && !root.applying && !root.composing {
+                        let global = root.viewport.start + input.cursor-position-byte-offset;
+                        if global < root.viewport.start + 512 || global > root.viewport.end - 512 {
+                            root.load-window(
+                                root.viewport.start + input.anchor-position-byte-offset,
+                                global, true, true, true
+                            );
+                        }
                     }
                 }
             }
@@ -493,22 +816,22 @@ export component Editor inherits Surface {
                         EditorMenuSeparator {}
                         EditorMenuItem {
                             label: I18n.t("editor.cut") + "  Ctrl+X";
-                            enabled: input.has-selection;
-                            clicked => { menu.close(); input.focus(); input.cut(); }
+                            enabled: input.has-selection || root.selecting-all;
+                            clicked => { menu.close(); input.focus(); root.cut(); }
                         }
                         EditorMenuItem {
                             label: I18n.t("common.copy") + "  Ctrl+C";
-                            enabled: input.has-selection;
-                            clicked => { menu.close(); input.focus(); input.copy(); }
+                            enabled: input.has-selection || root.selecting-all;
+                            clicked => { menu.close(); input.focus(); root.copy(); }
                         }
                         EditorMenuItem {
                             label: I18n.t("tool.paste") + "  Ctrl+V";
-                            clicked => { menu.close(); input.focus(); input.paste(); }
+                            clicked => { menu.close(); input.focus(); root.paste(); }
                         }
                         EditorMenuItem {
                             label: I18n.t("editor.select_all") + "  Ctrl+A";
-                            enabled: input.text != "";
-                            clicked => { menu.close(); input.focus(); input.select-all(); }
+                            enabled: root.text != "";
+                            clicked => { menu.close(); input.focus(); root.select-all(); }
                         }
                         EditorMenuSeparator { shown: root.markdown-forum; }
                         EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_note"); clicked => { menu.close(); input.focus(); root.markdown-command(13); } }
