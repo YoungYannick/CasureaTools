@@ -1,0 +1,314 @@
+use super::*;
+use crate::services::locale::default_locale;
+use crate::services::path_service::fixture;
+
+#[test]
+fn first_launch_and_preferences_round_trip() {
+    let (_dir, paths) = fixture();
+    let (mut config, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert!(paths.config.is_file());
+    assert!(config.pure_black);
+    assert!(config.tray.enabled);
+    assert!(!config.tray.close_to_tray);
+    assert_eq!(config.locale, default_locale());
+    config.theme = Theme::Dark;
+    config.tray.close_to_tray = true;
+    config.window.x = Some(-1340);
+    config.window.y = Some(50);
+    config.sidebar.collapsed = true;
+    config.sidebar.pinned = false;
+    config.tools.password.length = 24;
+    config.tools.url.mode = UrlMode::Form;
+    config.tools.uuid.version = UuidVersion::V5;
+    config.tools.window_info.top_only = true;
+    config.tools.window_info.hexadecimal = false;
+    config.tools.image_compress.quality = 65;
+    config.tools.image_compress.resize = true;
+    config.tools.image_compress.width = 1920;
+    config.tools.image_convert.format = 4;
+    config.tools.image_convert.ico_sizes = vec![24, 64];
+    config.tools.image_convert.custom_sizes = "20,40".into();
+    config.tools.image_convert.keep_metadata = true;
+    config.tools.gzip.level = 9;
+    config.tools.gzip.encoding = TextEncoding::Utf16;
+    config.tools.lorem.kind = 1;
+    config.tools.lorem.count = 25;
+    config.tools.lorem.prefix = false;
+    config.tools.ssh_key.algorithm = SshAlgorithm::Rsa;
+    config.tools.ssh_key.curve = 2;
+    config.tools.ssh_key.bits = 4096;
+    config.tools.strings.category = 1;
+    config.tools.strings.operation = 4;
+    config.tools.strings.scope = 1;
+    config.tools.strings.distribution_case = true;
+    config.save(&paths).unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(loaded, config);
+}
+
+#[test]
+fn config_lives_under_data_and_does_not_migrate_root_file() {
+    let (_dir, paths) = fixture();
+    let legacy = paths.root.join("config.toml");
+    fs::write(&legacy, "locale = 'en-US'\n").unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(paths.config, paths.data.join("config.toml"));
+    assert!(paths.config.is_file());
+    assert_eq!(loaded.locale, default_locale());
+    assert_eq!(fs::read_to_string(legacy).unwrap(), "locale = 'en-US'\n");
+}
+
+#[test]
+fn invalid_fields_are_localized() {
+    let (_dir, paths) = fixture();
+    fs::write(&paths.config, "theme = 'other'\npure_black = false\nlocale = 'en-US'\n[window]\nwidth = 1\nheight = 880\nx = -30\n[sidebar]\npinned = 1\ncollapsed = true\n[tools.json_yaml]\nindent = 3\n[tools.timestamp]\nzone = 'custom'\noffset = '24:00'\n[tools.radix]\nfrom_base = 1\nto_base = 37\n[tools.password]\nlength = 0\ncount = 10001\n[tools.uuid]\nversion = 'v6'\ncount = 0\n[tools.proxy]\nconcurrency = 300\ntimeout_seconds = 0").unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    assert_eq!(loaded.theme, Theme::System);
+    assert!(!loaded.pure_black);
+    assert_eq!(loaded.locale, "en-US");
+    assert_eq!((loaded.window.width, loaded.window.height), (1280, 880));
+    assert!(loaded.window.x.is_none());
+    assert!(loaded.sidebar.pinned && loaded.sidebar.collapsed);
+    assert_eq!(loaded.tools.json_yaml.indent, 2);
+    assert_eq!(loaded.tools.timestamp.zone, TimestampZone::Local);
+    assert_eq!(loaded.tools.radix.from_base, 10);
+    assert_eq!(loaded.tools.radix.to_base, 36);
+    assert_eq!(loaded.tools.password.length, 16);
+    assert_eq!(loaded.tools.password.count, 12);
+    assert_eq!(loaded.tools.uuid.version, UuidVersion::V4);
+    assert_eq!(loaded.tools.uuid.count, 8);
+    assert_eq!(loaded.tools.proxy.concurrency, 16);
+    assert_eq!(loaded.tools.proxy.timeout_seconds, 10);
+}
+
+#[test]
+fn proxy_timeout_round_trips_with_custom_seconds() {
+    let (_dir, paths) = fixture();
+    fs::write(&paths.config, "[tools.proxy]\nconcurrency = 32\n").unwrap();
+    let (legacy, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(legacy.tools.proxy.concurrency, 32);
+    assert_eq!(legacy.tools.proxy.timeout_seconds, 10);
+
+    let mut config = Config::default();
+    config.tools.proxy.timeout_seconds = 120;
+    config.save(&paths).unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(loaded.tools.proxy.timeout_seconds, 120);
+}
+
+#[test]
+fn sixth_batch_invalid_preferences_fall_back_per_field() {
+    let (_dir, paths) = fixture();
+    fs::write(&paths.config, "[tools.gzip]\nlevel = 10\nencoding = 'utf16'\nreverse = true\n[tools.strings]\ncategory = 1\noperation = 12\nscope = 3\nignore_case = false\n[tools.lorem]\nkind = 1\ncount = 4\nprefix = true\n").unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    assert_eq!(loaded.tools.gzip.level, 6);
+    assert_eq!(loaded.tools.gzip.encoding, TextEncoding::Utf16);
+    assert_eq!(loaded.tools.strings.category, 1);
+    assert_eq!(loaded.tools.strings.operation, 0);
+    assert_eq!(loaded.tools.strings.scope, 0);
+    assert!(!loaded.tools.strings.ignore_case);
+    assert_eq!(loaded.tools.lorem.kind, 1);
+    assert_eq!(loaded.tools.lorem.count, 5);
+    assert!(loaded.tools.lorem.prefix);
+    loaded.save(&paths).unwrap();
+    let saved: toml::Table = fs::read_to_string(&paths.config).unwrap().parse().unwrap();
+    let gzip = saved["tools"]["gzip"].as_table().unwrap();
+    assert!(!gzip.contains_key("reverse"));
+    assert_eq!(gzip.len(), 2);
+    let (restored, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(restored, loaded);
+}
+
+#[test]
+fn ssh_preferences_save_only_algorithm_and_independent_parameters() {
+    let (_dir, paths) = fixture();
+    fs::write(
+        &paths.config,
+        r#"[tools.ssh_key]
+algorithm = 'ecdsa'
+curve = 2
+bits = 4096
+comment = 'unpersisted comment fixture'
+public_key = 'unpersisted public fixture'
+private_key = 'unpersisted private fixture'
+passphrase = 'unpersisted passphrase fixture'
+confirmation = 'unpersisted confirmation fixture'
+private_shown = true
+passphrase_shown = true
+"#,
+    )
+    .unwrap();
+    let (mut config, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(
+        config.tools.ssh_key,
+        SshKeySettings {
+            algorithm: SshAlgorithm::Ecdsa,
+            curve: 2,
+            bits: 4096,
+        }
+    );
+    for (algorithm, name) in [
+        (SshAlgorithm::Ed25519, "ed25519"),
+        (SshAlgorithm::Ecdsa, "ecdsa"),
+        (SshAlgorithm::Rsa, "rsa"),
+    ] {
+        config.tools.ssh_key.algorithm = algorithm;
+        config.save(&paths).unwrap();
+        let text = fs::read_to_string(&paths.config).unwrap();
+        assert!(!text.contains("unpersisted"));
+        let saved: toml::Table = text.parse().unwrap();
+        let ssh = saved["tools"]["ssh_key"].as_table().unwrap();
+        assert_eq!(ssh.len(), 3);
+        assert_eq!(ssh["algorithm"].as_str(), Some(name));
+        assert_eq!(ssh["curve"].as_integer(), Some(2));
+        assert_eq!(ssh["bits"].as_integer(), Some(4096));
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(loaded, config);
+    }
+}
+
+#[test]
+fn ssh_preferences_recover_only_the_invalid_fields() {
+    let (_dir, paths) = fixture();
+    for (fields, algorithm, curve, bits) in [
+        (
+            "algorithm = 'other'\ncurve = 2\nbits = 4096",
+            SshAlgorithm::Ed25519,
+            2,
+            4096,
+        ),
+        (
+            "algorithm = 'rsa'\ncurve = 3\nbits = 2048",
+            SshAlgorithm::Rsa,
+            0,
+            2048,
+        ),
+        (
+            "algorithm = 'ecdsa'\ncurve = 1\nbits = 1024",
+            SshAlgorithm::Ecdsa,
+            1,
+            3072,
+        ),
+        (
+            "algorithm = 'rsa'\ncurve = 'bad'\nbits = 4096",
+            SshAlgorithm::Rsa,
+            0,
+            4096,
+        ),
+        (
+            "algorithm = 2\ncurve = 1\nbits = 'bad'",
+            SshAlgorithm::Ed25519,
+            1,
+            3072,
+        ),
+        (
+            "algorithm = 'ecdsa'\ncurve = -1\nbits = -2048",
+            SshAlgorithm::Ecdsa,
+            0,
+            3072,
+        ),
+    ] {
+        fs::write(&paths.config, format!("[tools.ssh_key]\n{fields}\n")).unwrap();
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+        assert_eq!(
+            loaded.tools.ssh_key,
+            SshKeySettings {
+                algorithm,
+                curve,
+                bits
+            }
+        );
+        loaded.save(&paths).unwrap();
+        let (restored, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(restored, loaded);
+    }
+}
+
+#[test]
+fn configs_without_ssh_preferences_keep_existing_tools_and_ssh_defaults() {
+    let (_dir, paths) = fixture();
+    fs::write(&paths.config, "[tools.gzip]\nlevel = 9\n").unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(loaded.tools.gzip.level, 9);
+    assert_eq!(loaded.tools.ssh_key, ToolPreferences::default().ssh_key);
+}
+
+#[test]
+fn invalid_image_options_only_reset_the_affected_fields() {
+    let (_dir, paths) = fixture();
+    fs::write(
+        &paths.config,
+        r#"[tools.image_compress]
+quality = 0
+compression = 2
+resize = true
+width = 20000
+height = 1080
+suffix = '../replace'
+ico_sizes = [16, 16, 64]
+custom_sizes = '20,300'
+[tools.image_convert]
+format = 9
+quality = 'bad'
+background = 2
+keep_ratio = false
+ico_sizes = [0, 257]
+"#,
+    )
+    .unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    let compress = loaded.tools.image_compress;
+    assert_eq!(compress.quality, 80);
+    assert_eq!(compress.compression, 2);
+    assert!(compress.resize);
+    assert_eq!((compress.width, compress.height), (0, 1080));
+    assert_eq!(compress.suffix, "_compressed");
+    assert_eq!(compress.ico_sizes, vec![16, 64]);
+    assert!(compress.custom_sizes.is_empty());
+    let convert = loaded.tools.image_convert;
+    assert_eq!(
+        (convert.format, convert.quality, convert.background),
+        (1, 80, 0)
+    );
+    assert!(!convert.keep_ratio);
+    assert_eq!(convert.ico_sizes, vec![16, 32, 48, 256]);
+}
+
+#[test]
+fn corrupted_config_keeps_exact_backup_before_reset() {
+    let (_dir, paths) = fixture();
+    for original in [&b"[window"[..], &[0xff, 0xfe, 0x80]] {
+        fs::write(&paths.config, original).unwrap();
+        let (_, Some(ConfigWarning::Recovered(path))) = Config::load(&paths).unwrap() else {
+            panic!("缺少原始文件备份");
+        };
+        assert_eq!(fs::read(path).unwrap(), original);
+        assert_eq!(Config::load(&paths).unwrap().0, Config::default());
+    }
+}
+
+#[test]
+fn resetting_or_saving_cannot_overwrite_newer_schema() {
+    let (_dir, paths) = fixture();
+    let text = "version = 2\nnew_setting = true";
+    fs::write(&paths.config, text).unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(matches!(warning, Some(ConfigWarning::NewerVersion(2))));
+    assert!(loaded.save(&paths).is_err());
+    assert!(Config::default().save(&paths).is_err());
+    assert_eq!(fs::read_to_string(&paths.config).unwrap(), text);
+}

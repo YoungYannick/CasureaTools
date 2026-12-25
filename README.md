@@ -217,7 +217,11 @@ CasureaTools/
 │   │       └── window.rs           最大化启动与普通窗口位置保留
 │   ├── services/
 │   │   ├── cidr.rs                 IPv4／IPv6 CIDR 解析、规范化与精确匹配
-│   │   ├── config.rs               偏好设置、配置校验和恢复
+│   │   ├── config/
+│   │   │   ├── file_share.rs       共享引用、上传策略、日志条数与 CIDR 校验
+│   │   │   ├── mod.rs              主配置、窗口与托盘设置、加载保存和恢复
+│   │   │   ├── tests.rs            配置迁移、字段回退与版本保护回归
+│   │   │   └── tools.rs            各工具偏好、默认值与字段校验
 │   │   ├── encoding.rs             字符编解码和错误定位
 │   │   ├── file_share_store.rs     共享引用、策略、日志条数、备份与版本保护
 │   │   ├── instance.rs             单实例与窗口唤起
@@ -309,18 +313,26 @@ CasureaTools/
 │   │   │   │   └── workspace.rs     一层文件夹、显式保存与请求复制删除
 │   │   │   ├── file_share/
 │   │   │   │   ├── activity.rs      活动传输、取消令牌、访客与有界历史
-│   │   │   │   ├── mod.rs           共享会话、配置回滚、运行状态、日志视图与启停
+│   │   │   │   ├── mod.rs           共享会话、配置回滚、运行状态与启停
 │   │   │   │   ├── model.rs         来源准入、共享视图与传输状态
 │   │   │   │   ├── page.slint       共享配置、地址、传输和请求日志页面
 │   │   │   │   ├── path.rs          受限打开、组件校验与目录枚举
 │   │   │   │   ├── request_log.rs   结构化请求日志、内存队列与按天轮转
+│   │   │   │   ├── tests.rs         共享会话、编辑与持久化回归
+│   │   │   │   ├── view.rs          共享页模型同步、日志过滤与 URL 解码
 │   │   │   │   └── server/
 │   │   │   │       ├── handlers.rs  路由、上传下载、预览与流式传输
 │   │   │   │       ├── http.rs      请求解析、连接复用、Range、响应头与日志采集
 │   │   │   │       ├── mod.rs       模块声明、公共常量与服务器状态
 │   │   │   │       ├── network.rs   双栈监听、端口绑定与网卡枚举
 │   │   │   │       ├── tests.rs     服务器单元测试、真实 HTTP 与请求日志回归
-│   │   │   │       └── view.rs      HTML、SVG 与 SPA 页面拼装
+│   │   │   │       └── view/
+│   │   │   │           ├── assets.rs       静态资源入口
+│   │   │   │           ├── directory.rs    目录列表、排序、搜索与分页
+│   │   │   │           ├── file-share.css  共享网页样式
+│   │   │   │           ├── file-share.js   共享网页交互脚本
+│   │   │   │           ├── mod.rs          页面入口、共享辅助与预览类型
+│   │   │   │           └── preview.rs      文本、媒体与不支持预览页面
 │   │   │   ├── asn_cidr/
 │   │   │   │   ├── mod.rs          路由查询、导入与导出
 │   │   │   │   ├── page.slint      ASN CIDR 获取页面
