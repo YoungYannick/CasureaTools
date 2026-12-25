@@ -1,0 +1,98 @@
+export struct ShareRow {
+    id: string,
+    name: string,
+    path: string,
+    kind: string,
+    kind-code: int,
+    available: bool,
+    status: string,
+}
+
+export struct ShareEndpoint {
+    family: string,
+    url: string,
+}
+
+export struct ShareEndpointRow {
+    first: ShareEndpoint,
+    second: ShareEndpoint,
+    has-second: bool,
+}
+
+export struct ShareTransfer {
+    file: string,
+    source: string,
+    progress: float,
+    sent: string,
+    total: string,
+    speed: string,
+    state: string,
+    active: bool,
+    kind: string,
+}
+
+export struct ShareRequestLog {
+    id: string,
+    time: string,
+    method: string,
+    status: string,
+    status-code: int,
+    source: string,
+    target: string,
+    duration: string,
+    outcome: string,
+}
+
+export struct ShareLogDetailRow {
+    kind: int,
+    label: string,
+    value: string,
+    tone: int,
+}
+
+export global FileShare {
+    in-out property <string> port-text;
+    in-out property <bool> allow-external;
+    in property <[ShareRow]> shares;
+    in property <[string]> trusted-cidrs;
+    in property <[ShareEndpointRow]> endpoint-rows;
+    in property <[ShareTransfer]> transfers;
+    in property <[ShareRequestLog]> request-logs;
+    in property <[string]> log-methods;
+    in-out property <string> log-method;
+    in property <[string]> log-statuses;
+    in-out property <string> log-status;
+    in-out property <string> log-query;
+    in property <[string]> log-limits;
+    in-out property <int> log-limit-index;
+    in property <string> log-count;
+    in-out property <bool> log-detail-open;
+    in property <string> log-detail-text;
+    in property <[ShareLogDetailRow]> log-detail-rows;
+    in property <int> visitors;
+    in property <int> active-downloads;
+    in-out property <int> status: 0;
+    in property <string> message;
+    in-out property <bool> rules-open;
+    in-out property <string> rules-text;
+    in property <string> rules-error;
+    in-out property <bool> upload-open;
+    in-out property <bool> upload-enabled;
+    in-out property <string> upload-allowed-text;
+    in-out property <string> upload-max-mib-text;
+    in-out property <string> upload-concurrency-text;
+    in property <string> upload-error;
+    in-out property <bool> confirm-stop;
+    in property <string> stop-text;
+    in-out property <bool> edit-open;
+    in-out property <string> edit-name;
+    in-out property <string> edit-path;
+    in-out property <string> edit-kind;
+    in-out property <bool> edit-can-upload;
+    in-out property <bool> edit-upload-enabled;
+    in-out property <bool> edit-enabled;
+    in property <string> edit-error;
+    callback action(string);
+    callback port-edit(string);
+    callback external-toggle(bool);
+}

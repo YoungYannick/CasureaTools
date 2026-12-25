@@ -1,0 +1,59 @@
+import { MarkdownRun } from "../../../ui/markdown.slint";
+import { Theme } from "../../../ui/theme.slint";
+import { MarkdownTool } from "model.slint";
+
+export component InlineText inherits StyledText {
+    default-font-family: "Microsoft YaHei UI";
+    default-font-size: Theme.type-body;
+    default-color: Theme.body;
+    link-color: Theme.ink;
+    selectable: true;
+    selection-background-color: Theme.selected;
+    selection-foreground-color: Theme.ink;
+}
+
+export component AnsiRun inherits Rectangle {
+    in property <MarkdownRun> run;
+    private property <color> original-foreground: run.has-foreground ? run.foreground : Theme.ink;
+    private property <color> original-background: run.has-background ? run.background : transparent;
+    private property <color> foreground: run.inverse
+        ? (run.has-background ? run.background : Theme.canvas)
+        : root.original-foreground;
+    private property <color> fill: run.inverse
+        ? (run.has-foreground ? run.foreground : Theme.ink)
+        : root.original-background;
+    width: content.preferred-width;
+    height: 20px;
+    clip: true;
+    content := Text {
+        x: 1px;
+        y: 2px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.run.text;
+        color: root.run.hidden ? transparent : root.foreground;
+        font-family: "Consolas";
+        font-size: 14px;
+        font-weight: root.run.bold ? 700 : 400;
+        font-italic: root.run.italic;
+        opacity: root.run.dim ? 0.62 : 1;
+        accessible-role: none;
+    }
+    background: root.fill;
+}
+
+export component AnsiLine inherits Rectangle {
+    in property <int> first;
+    in property <int> count;
+    width: runs.preferred-width;
+    height: 20px;
+    clip: true;
+    runs := HorizontalLayout {
+        width: self.preferred-width;
+        height: 20px;
+        spacing: 0px;
+        for offset in root.count: AnsiRun {
+            run: MarkdownTool.runs[root.first + offset];
+        }
+    }
+}

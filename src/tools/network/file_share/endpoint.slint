@@ -1,0 +1,81 @@
+import { IconButton, Label } from "../../../ui/controls.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Tools } from "../../../ui/toolkit.slint";
+import { FileShare, ShareEndpoint } from "model.slint";
+
+export component EndpointLink inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    out property <bool> hovered: area.has-hover;
+    out property <bool> focused: keys.has-focus;
+    callback clicked();
+    height: 24px;
+    border-radius: 5px;
+    border-width: focused ? 1px : 0px;
+    border-color: Theme.ring;
+    background: hovered || focused ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: keys;
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Label {
+        x: 7px;
+        width: parent.width - 14px;
+        text: root.text;
+        color: root.hovered || root.focused ? Theme.ink : Theme.body;
+        font-size: Theme.type-caption;
+        horizontal-alignment: left;
+    }
+}
+
+export component ShareEndpointItem inherits HorizontalLayout {
+    in property <ShareEndpoint> endpoint;
+    horizontal-stretch: 1;
+    height: 24px;
+    padding-right: 10px;
+    spacing: 4px;
+    cross-axis-alignment: center;
+    Rectangle {
+        width: 34px;
+        height: 24px;
+        border-radius: 3px;
+        background: Theme.hover;
+        border-width: 1px;
+        border-color: Theme.outline;
+        Label {
+            width: parent.width;
+            height: parent.height;
+            text: endpoint.family;
+            color: Theme.secondary;
+            font-size: Theme.type-caption;
+            horizontal-alignment: center;
+        }
+    }
+    link := EndpointLink {
+        horizontal-stretch: 1;
+        text: endpoint.url;
+        label: I18n.t("share.open_address") + ": " + endpoint.url;
+        clicked => { FileShare.action("open:" + endpoint.url); }
+    }
+    IconButton {
+        width: 24px; height: 24px;
+        icon: "\u{e8c8}";
+        label: I18n.t("share.copy_address");
+        tip: "";
+        clicked => { Tools.copy(endpoint.url); }
+    }
+}

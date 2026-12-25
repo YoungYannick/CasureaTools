@@ -1,0 +1,41 @@
+import { MarkdownBlock, MarkdownRun, MarkdownTabItem, MarkdownTableCell } from "../../../ui/markdown.slint";
+
+export struct MarkdownEdit {
+    start: int,
+    end: int,
+    replacement: string,
+    anchor: int,
+    cursor: int,
+}
+
+export global MarkdownTool {
+    in-out property <string> text;
+    in-out property <int> encoding;
+    in-out property <int> view;
+    in-out property <bool> forum;
+    in-out property <bool> ansi;
+    in-out property <int> revision;
+    in property <bool> parsing;
+    in property <string> issue;
+    in property <[MarkdownBlock]> blocks;
+    in property <[MarkdownRun]> runs;
+    in property <[int]> ansi-line-starts;
+    in property <[MarkdownTableCell]> table-cells;
+    in property <[MarkdownTabItem]> tab-items;
+    in-out property <string> target-anchor;
+    in-out property <int> anchor-request;
+    callback invalidate();
+    callback render();
+    callback export();
+    callback reset-session();
+    callback toggle(int, bool);
+    callback select-tab(int, int);
+    callback toggle-task(int, int, bool) -> MarkdownEdit;
+    callback follow-link(string);
+    callback allow-image(string);
+    callback byte-length(string) -> int;
+    callback syntax(int, int, int) -> MarkdownEdit;
+    callback insert-at(int, int) -> MarkdownEdit;
+    callback create-table(int, int, string, string) -> MarkdownEdit;
+    callback edit-table(int, int, int, int, int, string) -> MarkdownEdit;
+}

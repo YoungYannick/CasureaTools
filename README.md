@@ -140,7 +140,7 @@ cargo run --locked --no-default-features --bin package -- release 2026.12.14.1
 | 目录                                                            | 职责                                        |
 |---------------------------------------------------------------|-------------------------------------------|
 | [src/main.rs](src/main.rs) 和 [src/lib.rs](src/lib.rs)         | 桌面程序入口与静态、动态便携包共用的程序库                     |
-| [src/app.rs](src/app.rs) 和 [src/app](src/app)                 | 窗口生命周期、界面回调、后台任务、窗口位置与页面导航                |
+| [src/app](src/app)                                            | 窗口生命周期、界面回调、后台任务、窗口位置与页面导航                |
 | [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、只读 Markdown 排版、布局和主题             |
 | [src/tools](src/tools)                                        | 工具页面、处理逻辑和公共编辑器                           |
 | [src/services](src/services)                                  | Markdown 解析、配置、语言、搜索、编码、后台任务、日志与单实例管理     |
@@ -182,10 +182,15 @@ CasureaTools/
 ├── src/
 │   ├── main.rs                     桌面程序入口
 │   ├── lib.rs                      两种便携包共用的桌面程序库
-│   ├── app.rs                      窗口生命周期、界面回调和后台任务
 │   ├── app/
 │   │   ├── geometry.rs             窗口位置、缩放和多屏恢复
-│   │   └── navigation.rs           页面注册和搜索索引构建
+│   │   ├── mod.rs                  应用入口、状态、回调注册与后台刷新
+│   │   ├── navigation.rs           页面注册和搜索索引构建
+│   │   ├── preferences.rs          偏好保存、语言切换与重置
+│   │   ├── tests.rs                日志偏好、工具安装回调与托盘回归
+│   │   ├── theme.rs                原生窗口主题与 Windows 主题兼容
+│   │   ├── tray.rs                 托盘状态、菜单动作与退出流程
+│   │   └── window.rs               窗口显示、事件、位置保存与通知
 │   ├── bin/package/
 │   │   ├── archive.rs              ZIP 写入
 │   │   ├── main.rs                 编译、打包与解压启动自检
@@ -317,8 +322,11 @@ CasureaTools/
 │   │   │   │   └── workspace.rs     一层文件夹、显式保存与请求复制删除
 │   │   │   ├── file_share/
 │   │   │   │   ├── activity.rs      活动传输、取消令牌、访客与有界历史
+│   │   │   │   ├── endpoint.slint   共享地址链接与端点行组件
+│   │   │   │   ├── log_detail.slint 请求日志详情字段与可编辑筛选组件
 │   │   │   │   ├── mod.rs           共享会话、配置回滚、运行状态与启停
 │   │   │   │   ├── model.rs         来源准入、共享视图与传输状态
+│   │   │   │   ├── model.slint      共享页数据结构与全局状态
 │   │   │   │   ├── page.slint       共享配置、地址、传输和请求日志页面
 │   │   │   │   ├── path.rs          受限打开、组件校验与目录枚举
 │   │   │   │   ├── request_log.rs   结构化请求日志、内存队列与按天轮转
@@ -382,9 +390,18 @@ CasureaTools/
 │   │   │   │   ├── mod.rs          文本对比页面交互与任务调度
 │   │   │   │   └── page.slint      文本对比页面
 │   │   │   ├── markdown/
-│   │   │   │   ├── mod.rs          会话、图片策略、预览任务与编辑回调
-│   │   │   │   ├── page.slint      Markdown 编辑、预览和右键菜单
-│   │   │   │   └── svg.rs          静态 SVG 识别与解码
+│   │   │   │   ├── edit.rs         Markdown 语法替换、表格与任务编辑
+│   │   │   │   ├── export.rs       Markdown 导出与保存路径处理
+│   │   │   │   ├── images.rs       图片缓存、远程抓取与本地读取
+│   │   │   │   ├── inline.slint    行内文本与 ANSI 行组件
+│   │   │   │   ├── mod.rs          会话、预览任务与编辑回调
+│   │   │   │   ├── model.slint     Markdown 编辑结果与全局状态
+│   │   │   │   ├── page.slint      Markdown 页面布局、工具栏与菜单
+│   │   │   │   ├── prepare.rs      预览块、表格与图片准备
+│   │   │   │   ├── preview.slint   预览块、右键菜单与菜单项组件
+│   │   │   │   ├── svg.rs          静态 SVG 识别与解码
+│   │   │   │   ├── table.slint     表格单元格与表格行组件
+│   │   │   │   └── tests.rs        图片、表格、任务与编辑回归
 │   │   │   ├── strings/
 │   │   │   │   ├── core.rs         Unicode 转换、排序、统计与分布
 │   │   │   │   ├── core/tests.rs   字素、选区、换行与边界测试

@@ -1,0 +1,193 @@
+import { Button } from "../../../ui/controls.slint";
+import { MarkdownTableCell } from "../../../ui/markdown.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { InlineText } from "inline.slint";
+import { MarkdownTool } from "model.slint";
+
+export component MarkdownTableCellView inherits Rectangle {
+    in property <MarkdownTableCell> cell;
+    in property <int> row-index;
+    in property <int> column;
+    in property <bool> measure-only;
+    out property <length> text-height: root.cell.has-image
+        ? 0px
+        : max(display.preferred-height, measure.preferred-height);
+    out property <length> cell-height: max(
+        root.cell.has-image ? 144px : root.cell.image-blocked ? 48px : 32px,
+        root.text-height + 14px
+    );
+    private property <string> draft: root.cell.raw;
+    private property <bool> editing;
+    callback edit(int, int, string);
+    callback context-menu(length, length, int, int);
+    changed cell => {
+        if !input.has-focus { root.draft = root.cell.raw; }
+    }
+    function commit() {
+        if (!root.editing) { return; }
+        root.editing = false;
+        if (root.draft != root.cell.raw) {
+            root.edit(root.row-index, root.column, root.draft);
+        }
+    }
+    function cancel() {
+        root.editing = false;
+        root.draft = root.cell.raw;
+    }
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.ring : Theme.divider;
+    background: root.cell.header ? Theme.hover : Theme.card;
+    display := InlineText {
+        x: 7px;
+        y: 7px;
+        width: max(1px, parent.width - 14px);
+        visible: !root.editing && !root.cell.has-image && !root.cell.image-blocked;
+        text: root.cell.styled;
+        default-color: Theme.body;
+        default-font-size: Theme.type-body;
+        horizontal-alignment: root.cell.alignment == 1 ? center
+            : root.cell.alignment == 2 ? right : left;
+        link-clicked(url) => { MarkdownTool.follow-link(url); }
+    }
+    measure := Text {
+        visible: false;
+        width: max(1px, parent.width - 14px);
+        text: root.cell.raw;
+        font-family: "Microsoft YaHei UI";
+        font-size: Theme.type-body;
+        wrap: char-wrap;
+    }
+    if root.cell.has-image: Image {
+        x: 7px;
+        y: 7px;
+        width: max(1px, parent.width - 14px);
+        height: max(24px, parent.height - 14px);
+        visible: !root.editing;
+        source: root.cell.image;
+        image-fit: contain;
+    }
+    area := TouchArea {
+        enabled: !root.editing;
+        mouse-cursor: root.cell.link != "" ? pointer : text;
+        clicked => {
+            if root.cell.link != "" {
+                MarkdownTool.follow-link(root.cell.link);
+            } else {
+                root.editing = true;
+                input.focus();
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.context-menu(
+                    self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y,
+                    root.row-index,
+                    root.column
+                );
+            }
+        }
+    }
+    if root.cell.image-blocked && !root.editing: Rectangle {
+        background: transparent;
+        blocked-copy := InlineText {
+            x: 7px;
+            y: 7px;
+            width: max(1px, parent.width - 95px);
+            visible: parent.width > 118px;
+            text: root.cell.styled;
+            default-color: Theme.body;
+            default-font-size: Theme.type-body;
+            link-clicked(url) => { MarkdownTool.follow-link(url); }
+        }
+        Button {
+            x: max(7px, parent.width - 83px);
+            y: max(4px, (parent.height - 26px) / 2);
+            width: min(76px, max(54px, parent.width - 14px));
+            height: 26px;
+            text: I18n.t("markdown.allow_remote");
+            clicked => { MarkdownTool.allow-image(root.cell.image-source); }
+            context-menu(x, y) => {
+                root.context-menu(
+                    self.absolute-position.x + x * 1px,
+                    self.absolute-position.y + y * 1px,
+                    root.row-index,
+                    root.column
+                );
+            }
+        }
+    }
+    input := TextInput {
+        x: 7px;
+        y: 4px;
+        width: max(1px, parent.width - 14px);
+        height: max(24px, parent.height - 8px);
+        visible: root.editing;
+        enabled: root.editing;
+        text <=> root.draft;
+        single-line: false;
+        wrap: char-wrap;
+        color: Theme.ink;
+        font-family: "Microsoft YaHei UI";
+        font-size: Theme.type-body;
+        horizontal-alignment: root.cell.alignment == 1 ? center
+            : root.cell.alignment == 2 ? right : left;
+        vertical-alignment: top;
+        selection-background-color: Theme.ink;
+        selection-foreground-color: Theme.canvas;
+        accessible-label: I18n.t("markdown.edit_cell");
+        accepted => { root.commit(); }
+        changed has-focus => {
+            if root.editing && !self.has-focus { root.commit(); }
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancel();
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.commit();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component MarkdownTableRow inherits Rectangle {
+    in property <int> start;
+    in property <int> columns;
+    in property <length> column-width;
+    in property <int> row-index;
+    callback edit(int, int, string);
+    callback context-menu(length, length, int, int);
+    private property <length> row-height: max(32px, row-measure.preferred-height);
+    height: root.row-height;
+    row-measure := HorizontalLayout {
+        visible: false;
+        width: parent.width;
+        spacing: 0px;
+        for column in root.columns: MarkdownTableCellView {
+            width: root.column-width;
+            height: self.cell-height;
+            cell: MarkdownTool.table-cells[root.start + column];
+            row-index: root.row-index;
+            column: column;
+            measure-only: true;
+        }
+    }
+    row-layout := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+        for column in root.columns: MarkdownTableCellView {
+            width: root.column-width;
+            height: parent.height;
+            cell: MarkdownTool.table-cells[root.start + column];
+            row-index: root.row-index;
+            column: column;
+            edit(row, col, value) => { root.edit(row, col, value); }
+            context-menu(x, y, row, col) => { root.context-menu(x, y, row, col); }
+        }
+    }
+}
