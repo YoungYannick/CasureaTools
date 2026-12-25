@@ -1,4 +1,4 @@
-import { Button, Check, IconButton, Label, Panel } from "../../../ui/controls.slint";
+import { Button, Check, HoverText, IconButton, Label, Panel } from "../../../ui/controls.slint";
 import { Icons, Icon } from "../../../ui/icons.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
@@ -34,7 +34,7 @@ component InfoRow inherits Rectangle {
         color: Theme.secondary;
         font-size: 13px;
     }
-    Label {
+    HoverText {
         x: 166px;
         y: root.multiline ? 4px : 0px;
         width: parent.width - 202px;
@@ -45,8 +45,8 @@ component InfoRow inherits Rectangle {
         font-size: Theme.type-value;
         wrap: root.multiline ? char-wrap : no-wrap;
         overflow: root.multiline ? clip : elide;
-        vertical-alignment: center;
-        if root.item.value != "": Tooltip { text: @markdown("\{root.item.value}"); }
+        tip: root.item.value;
+        tip-enabled: root.item.value != "";
     }
     if root.item.value != "": IconButton {
         x: parent.width - 38px;

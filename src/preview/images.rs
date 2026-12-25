@@ -444,6 +444,33 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         session(app, 0).result.size()
     );
     snapshot(app, "image-compress-zh-light");
+    let neutral = slint::LogicalPosition::new(900., 300.);
+    hover(app, 500., 100.);
+    app.window().request_redraw();
+    capture(app, "image-compress-tip-zh-light");
+    let tip = app.window().take_snapshot().unwrap();
+    let pixel = |x: usize, y: usize| {
+        let offset = (y * tip.width() as usize + x) * 4;
+        tip.as_bytes()[offset..offset + 4].to_vec()
+    };
+    assert_eq!(
+        pixel(500, 140),
+        vec![0x89, 0x89, 0x89, 0xff],
+        "图片列表悬浮片刻后应显示单个白色气泡"
+    );
+    assert_eq!(
+        pixel(510, 140),
+        vec![0xfc, 0xfc, 0xfc, 0xff],
+        "图片列表悬浮气泡应保持白色背景"
+    );
+    assert_eq!(
+        pixel(495, 140),
+        vec![0xff, 0xff, 0xff, 0xff],
+        "图片列表悬浮提示不应露出内置 ToolTipImpl 的浅灰底板"
+    );
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved { position: neutral });
+    slint::platform::update_timers_and_animations();
     language(app, 1);
     app.set_collapsed(true);
     app.set_theme(ThemeMode::Dark);

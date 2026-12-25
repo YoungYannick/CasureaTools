@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Field, IconButton, Label, ModalBackdrop, Select, Surface, TipBubble } from "../../../ui/controls.slint";
+import { Action, Button, Check, Field, HoverText, IconButton, Label, ModalBackdrop, Select, Surface } from "../../../ui/controls.slint";
 import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
 import { FileShare } from "model.slint";
 import { ShareEndpointItem } from "endpoint.slint";
@@ -245,22 +245,24 @@ export component FileSharePage inherits Rectangle {
                                 cross-axis-alignment: center;
                                 VerticalLayout {
                                     width: 200px;
-                                    Label {
+                                    HoverText {
                                         horizontal-stretch: 1;
                                         text: transfer.file;
                                         color: Theme.ink;
-                                        if transfer.file != "": Tooltip { TipBubble { text: transfer.file; } }
+                                        tip: transfer.file;
+                                        tip-enabled: transfer.file != "";
                                     }
                                     if transfer.kind != "": Label { horizontal-stretch: 1; text: transfer.kind; color: Theme.secondary; font-size: Theme.type-caption; }
                                 }
-                                Label {
+                                HoverText {
                                     min-width: 160px;
                                     preferred-width: 160px;
                                     horizontal-stretch: 2;
                                     text: transfer.source;
                                     color: Theme.secondary;
                                     font-size: Theme.type-caption;
-                                    if transfer.source != "": Tooltip { TipBubble { text: transfer.source; } }
+                                    tip: transfer.source;
+                                    tip-enabled: transfer.source != "";
                                 }
                                 Rectangle {
                                     min-width: 120px;

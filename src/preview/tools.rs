@@ -300,6 +300,52 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                     hover(app, 800., 607.);
                     app.window().request_redraw();
                     capture(app, "file_share-log-tip-zh-light");
+                    let log_tip = app.window().take_snapshot().unwrap();
+                    let log_pixel = |x: usize, y: usize| {
+                        let offset = (y * log_tip.width() as usize + x) * 4;
+                        log_tip.as_bytes()[offset..offset + 4].to_vec()
+                    };
+                    assert_eq!(
+                        log_pixel(800, 640),
+                        vec![0x89, 0x89, 0x89, 0xff],
+                        "请求日志悬浮片刻后应显示单个白色气泡"
+                    );
+                    assert_eq!(
+                        log_pixel(810, 640),
+                        vec![0xfc, 0xfc, 0xfc, 0xff],
+                        "请求日志悬浮气泡应保持白色背景"
+                    );
+                    assert_eq!(
+                        log_pixel(795, 632),
+                        vec![0xfc, 0xfc, 0xfc, 0xff],
+                        "请求日志悬浮提示不应露出内置 ToolTipImpl 的浅灰底板"
+                    );
+                    app.window()
+                        .dispatch_event(WindowEvent::PointerMoved { position: neutral });
+                    slint::platform::update_timers_and_animations();
+                    hover(app, 300., 400.);
+                    app.window().request_redraw();
+                    capture(app, "file_share-transfer-tip-zh-light");
+                    let transfer_tip = app.window().take_snapshot().unwrap();
+                    let transfer_pixel = |x: usize, y: usize| {
+                        let offset = (y * transfer_tip.width() as usize + x) * 4;
+                        transfer_tip.as_bytes()[offset..offset + 4].to_vec()
+                    };
+                    assert_eq!(
+                        transfer_pixel(300, 435),
+                        vec![0x89, 0x89, 0x89, 0xff],
+                        "传输列表悬浮片刻后应显示单个白色气泡"
+                    );
+                    assert_eq!(
+                        transfer_pixel(310, 435),
+                        vec![0xfc, 0xfc, 0xfc, 0xff],
+                        "传输列表悬浮气泡应保持白色背景"
+                    );
+                    assert_eq!(
+                        transfer_pixel(295, 435),
+                        vec![0xfc, 0xfc, 0xfc, 0xff],
+                        "传输列表悬浮提示不应露出内置 ToolTipImpl 的浅灰底板"
+                    );
                     app.window()
                         .dispatch_event(WindowEvent::PointerMoved { position: neutral });
                     slint::platform::update_timers_and_animations();

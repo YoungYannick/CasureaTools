@@ -26,6 +26,18 @@ use tools::{realtime_tools, render_tools};
 
 #[test]
 fn render_initial_pages_and_responsive_states() {
+    let result = std::thread::Builder::new()
+        .name("preview".into())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(render_initial_pages_and_responsive_states_inner)
+        .expect("无法启动预览测试线程")
+        .join();
+    if let Err(payload) = result {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+fn render_initial_pages_and_responsive_states_inner() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
         i_slint_backend_testing::TestingBackendOptions {
             mock_time: true,

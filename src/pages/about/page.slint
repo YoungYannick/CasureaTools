@@ -1,6 +1,6 @@
 import { AboutSlint } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
-import { Label, Surface, Panel } from "../../ui/controls.slint";
+import { HoverText, Label, Surface, Panel } from "../../ui/controls.slint";
 import { AboutMarkdownView } from "content.slint";
 
 export component AboutPage inherits Rectangle {
@@ -38,7 +38,7 @@ export component AboutPage inherits Rectangle {
                         spacing: 18px;
                         height: 30px;
                         Label { text: root.product-name; font-size: 20px; font-weight: Theme.weight-strong; }
-                        Label { text: root.version; color: Theme.secondary; horizontal-stretch: 1; Tooltip { text: @markdown("\{root.version}"); } }
+                        HoverText { text: root.version; color: Theme.secondary; horizontal-stretch: 1; tip: root.version; }
                         Label { text: root.channel; color: Theme.muted; font-size: Theme.type-body; }
                     }
                     Label {
@@ -49,12 +49,12 @@ export component AboutPage inherits Rectangle {
                         font-size: Theme.type-body;
                         color: Theme.secondary;
                     }
-                    if root.build-id != "": Label {
+                    if root.build-id != "": HoverText {
                         text: root.build-id;
                         color: Theme.muted;
                         height: 20px;
                         font-size: Theme.type-caption;
-                        Tooltip { text: @markdown("\{root.build-id}"); }
+                        tip: root.build-id;
                     }
                 }
             }

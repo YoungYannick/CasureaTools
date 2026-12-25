@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
-import { Action, Button, Check, Field, Label, Modal, Select, Surface } from "../../ui/controls.slint";
+import { Action, Button, Check, Field, Label, Modal, Select, Surface, TipArea } from "../../ui/controls.slint";
 import { Tools, Debounce } from "../../ui/toolkit.slint";
 
 export struct NetworkRow {
@@ -163,13 +163,8 @@ export component ResultTable inherits Surface {
                         font-weight: row.hits[col] ? 700 : 400;
                     }
                     if row.hits[col]: Rectangle { x: 6px; y: parent.height - 3px; height: 2px; width: parent.width - 12px; background: Theme.ink; }
-                    if value != "": Tooltip {
-                        Surface {
-                            width: min(540px, tip.preferred-width + 20px); height: tip.preferred-height + 12px;
-                            tip := Text { width: parent.width - 20px; text: value; color: Theme.ink; wrap: char-wrap; }
-                        }
-                    }
-                    cell := TouchArea {
+                    cell := TipArea {
+                        tip: value;
                         pointer-event(event) => {
                             if event.kind == PointerEventKind.down {
                                 if event.button == PointerEventButton.right {

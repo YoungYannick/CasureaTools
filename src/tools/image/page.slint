@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Action, Button, Check, Field, IconButton, Label, Select } from "../../ui/controls.slint";
+import { Action, Button, Check, Field, HoverText, IconButton, Label, Select } from "../../ui/controls.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { ToolHeader, Tools } from "../../ui/toolkit.slint";
 import { Icons } from "../../ui/icons.slint";
@@ -436,20 +436,11 @@ export component ImageBatchPage inherits Rectangle {
             height: 48px; spacing: 12px; cross-axis-alignment: center;
             VerticalLayout {
                 horizontal-stretch: 1; spacing: 2px; padding-top: 5px; padding-bottom: 5px;
-                Label {
+                HoverText {
                     text: root.session.message; font-size: Theme.type-caption; min-width: 0px;
                     color: Theme.body;
-                    if root.session.message != "": Tooltip {
-                        Rectangle {
-                            width: min(600px, full-message.preferred-width + 20px);
-                            height: full-message.preferred-height + 12px;
-                            background: Theme.card; border-color: Theme.control; border-width: 1px; border-radius: 4px;
-                            full-message := Text {
-                                width: max(0px, parent.width - 20px);
-                                text: root.session.message; color: Theme.ink; font-size: Theme.type-body; wrap: word-wrap;
-                            }
-                        }
-                    }
+                    tip: root.session.message;
+                    tip-enabled: root.session.message != "";
                 }
                 Label {
                     text: I18n.t("image.process_counts") + "  " + root.session.completed + " / " + root.session.total + "    " + I18n.t("image.success") + " " + root.session.success + "    " + I18n.t("image.failed") + " " + root.session.failed + "    " + I18n.t("image.skipped") + " " + root.session.skipped;

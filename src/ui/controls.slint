@@ -58,6 +58,80 @@ export component TipBubble inherits Rectangle {
     }
 }
 
+// 统一悬浮提示的延迟、定位与清除，避免原生 Tooltip 叠加灰色底板
+export component TipArea inherits TouchArea {
+    in property <string> tip;
+    in property <bool> tip-enabled: true;
+    private property <bool> tip-showing;
+    private property <string> shown-text;
+    private property <length> shown-x;
+    private property <length> shown-y;
+    function dismiss() {
+        root.tip-showing = false;
+        if (TipOverlay.text == root.shown-text && TipOverlay.x == root.shown-x && TipOverlay.y == root.shown-y) {
+            TipOverlay.text = "";
+        }
+    }
+    tip-delay := Timer {
+        interval: 500ms;
+        running: root.has-hover && root.tip-enabled && root.tip != "" && !root.tip-showing;
+        triggered => {
+            root.tip-showing = true;
+            root.shown-text = root.tip;
+            root.shown-x = root.absolute-position.x + root.mouse-x;
+            root.shown-y = root.absolute-position.y + root.mouse-y;
+            TipOverlay.text = root.tip;
+            TipOverlay.x = root.shown-x;
+            TipOverlay.y = root.shown-y;
+        }
+    }
+    changed has-hover => {
+        if (!root.has-hover) {
+            root.dismiss();
+        }
+    }
+    changed tip => {
+        if (root.tip-showing) {
+            if (root.tip == "" || !root.tip-enabled) {
+                root.dismiss();
+            } else {
+                root.shown-text = root.tip;
+                TipOverlay.text = root.tip;
+            }
+        }
+    }
+    changed tip-enabled => {
+        if (!root.tip-enabled) {
+            root.dismiss();
+        }
+    }
+}
+
+// 带单层悬浮提示的文本，不触发原生 Tooltip 的灰色底板
+export component HoverText inherits Text {
+    in property <string> tip;
+    in property <bool> tip-enabled: true;
+    callback right-clicked();
+    font-size: Theme.type-body;
+    color: Theme.body;
+    vertical-alignment: center;
+    overflow: elide;
+    TipArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        enabled: root.tip-enabled && root.tip != "";
+        tip: root.tip;
+        tip-enabled: root.tip-enabled;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.right-clicked();
+            }
+        }
+    }
+}
+
 // 鼠标、键盘、屏幕阅读器共用一个触发入口
 export component Action inherits Rectangle {
     in property <string> label;
@@ -93,9 +167,10 @@ export component Action inherits Rectangle {
 
     @children
 
-    area := TouchArea {
+    area := TipArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
+        tip: root.tip;
         clicked => { root.clicked(); }
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
@@ -120,7 +195,6 @@ export component Action inherits Rectangle {
             return reject;
         }
     }
-    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
 }
 
 // 首页与详细日志共用字段复制和单层悬浮提示，不继承 Action 的整块悬浮底色
@@ -131,9 +205,6 @@ export component ValueCell inherits Rectangle {
     in property <color> value-color: root.main-value ? Theme.body : Theme.secondary;
     out property <bool> hovered: area.has-hover;
     out property <bool> focused: keys.has-focus;
-    private property <length> shown-x;
-    private property <length> shown-y;
-    private property <bool> tip-showing;
     callback clicked();
     callback right-clicked();
     accessible-role: button;
@@ -149,33 +220,14 @@ export component ValueCell inherits Rectangle {
         color: root.value-color;
         accessible-role: none;
     }
-    area := TouchArea {
+    area := TipArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
+        tip: root.value;
         clicked => { root.clicked(); }
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
                 root.right-clicked();
-            }
-        }
-    }
-    tip-delay := Timer {
-        interval: 500ms;
-        running: root.hovered && root.enabled && !root.tip-showing;
-        triggered => {
-            root.tip-showing = true;
-            root.shown-x = area.absolute-position.x + area.mouse-x;
-            root.shown-y = area.absolute-position.y + area.mouse-y;
-            TipOverlay.text = root.value;
-            TipOverlay.x = root.shown-x;
-            TipOverlay.y = root.shown-y;
-        }
-    }
-    changed hovered => {
-        if (!root.hovered) {
-            root.tip-showing = false;
-            if (TipOverlay.x == root.shown-x && TipOverlay.y == root.shown-y) {
-                TipOverlay.text = "";
             }
         }
     }

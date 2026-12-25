@@ -1,7 +1,7 @@
 import { Icons, Icon } from "../../ui/icons.slint";
 import { ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
-import { Action, Label, IconButton, Surface, ValueCell } from "../../ui/controls.slint";
+import { Action, Label, HoverText, IconButton, Surface, ValueCell } from "../../ui/controls.slint";
 import { DeviceRow } from "../../ui/models.slint";
 
 component Skeleton inherits Rectangle {
@@ -81,13 +81,15 @@ component Record inherits Rectangle {
         color: Theme.muted;
         accessible-role: none;
     }
-    if group-start: Label {
+    if group-start: HoverText {
         x: 41px;
         width: root.offset - self.x;
+        height: self.preferred-height;
         text: root.category;
         font-size: Theme.type-body;
         color: Theme.secondary;
-        Tooltip { Text { text: root.category; color: Theme.ink; } }
+        tip: root.category;
+        right-clicked => { root.copy-device(); }
     }
     if root.loading: Rectangle {
         opacity: root.pulse;

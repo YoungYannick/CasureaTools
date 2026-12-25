@@ -1,6 +1,6 @@
 import { ThemeMode } from "../../ui/models.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
-import { Action, Button, Label, Surface, Switch, Panel, Select } from "../../ui/controls.slint";
+import { Action, Button, HoverText, Label, Surface, Switch, Panel, Select } from "../../ui/controls.slint";
 
 component Setting inherits Rectangle {
     in property <string> label;
@@ -11,10 +11,10 @@ component Setting inherits Rectangle {
         padding-right: 16px;
         spacing: 10px;
         cross-axis-alignment: center;
-        Label {
+        HoverText {
             text: root.label;
             horizontal-stretch: 1;
-            Tooltip { text: @markdown("\{root.label}"); }
+            tip: root.label;
         }
         @children
     }
@@ -197,12 +197,12 @@ export component SettingsPage inherits Rectangle {
                 Setting {
                     label: I18n.t("settings.data_path");
                     last: true;
-                    Label {
+                    HoverText {
                         text: root.data-path;
                         width: min(root.width * 0.55, self.preferred-width);
                         horizontal-alignment: right;
                         color: Theme.secondary;
-                        Tooltip { text: @markdown("\{root.data-path}"); }
+                        tip: root.data-path;
                     }
                     Button { text: I18n.t("settings.open_data"); clicked => { root.open-data(); } }
                 }
