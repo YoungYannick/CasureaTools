@@ -111,19 +111,15 @@ export component Generator inherits VerticalLayout {
                         Rectangle {
                             clip: true;
                             horizontal-stretch: 1;
-                            value-text := TextInput {
+                            value-text := Text {
                                 width: parent.width;
                                 height: parent.height;
                                 vertical-alignment: center;
-                                read-only: true;
-                                single-line: false;
                                 wrap: char-wrap;
                                 text: root.secret && !root.shown ? "••••••••••••••••" : root.render(value);
                                 font-family: "Consolas";
                                 font-size: Theme.type-value;
                                 color: Theme.ink;
-                                selection-background-color: Theme.ink;
-                                selection-foreground-color: Theme.canvas;
                             }
                         }
                         IconButton {

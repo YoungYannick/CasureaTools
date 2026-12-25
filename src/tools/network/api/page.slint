@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Field, IconButton, Label, Select, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Check, Field, IconButton, Label, ModalBackdrop, Select, Surface } from "../../../ui/controls.slint";
 import { Chevron } from "../../../ui/icons.slint";
 import { ToolHeader } from "../../../ui/toolkit.slint";
 
@@ -542,10 +542,9 @@ export component ApiPage inherits Rectangle {
             }
         }
     }
-    if ApiWorkbench.dialog-kind != "": Rectangle {
-        width: root.width; height: root.height;
-        background: transparent;
-        TouchArea { }
+    if ApiWorkbench.dialog-kind != "": ModalBackdrop {
+        origin-x: root.absolute-position.x;
+        origin-y: root.absolute-position.y;
         Surface {
             x: max(8px, (parent.width - self.width) / 2);
             y: max(8px, (parent.height - self.height) / 2);

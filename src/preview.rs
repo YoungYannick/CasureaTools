@@ -110,6 +110,23 @@ fn dark_pixels(app: &AppWindow, left: usize, top: usize, right: usize, bottom: u
         .count()
 }
 
+fn changed_pixels(
+    before: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+    after: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+    left: usize,
+    top: usize,
+    right: usize,
+    bottom: usize,
+) -> usize {
+    let stride = before.width() as usize * 4;
+    (top..bottom)
+        .flat_map(|row| (left..right).map(move |column| row * stride + column * 4))
+        .filter(|offset| {
+            before.as_bytes()[*offset..*offset + 4] != after.as_bytes()[*offset..*offset + 4]
+        })
+        .count()
+}
+
 fn right_click(app: &AppWindow, x: f32, y: f32) {
     let position = slint::LogicalPosition::new(x, y);
     let button = PointerEventButton::Right;
@@ -808,6 +825,31 @@ fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     assert!(password.get_shown(), "生成密码后不应自动重新遮挡结果");
     assert!(password.get_rows().row_count() > 0);
+    snapshot(app, "password-generated");
+    let before = app.window().take_snapshot().unwrap();
+    drag(app, (630., 108.), (850., 108.));
+    app.window().request_redraw();
+    let after = app.window().take_snapshot().unwrap();
+    assert_eq!(
+        changed_pixels(&before, &after, 620, 90, 900, 130),
+        0,
+        "密码结果不应被拖拽选中"
+    );
+    go(app, "uuid");
+    let uuid = app.global::<crate::UuidTool>();
+    uuid.invoke_generate();
+    settle(jobs);
+    assert!(uuid.get_rows().row_count() > 0);
+    snapshot(app, "uuid-generated");
+    let before = app.window().take_snapshot().unwrap();
+    drag(app, (630., 108.), (850., 108.));
+    app.window().request_redraw();
+    let after = app.window().take_snapshot().unwrap();
+    assert_eq!(
+        changed_pixels(&before, &after, 620, 90, 900, 130),
+        0,
+        "UUID 结果不应被拖拽选中"
+    );
     go(app, "base64_image");
     let image = app.global::<ImageCodec>();
     let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -861,6 +903,17 @@ fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert!(
         cron.get_parts().iter().all(|part| part.as_str() == "*"),
         "清空后规则区仍应可编辑"
+    );
+    go(app, "timestamp");
+    snapshot(app, "timestamp-drag-before");
+    let before = app.window().take_snapshot().unwrap();
+    drag(app, (470., 254.), (580., 254.));
+    app.window().request_redraw();
+    let after = app.window().take_snapshot().unwrap();
+    assert_eq!(
+        changed_pixels(&before, &after, 460, 240, 600, 270),
+        0,
+        "时间戳结果不应被拖拽选中"
     );
 }
 
@@ -1003,6 +1056,47 @@ fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::Jobs) {
                     state.set_edit_open(true);
                     app.window().request_redraw();
                     capture(app, "file_share-edit-zh-light");
+                    let modal = app.window().take_snapshot().unwrap();
+                    let pixel = |x: usize, y: usize| {
+                        let offset = (y * modal.width() as usize + x) * 4;
+                        modal.as_bytes()[offset..offset + 4].to_vec()
+                    };
+                    assert_eq!(
+                        pixel(100, 4),
+                        vec![0xf8, 0xf8, 0xf8, 0xff],
+                        "侧栏不应被遮罩覆盖"
+                    );
+                    assert_eq!(
+                        pixel(240, 4),
+                        vec![0xed, 0xed, 0xed, 0xff],
+                        "遮罩应覆盖右侧边距"
+                    );
+                    assert_eq!(
+                        pixel(1276, 716),
+                        vec![0xed, 0xed, 0xed, 0xff],
+                        "遮罩应覆盖右下角"
+                    );
+                    assert!(state.get_allow_external());
+                    let before_hover = app.window().take_snapshot().unwrap();
+                    app.window().dispatch_event(WindowEvent::PointerMoved {
+                        position: slint::LogicalPosition::new(907., 26.),
+                    });
+                    slint::platform::update_timers_and_animations();
+                    app.window().request_redraw();
+                    let after_hover = app.window().take_snapshot().unwrap();
+                    assert_eq!(
+                        changed_pixels(&before_hover, &after_hover, 890, 12, 1010, 40),
+                        0,
+                        "模态框出现后不应触发后方控件悬浮"
+                    );
+                    click(app, 907., 26.);
+                    assert!(
+                        state.get_allow_external(),
+                        "模态框出现后不应触发后方控件点击"
+                    );
+                    app.window()
+                        .dispatch_event(WindowEvent::PointerMoved { position: neutral });
+                    slint::platform::update_timers_and_animations();
                     state.set_edit_open(false);
                     state.set_edit_can_upload(false);
                     state.set_edit_upload_enabled(false);

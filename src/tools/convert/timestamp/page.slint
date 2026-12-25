@@ -104,11 +104,11 @@ export component TimestampPage inherits Rectangle {
                 padding-left: 16px;
                 padding-right: 10px;
                 alignment: center;
-                ResultLine { label: I18n.t("timestamp.seconds"); value: Timestamp.seconds; }
-                ResultLine { label: I18n.t("timestamp.millis"); value: Timestamp.milliseconds; }
-                ResultLine { label: I18n.t("timestamp.local") + " · UTC" + Timestamp.local-offset; value: Timestamp.local-date; }
-                ResultLine { label: "UTC"; value: Timestamp.utc-date; }
-                ResultLine { label: I18n.t("convert.custom") + " · UTC" + Timestamp.offset; value: Timestamp.custom-date; last: true; }
+                ResultLine { label: I18n.t("timestamp.seconds"); value: Timestamp.seconds; elide: true; }
+                ResultLine { label: I18n.t("timestamp.millis"); value: Timestamp.milliseconds; elide: true; }
+                ResultLine { label: I18n.t("timestamp.local") + " · UTC" + Timestamp.local-offset; value: Timestamp.local-date; elide: true; }
+                ResultLine { label: "UTC"; value: Timestamp.utc-date; elide: true; }
+                ResultLine { label: I18n.t("convert.custom") + " · UTC" + Timestamp.offset; value: Timestamp.custom-date; elide: true; last: true; }
             }
         }
     }

@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Action, Button, Check, Field, Label, Select, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Check, Field, Label, Modal, Select, Surface } from "../../../ui/controls.slint";
 import { Editor } from "../../../ui/editor.slint";
 import { Chevron, Icon, Icons } from "../../../ui/icons.slint";
 import { MarkdownBlock, MarkdownRun, MarkdownTabItem, MarkdownTableCell } from "../../../ui/markdown.slint";
@@ -1602,10 +1602,10 @@ export component MarkdownPage inherits Rectangle {
             }
         }
         table-popup := PopupWindow {
-            x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
-            width: min(440px, max(320px, root.width - 36px));
-            height: 262px;
+            x: Modal.left - root.absolute-position.x;
+            y: -root.absolute-position.y;
+            width: Modal.width;
+            height: Modal.height;
             close-policy: close-on-click-outside;
             forward-focus: table-keys;
             table-keys := FocusScope {
@@ -1622,63 +1622,72 @@ export component MarkdownPage inherits Rectangle {
                     }
                     return reject;
                 }
-                Surface {
-                    drop-shadow-offset-y: 4px;
-                    drop-shadow-blur: 18px;
-                    drop-shadow-color: Theme.shadow;
-                    VerticalLayout {
-                        padding: 14px;
-                        spacing: 10px;
-                        Label {
-                            text: I18n.t("markdown.insert_table");
-                            font-size: 16px;
-                            font-weight: 600;
-                        }
-                        HorizontalLayout {
-                            height: 32px;
+                Rectangle {
+                    background: Theme.overlay;
+                    TouchArea { clicked => { table-popup.close(); } }
+                    Surface {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: min(440px, max(320px, parent.width - 36px));
+                        height: 262px;
+                        TouchArea { }
+                        drop-shadow-offset-y: 4px;
+                        drop-shadow-blur: 18px;
+                        drop-shadow-color: Theme.shadow;
+                        VerticalLayout {
+                            padding: 14px;
                             spacing: 10px;
-                            cross-axis-alignment: center;
-                            Label { width: 92px; text: I18n.t("markdown.table_rows"); }
-                            table-rows-field := Field {
-                                horizontal-stretch: 1;
-                                min-width: 0px;
-                                text <=> root.table-rows-text;
-                                placeholder: "3";
-                                edited(_) => { root.table-error = ""; }
+                            Label {
+                                text: I18n.t("markdown.insert_table");
+                                font-size: 16px;
+                                font-weight: 600;
                             }
-                        }
-                        HorizontalLayout {
-                            height: 32px;
-                            spacing: 10px;
-                            cross-axis-alignment: center;
-                            Label { width: 92px; text: I18n.t("markdown.table_columns"); }
-                            Field {
-                                horizontal-stretch: 1;
-                                min-width: 0px;
-                                text <=> root.table-columns-text;
-                                placeholder: "3";
-                                edited(_) => { root.table-error = ""; }
+                            HorizontalLayout {
+                                height: 32px;
+                                spacing: 10px;
+                                cross-axis-alignment: center;
+                                Label { width: 92px; text: I18n.t("markdown.table_rows"); }
+                                table-rows-field := Field {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text <=> root.table-rows-text;
+                                    placeholder: "3";
+                                    edited(_) => { root.table-error = ""; }
+                                }
                             }
-                        }
-                        Label {
-                            height: 34px;
-                            text: root.table-error == "" ? "" : I18n.t(root.table-error);
-                            color: Theme.ink;
-                            font-size: Theme.type-caption;
-                            wrap: word-wrap;
-                        }
-                        HorizontalLayout {
-                            height: 30px;
-                            spacing: 6px;
-                            Rectangle { horizontal-stretch: 1; height: 1px; background: transparent; }
-                            Button {
-                                text: I18n.t("common.cancel");
-                                clicked => { table-popup.close(); }
+                            HorizontalLayout {
+                                height: 32px;
+                                spacing: 10px;
+                                cross-axis-alignment: center;
+                                Label { width: 92px; text: I18n.t("markdown.table_columns"); }
+                                Field {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text <=> root.table-columns-text;
+                                    placeholder: "3";
+                                    edited(_) => { root.table-error = ""; }
+                                }
                             }
-                            Button {
-                                text: I18n.t("common.confirm");
-                                primary: true;
-                                clicked => { root.confirm-table(); }
+                            Label {
+                                height: 34px;
+                                text: root.table-error == "" ? "" : I18n.t(root.table-error);
+                                color: Theme.ink;
+                                font-size: Theme.type-caption;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                height: 30px;
+                                spacing: 6px;
+                                Rectangle { horizontal-stretch: 1; height: 1px; background: transparent; }
+                                Button {
+                                    text: I18n.t("common.cancel");
+                                    clicked => { table-popup.close(); }
+                                }
+                                Button {
+                                    text: I18n.t("common.confirm");
+                                    primary: true;
+                                    clicked => { root.confirm-table(); }
+                                }
                             }
                         }
                     }

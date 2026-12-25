@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { NavPage } from "models.slint";
 import { I18n, Theme } from "theme.slint";
-import { Label, IconButton, Surface } from "controls.slint";
+import { Label, IconButton, Modal, Surface } from "controls.slint";
 import { Icons, Icon } from "icons.slint";
 import { NavItem } from "sidebar.slint";
 
@@ -16,6 +16,13 @@ export component SearchOverlay inherits Rectangle {
     private property <length> row-height: 38px;
     private property <int> capacity: clamp(floor((root.height * 0.82 - 126px) / root.row-height), 1, 10);
     background: transparent;
+    Rectangle {
+        x: Modal.left;
+        y: 0;
+        width: Modal.width;
+        height: Modal.height;
+        background: Theme.overlay;
+    }
     init => { editor.focus(); }
     changed reset-revision => {
         root.current = 0;
@@ -37,7 +44,7 @@ export component SearchOverlay inherits Rectangle {
         }
     }
     Surface {
-        x: (parent.width - self.width) / 2;
+        x: Modal.left + (Modal.width - self.width) / 2;
         y: parent.height * 0.18 - 12px * (1 - root.progress);
         opacity: root.progress;
         width: 564px;

@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Field, IconButton, Label, Select, Surface, TipBubble, ValueCell } from "../../../ui/controls.slint";
+import { Action, Button, Check, Field, IconButton, Label, ModalBackdrop, Select, Surface, TipBubble, ValueCell } from "../../../ui/controls.slint";
 import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
 
 export struct ShareRow {
@@ -794,10 +794,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.edit-open : Rectangle {
-        x: 0; y: 0;
-        width: parent.width; height: parent.height;
-        background: transparent;
+    if FileShare.edit-open : ModalBackdrop {
+        origin-x: root.absolute-position.x;
+        origin-y: root.absolute-position.y;
         Surface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -863,10 +862,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.rules-open : Rectangle {
-        x: 0; y: 0;
-        width: parent.width; height: parent.height;
-        background: transparent;
+    if FileShare.rules-open : ModalBackdrop {
+        origin-x: root.absolute-position.x;
+        origin-y: root.absolute-position.y;
         Surface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -906,10 +904,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.upload-open : Rectangle {
-        x: 0; y: 0;
-        width: parent.width; height: parent.height;
-        background: transparent;
+    if FileShare.upload-open : ModalBackdrop {
+        origin-x: root.absolute-position.x;
+        origin-y: root.absolute-position.y;
         Surface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -991,10 +988,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.confirm-stop : Rectangle {
-        x: 0; y: 0;
-        width: parent.width; height: parent.height;
-        background: transparent;
+    if FileShare.confirm-stop : ModalBackdrop {
+        origin-x: root.absolute-position.x;
+        origin-y: root.absolute-position.y;
         Surface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -1016,10 +1012,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.log-detail-open : Rectangle {
-        x: 0px; y: 0px;
-        width: parent.width; height: parent.height;
-        background: transparent;
+    if FileShare.log-detail-open : ModalBackdrop {
+        origin-x: root.absolute-position.x;
+        origin-y: root.absolute-position.y;
         Surface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;

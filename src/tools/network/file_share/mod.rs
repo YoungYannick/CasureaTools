@@ -1244,7 +1244,60 @@ mod view {
     }
 
     fn display_url(value: &str) -> String {
+        let Some((path, query)) = value.split_once('?') else {
+            return decode_percent(value);
+        };
+        let path = decode_percent(path);
+        let query = query
+            .split('&')
+            .map(|part| {
+                let (key, value) = part.split_once('=').unwrap_or((part, ""));
+                let key = decode_query(key);
+                let value = decode_query(value);
+                let value = if path == "/api/page" && key == "path" {
+                    decode_nested_path(&value)
+                } else {
+                    value
+                };
+                if part.contains('=') {
+                    format!("{key}={value}")
+                } else {
+                    key
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("&");
+        format!("{path}?{query}")
+    }
+
+    fn decode_percent(value: &str) -> String {
         percent_decode_str(value).decode_utf8_lossy().into_owned()
+    }
+
+    fn decode_query(value: &str) -> String {
+        decode_percent(&value.replace('+', " "))
+    }
+
+    fn decode_nested_path(value: &str) -> String {
+        let Some((path, query)) = value.split_once('?') else {
+            return decode_percent(value);
+        };
+        let path = decode_percent(path);
+        let query = query
+            .split('&')
+            .map(|part| {
+                let (key, value) = part.split_once('=').unwrap_or((part, ""));
+                let key = decode_query(key);
+                let value = decode_query(value);
+                if part.contains('=') {
+                    format!("{key}={value}")
+                } else {
+                    key
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("&");
+        format!("{path}?{query}")
     }
 
     fn display_time(value: &str) -> String {
@@ -1607,6 +1660,24 @@ mod view {
             assert_eq!(
                 display_url(&encoded.target),
                 "/view/docs/年度报告.pdf?name=最终"
+            );
+            assert_eq!(
+                display_url(
+                    "/api/page?path=%2Fview%2Fdocs%2F%25E9%25A1%25B9%25E7%259B%25AE%25E8%25B5%2584%25E6%2596%2599%2F%3Fq%3Dalpha%2Breport"
+                ),
+                "/api/page?path=/view/docs/项目资料/?q=alpha report"
+            );
+            assert_eq!(
+                display_url("/view/docs/%E6%8A%A5%E5%91%8A%20%E4%B8%80.txt?q=alpha+report"),
+                "/view/docs/报告 一.txt?q=alpha report"
+            );
+            assert_eq!(
+                display_url("/view/docs/100%2520.txt"),
+                "/view/docs/100%20.txt"
+            );
+            assert_eq!(
+                display_url("/api/page?path=%2Fview%2Fdocs%2F100%252520.txt"),
+                "/api/page?path=/view/docs/100%20.txt"
             );
         }
     }

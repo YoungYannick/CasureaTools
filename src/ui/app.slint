@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { I18n, Theme } from "theme.slint";
 import { DeviceRow, NavPage, ThemeMode, Confirmation } from "models.slint";
-import { Button, Label, Surface, TipBubble, TipOverlay } from "controls.slint";
+import { Button, Label, Modal, Surface, TipBubble, TipOverlay } from "controls.slint";
 import { Sidebar } from "sidebar.slint";
 import { SearchOverlay } from "search.slint";
 import { HomePage } from "../pages/home/page.slint";
@@ -98,6 +98,7 @@ export component AppWindow inherits Window {
     callback open-data();
     callback confirm(Confirmation);
     private property <bool> dark: Theme.dark;
+    private property <length> sidebar-width: sidebar.width;
     private property <int> search-revision: 0;
     private property <float> search-progress;
     animate search-progress { enabled: search.is-open; duration: Theme.search-duration; easing: ease-out; }
@@ -106,7 +107,15 @@ export component AppWindow inherits Window {
     private property <string> previous-page;
     animate page-progress { enabled: root.entering-page; duration: Theme.page-duration; easing: ease-out; }
     changed dark => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
-    init => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+    changed sidebar-width => { Modal.left = sidebar-width; Modal.width = root.width - sidebar-width; }
+    changed width => { Modal.width = root.width - sidebar-width; }
+    changed height => { Modal.height = root.height; }
+    init => {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+        Modal.left = sidebar-width;
+        Modal.width = root.width - sidebar-width;
+        Modal.height = root.height;
+    }
     title: product-name;
     icon: @image-url("../../assets/icons/app-mark.png");
     min-width: min-window-width * 1px;
@@ -295,10 +304,10 @@ export component AppWindow inherits Window {
         } else if (confirmation.is-open) { confirmation.close(); }
     }
     confirmation := PopupWindow {
-        x: 0;
+        x: Modal.left;
         y: 0;
-        width: root.width;
-        height: root.height;
+        width: Modal.width;
+        height: Modal.height;
         close-policy: no-auto-close;
         forward-focus: confirmation-keys;
         confirmation-keys := FocusScope {
@@ -312,11 +321,12 @@ export component AppWindow inherits Window {
                 return reject;
             }
             Rectangle {
-                background: transparent;
+                background: Theme.overlay;
+                TouchArea { }
                 Surface {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    width: 430px;
+                    width: min(430px, parent.width - 16px);
                     height: prompt.preferred-height + 90px;
                     prompt := Text {
                         y: 20px;

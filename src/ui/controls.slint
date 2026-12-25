@@ -8,6 +8,25 @@ export global TipOverlay {
     in-out property <length> y;
 }
 
+// 模态遮罩只覆盖侧栏右侧的工具区域，供页面内弹窗与弹出窗口共用
+export global Modal {
+    in-out property <length> left: 0px;
+    in-out property <length> width: 0px;
+    in-out property <length> height: 0px;
+}
+
+export component ModalBackdrop inherits Rectangle {
+    in property <length> origin-x;
+    in property <length> origin-y;
+    x: Modal.left - root.origin-x;
+    y: -root.origin-y;
+    width: Modal.width;
+    height: Modal.height;
+    background: Theme.overlay;
+    TouchArea { }
+    @children
+}
+
 export component Label inherits Text {
     font-size: Theme.type-body;
     color: Theme.body;

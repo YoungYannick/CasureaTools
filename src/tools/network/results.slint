@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
-import { Action, Button, Check, Field, Label, Select, Surface } from "../../ui/controls.slint";
+import { Action, Button, Check, Field, Label, Modal, Select, Surface } from "../../ui/controls.slint";
 import { Tools, Debounce } from "../../ui/toolkit.slint";
 
 export struct NetworkRow {
@@ -219,46 +219,57 @@ export component ResultTable inherits Surface {
         }
     }
     export-popup := PopupWindow {
-        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
-        width: 490px; height: 154px + ceil(root.headers.length / 3) * 32px;
+        x: Modal.left - root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Modal.width;
+        height: Modal.height;
         close-policy: close-on-click-outside;
         forward-focus: export-keys;
         export-keys := FocusScope {
             key-pressed(event) => { if event.text == Key.Escape { export-popup.close(); return accept; } return reject; }
-            Surface {
-                VerticalLayout {
-                    padding: 16px; spacing: 10px;
-                    Label { text: I18n.t("net.export"); font-size: 16px; font-weight: 600; }
-                    HorizontalLayout {
-                        height: 32px; spacing: 12px;
-                        Select {
-                            width: 112px; label: I18n.t("net.format"); model: ["TXT", "CSV"];
-                            current-index: root.format - 1;
-                            selected(i) => { root.format = i + 1; }
+            Rectangle {
+                background: Theme.overlay;
+                TouchArea { clicked => { export-popup.close(); } }
+                Surface {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: min(490px, parent.width - 16px);
+                    height: 154px + ceil(root.headers.length / 3) * 32px;
+                    TouchArea { }
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        Label { text: I18n.t("net.export"); font-size: 16px; font-weight: 600; }
+                        HorizontalLayout {
+                            height: 32px; spacing: 12px;
+                            Select {
+                                width: 112px; label: I18n.t("net.format"); model: ["TXT", "CSV"];
+                                current-index: root.format - 1;
+                                selected(i) => { root.format = i + 1; }
+                            }
+                            Check {
+                                text: I18n.t("net.export_selected") + "  (" + root.selection.length + ")";
+                                checked <=> root.only-selected; enabled: root.selection.length > 0;
+                            }
                         }
-                        Check {
-                            text: I18n.t("net.export_selected") + "  (" + root.selection.length + ")";
-                            checked <=> root.only-selected; enabled: root.selection.length > 0;
+                        Rectangle {
+                            height: ceil(root.headers.length / 3) * 32px;
+                            for heading[i] in root.headers: Check {
+                                x: mod(i, 3) * 152px; y: floor(i / 3) * 32px; width: 150px;
+                                text: heading;
+                                checked: !Results.includes(root.excluded, i);
+                                toggled(_) => { root.excluded = Results.toggle(root.excluded, i); }
+                            }
                         }
-                    }
-                    Rectangle {
-                        height: ceil(root.headers.length / 3) * 32px;
-                        for heading[i] in root.headers: Check {
-                            x: mod(i, 3) * 152px; y: floor(i / 3) * 32px; width: 150px;
-                            text: heading;
-                            checked: !Results.includes(root.excluded, i);
-                            toggled(_) => { root.excluded = Results.toggle(root.excluded, i); }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: end; spacing: 8px; height: 30px;
-                        Button { text: I18n.t("common.cancel"); clicked => { export-popup.close(); } }
-                        Button {
-                            text: I18n.t("net.export"); primary: true;
-                            enabled: root.headers.length > root.excluded.length && root.view.length > 0 && (!root.only-selected || root.selection.length > 0);
-                            clicked => {
-                                export-popup.close();
-                                Results.output(root.headers, root.view, root.only-selected ? root.selection : [], root.excluded, true, -1, root.format);
+                        HorizontalLayout {
+                            alignment: end; spacing: 8px; height: 30px;
+                            Button { text: I18n.t("common.cancel"); clicked => { export-popup.close(); } }
+                            Button {
+                                text: I18n.t("net.export"); primary: true;
+                                enabled: root.headers.length > root.excluded.length && root.view.length > 0 && (!root.only-selected || root.selection.length > 0);
+                                clicked => {
+                                    export-popup.close();
+                                    Results.output(root.headers, root.view, root.only-selected ? root.selection : [], root.excluded, true, -1, root.format);
+                                }
                             }
                         }
                     }
