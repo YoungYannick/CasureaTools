@@ -147,12 +147,14 @@ async fn fixture() -> (
         upload_allowed: Vec::new(),
         upload_file_bytes: 1024 * 1024 * 1024,
         upload_concurrency: 3,
+        log_limit: 200,
         shares: vec![Share {
             id: "shared".into(),
             name: "项目资料".into(),
             path: root,
             kind: SharedPathKind::Directory,
             upload_enabled: false,
+            enabled: true,
         }],
     };
     let port = config.port;
@@ -888,6 +890,15 @@ async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
     assert!(style.contains(".page-size select{appearance:none"));
     assert!(style.contains(".switch-input:checked+.switch-track"));
     assert!(style.contains(".switch-input:focus-visible+.switch-track"));
+    assert!(style.contains(".sort-link"));
+    assert!(style.contains(".search-form"));
+    assert!(style.contains("@media(max-width:640px){.sort-link{display:none}"));
+    assert!(style.contains(".search-form{flex:1 1 100%;max-width:none;order:-1}"));
+    assert!(style.contains(
+        ".search-control input[type=search]{height:38px;padding:0 42px 0 11px;font-size:14px}"
+    ));
+    assert!(style.contains(".search-submit{width:38px;height:38px}"));
+    assert!(style.contains(".search-clear{height:38px;min-width:38px;padding:0 12px}"));
     assert!(style.contains("prefers-reduced-motion"));
     assert!(!style.contains(".select-control::after"));
     assert!(!style.contains("#146c4c"));
@@ -921,6 +932,257 @@ async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
         assert!(head.contains("immutable"));
         assert!(!body.is_empty());
     }
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn request_log_captures_business_requests_and_clear_only_resets_current_memory() {
+    let (_directory, controller, port, worker) = fixture().await;
+    let (status, _, _) = exchange(
+        port,
+        "GET /view/shared/?q=hello HTTP/1.1\r\nHost: localhost\r\nUser-Agent: fixture-agent\r\nReferer: http://example.test/\r\nAccept-Language: zh-CN\r\nCookie: secret=1\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let rows = controller.request_log.snapshot(200);
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.method, "GET");
+    assert_eq!(row.target, "/view/shared/?q=hello");
+    assert_eq!(row.status, 200);
+    assert_eq!(row.source_ip, "127.0.0.1");
+    assert_eq!(row.user_agent, "fixture-agent");
+    assert_eq!(row.share_id, "shared");
+    assert_eq!(row.response_content_type, "text/html; charset=utf-8");
+    assert!(row.response_content_length > 0);
+    assert!(row.headers.iter().any(|header| header.name == "user-agent"));
+    assert!(!row.headers.iter().any(|header| header.name == "cookie"));
+
+    let (status, _, _) = exchange(
+        port,
+        "GET /api/heartbeat?id=test-visitor-1234 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, _, _) = exchange(
+        port,
+        "GET /assets/file-share.css HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(controller.request_log.snapshot(200).len(), 1);
+
+    let (status, _, _) = exchange(
+        port,
+        "DELETE /view/shared/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 405);
+    let rows = controller.request_log.snapshot(200);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].method, "DELETE");
+    assert_eq!(rows[0].status, 405);
+    assert_eq!(rows[0].error, "method_not_allowed");
+
+    let (status, _, _) = exchange(port, "BROKEN\r\n\r\n").await;
+    assert_eq!(status, 400);
+    let rows = controller.request_log.snapshot(200);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].method, "");
+    assert_eq!(rows[0].status, 400);
+    assert_eq!(rows[0].error, "malformed_request");
+
+    controller.request_log.clear();
+    assert!(controller.request_log.snapshot(1000).is_empty());
+    let (status, _, _) = exchange(
+        port,
+        "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(controller.request_log.snapshot(1000).len(), 1);
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn directory_pages_sort_by_name_size_and_modified_in_both_directions() {
+    let (directory, controller, port, worker) = fixture().await;
+    let file = |name: &str, bytes: &[u8], modified: u64| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(modified))
+            .unwrap();
+    };
+    file("sort-a.txt", b"1", 1_700_000_300);
+    file("sort-b.txt", b"123", 1_700_000_100);
+    file("sort-c.txt", b"12", 1_700_000_200);
+    std::fs::create_dir(directory.path().join("z-folder")).unwrap();
+    let position = |content: &str, name: &str| {
+        content
+            .find(&format!(">{name}</a>"))
+            .unwrap_or_else(|| panic!("页面应包含 {name}"))
+    };
+    let assert_order = |content: &str, names: &[&str]| {
+        let positions = names
+            .iter()
+            .map(|name| position(content, name))
+            .collect::<Vec<_>>();
+        assert!(
+            positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "排序结果不符合预期: {names:?}"
+        );
+    };
+
+    let data = page(port, "/view/shared/?sort=name&dir=asc&size=20").await;
+    let content = page_content(&data);
+    assert_order(
+        content,
+        &["z-folder", "sort-a.txt", "sort-b.txt", "sort-c.txt"],
+    );
+    let data = page(port, "/view/shared/?sort=name&dir=desc&size=20").await;
+    let content = page_content(&data);
+    assert_order(
+        content,
+        &["z-folder", "sort-c.txt", "sort-b.txt", "sort-a.txt"],
+    );
+
+    let data = page(port, "/view/shared/?sort=size&dir=asc&size=20").await;
+    let content = page_content(&data);
+    assert_order(
+        content,
+        &["z-folder", "sort-a.txt", "sort-c.txt", "sort-b.txt"],
+    );
+    let data = page(port, "/view/shared/?sort=size&dir=desc&size=20").await;
+    let content = page_content(&data);
+    assert_order(
+        content,
+        &["z-folder", "sort-b.txt", "sort-c.txt", "sort-a.txt"],
+    );
+
+    let data = page(port, "/view/shared/?sort=modified&dir=asc&size=20").await;
+    let content = page_content(&data);
+    assert_order(
+        content,
+        &["z-folder", "sort-b.txt", "sort-c.txt", "sort-a.txt"],
+    );
+    let data = page(port, "/view/shared/?sort=modified&dir=desc&size=20").await;
+    let content = page_content(&data);
+    assert_order(
+        content,
+        &["z-folder", "sort-a.txt", "sort-c.txt", "sort-b.txt"],
+    );
+    assert!(content.contains("aria-sort=\"descending\""));
+    assert!(content.contains("sort-mobile"));
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn directory_search_filters_the_current_folder_and_keeps_sort_and_paging_state() {
+    let (directory, controller, port, worker) = fixture().await;
+    std::fs::write(directory.path().join("alpha report.txt"), b"a").unwrap();
+    std::fs::write(directory.path().join("beta.txt"), b"bb").unwrap();
+    for index in 0..41 {
+        std::fs::write(
+            directory.path().join(format!("match-{index:02}.txt")),
+            vec![b'x'; index + 1],
+        )
+        .unwrap();
+    }
+
+    let data = page(
+        port,
+        "/view/shared/?q=alpha+report&sort=size&dir=desc&size=20",
+    )
+    .await;
+    let content = page_content(&data);
+    assert!(content.contains("alpha report.txt"));
+    assert!(!content.contains(">beta.txt</a>"));
+    assert!(content.contains("value=\"alpha report\""));
+    assert!(content.contains("name=\"sort\" value=\"size\""));
+    assert!(content.contains("name=\"dir\" value=\"desc\""));
+    assert!(content.contains("sort=size&amp;dir=desc&amp;q=alpha%20report"));
+    assert!(content.contains("search-clear"));
+
+    let data = page(
+        port,
+        "/view/shared/?q=match-&sort=size&dir=desc&size=20&page=2",
+    )
+    .await;
+    let content = page_content(&data);
+    assert!(content.contains("match-20.txt"));
+    assert!(!content.contains("match-40.txt"));
+    assert!(content.contains("?page=1&amp;size=20&amp;sort=size&amp;dir=desc&amp;q=match-"));
+    assert!(content.contains("?page=3&amp;size=20&amp;sort=size&amp;dir=desc&amp;q=match-"));
+
+    let data = page(port, "/view/shared/?q=MISSING").await;
+    let content = page_content(&data);
+    assert!(content.contains("当前目录没有匹配项"));
+    assert!(content.contains("value=\"MISSING\""));
+    assert!(content.contains("search-clear"));
+    assert!(!content.contains(">beta.txt</a>"));
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn disabled_share_disappears_from_web_and_rejects_existing_routes() {
+    let (directory, controller, port, worker) = fixture().await;
+    assert!(page_content(&page(port, "/").await).contains("项目资料"));
+
+    assert!(controller.mutate(|config| config.shares[0].enabled = false));
+    let home = page(port, "/").await;
+    let content = page_content(&home);
+    assert!(!content.contains("项目资料"));
+    assert!(content.contains("暂无可访问的共享项"));
+
+    let encoded = utf8_percent_encode("/view/shared/", NON_ALPHANUMERIC);
+    let (status, _, _) = exchange(
+        port,
+        &format!(
+            "GET /api/page?path={encoded} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert_eq!(status, 404);
+    for target in [
+        "/s/shared/%E6%8A%A5%E5%91%8A%20%E4%B8%80.txt",
+        "/d/shared/%E6%8A%A5%E5%91%8A%20%E4%B8%80.txt",
+    ] {
+        let (status, _, _) = exchange(
+            port,
+            &format!("GET {target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),
+        )
+        .await;
+        assert_eq!(status, 404);
+    }
+
+    assert!(controller.mutate(|config| config.shares[0].enabled = true));
+    let data = page(port, "/view/shared/").await;
+    assert!(page_content(&data).contains("报告 一.txt"));
+    assert!(directory.path().is_dir());
 
     controller.stop();
     timeout(Duration::from_secs(3), worker)

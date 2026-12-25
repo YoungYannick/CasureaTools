@@ -138,7 +138,7 @@ pub(super) async fn route(
         else {
             return write_simple(stream, 400, "Bad Request", b"Bad request").await;
         };
-        let Some(share) = config.share(&id).cloned() else {
+        let Some(share) = config.enabled_share(&id).cloned() else {
             return write_simple(stream, 404, "Not Found", b"Not found").await;
         };
         return upload(
@@ -300,7 +300,7 @@ pub(super) async fn route(
         Ok(value) => value,
         Err(()) => return write_simple(stream, 400, "Bad Request", b"Bad request").await,
     };
-    let Some(share) = config.share(&id).cloned() else {
+    let Some(share) = config.enabled_share(&id).cloned() else {
         return write_simple(stream, 404, "Not Found", b"Not found").await;
     };
     match route_kind {
@@ -641,7 +641,7 @@ async fn load_page(
     }
     let suffix = raw_path.strip_prefix("/view/").ok_or(())?;
     let (id, relative) = split_share_path(suffix)?;
-    let share = config.share(&id).ok_or(())?;
+    let share = config.enabled_share(&id).ok_or(())?;
     let opened = path::resolve(&share.path, share.kind, &relative)?;
     let data = match opened {
         Opened::Directory(entries) => {

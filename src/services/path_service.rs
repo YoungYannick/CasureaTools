@@ -13,6 +13,7 @@ pub struct Paths {
     pub cache: PathBuf,
     pub work: PathBuf,
     pub file_share: PathBuf,
+    pub file_share_logs: PathBuf,
 }
 
 impl Paths {
@@ -36,13 +37,15 @@ impl Paths {
         // 先验证程序旁能落盘，遇到只读介质时不切换到其他目录
         tempfile::NamedTempFile::new_in(&root)?.close()?;
         let data = root.join("data");
+        let file_share = data.join("file-share");
         let paths = Self {
             config: data.join("config.toml"),
             locales: data.join("locales"),
             logs: data.join("logs"),
             cache: data.join("cache"),
             work: data.join("work"),
-            file_share: data.join("file-share"),
+            file_share_logs: file_share.join("logs"),
+            file_share,
             root,
             data,
         };
@@ -54,6 +57,7 @@ impl Paths {
             &paths.cache,
             &paths.work,
             &paths.file_share,
+            &paths.file_share_logs,
         ] {
             match fs::create_dir(dir) {
                 Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),

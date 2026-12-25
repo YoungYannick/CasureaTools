@@ -1,10 +1,14 @@
-use super::super::Controller;
+use super::super::{
+    Controller,
+    request_log::{RequestLogEntry, RequestLogHeader, RequestOutcome, allowed_request_header},
+};
 use super::{
     HEADER_LIMIT, HEADER_TIMEOUT, KEEP_ALIVE_TIMEOUT, NO_PROGRESS_TIMEOUT, TARGET_LIMIT,
     handlers::route,
 };
 use crate::services::config::LogLevel;
-use std::{io, net::SocketAddr};
+use chrono::Local;
+use std::{io, net::SocketAddr, time::Instant};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -53,6 +57,20 @@ pub(super) struct Connection {
     pub(super) incoming: Vec<u8>,
     pub(super) keep_alive: bool,
     pub(super) head: bool,
+    response: ResponseTrace,
+}
+
+#[derive(Default)]
+struct ResponseTrace {
+    status: u16,
+    content_type: String,
+    content_length: u64,
+}
+
+struct RequestAttempt {
+    keep_alive: bool,
+    error: Option<&'static str>,
+    transport: Option<&'static str>,
 }
 
 enum ReadRequest {
@@ -68,6 +86,7 @@ impl Connection {
             incoming: Vec::with_capacity(4096),
             keep_alive: false,
             head: false,
+            response: ResponseTrace::default(),
         }
     }
 
@@ -151,11 +170,27 @@ pub(super) async fn handle_connection(
             break;
         }
         stream.head = false;
+        stream.response = ResponseTrace::default();
         let request = match stream.read_request(idle).await {
             Ok(ReadRequest::Request(request)) => request,
             Ok(ReadRequest::Malformed) => {
                 stream.keep_alive = false;
                 let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
+                let entry = empty_request_entry(
+                    peer_ip,
+                    Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false),
+                    "malformed_request",
+                    &stream.response,
+                );
+                if controller.config().allows(peer_ip)
+                    && controller.request_log.record(entry).is_err()
+                {
+                    controller.log(
+                        LogLevel::Debug,
+                        "share.request_log.failed",
+                        &[("reason", "storage")],
+                    );
+                }
                 break;
             }
             Ok(ReadRequest::Closed) | Err(_) => break,
@@ -163,74 +198,258 @@ pub(super) async fn handle_connection(
         idle = true;
         stream.head = request.method == "HEAD";
         stream.keep_alive = request.allows_keep_alive();
-        if request.has_conflicting_content_length() {
-            stream.keep_alive = false;
-            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
-            break;
+        let started_at = Local::now();
+        let started = Instant::now();
+        let attempt = async {
+            if request.has_conflicting_content_length() {
+                stream.keep_alive = false;
+                return closed(
+                    write_simple(&mut stream, 400, "Bad Request", b"Bad request").await,
+                    "conflicting_content_length",
+                );
+            }
+            let config = controller.config();
+            if !config.allows(peer_ip) {
+                controller.log(
+                    LogLevel::Debug,
+                    "share.request.denied",
+                    &[("reason", "source_policy")],
+                );
+                stream.keep_alive = false;
+                return closed(
+                    write_headers(&mut stream, 403, "Forbidden", &[], 0).await,
+                    "source_policy",
+                );
+            }
+            if request.target.len() > TARGET_LIMIT || !request.target.starts_with('/') {
+                stream.keep_alive = false;
+                return closed(
+                    write_simple(&mut stream, 400, "Bad Request", b"Bad request").await,
+                    "invalid_target",
+                );
+            }
+            let is_upload = request.method == "POST" && request.target.starts_with("/api/upload/");
+            if request.method != "GET" && request.method != "HEAD" && !is_upload {
+                stream.keep_alive = false;
+                return closed(
+                    write_simple(
+                        &mut stream,
+                        405,
+                        "Method Not Allowed",
+                        b"Method not allowed",
+                    )
+                    .await,
+                    "method_not_allowed",
+                );
+            }
+            if request.header("transfer-encoding").is_some() {
+                stream.keep_alive = false;
+                return closed(
+                    write_simple(&mut stream, 400, "Bad Request", b"Bad request").await,
+                    "transfer_encoding",
+                );
+            }
+            if is_upload {
+                stream.keep_alive = false;
+                if request.header("content-length").is_none() {
+                    return closed(
+                        write_simple(&mut stream, 411, "Length Required", b"Length required").await,
+                        "missing_content_length",
+                    );
+                }
+            } else if request
+                .header("content-length")
+                .is_some_and(|value| value.trim() != "0")
+            {
+                stream.keep_alive = false;
+                return closed(
+                    write_simple(&mut stream, 400, "Bad Request", b"Bad request").await,
+                    "unsupported_content_length",
+                );
+            }
+            match route(
+                &mut stream,
+                &request,
+                peer_ip,
+                &controller,
+                &config,
+                &mut stop,
+            )
+            .await
+            {
+                Ok(()) => RequestAttempt {
+                    keep_alive: stream.keep_alive,
+                    error: None,
+                    transport: None,
+                },
+                Err(error) => {
+                    let reason = io_reason(&error);
+                    RequestAttempt {
+                        keep_alive: false,
+                        error: Some(reason),
+                        transport: Some(reason),
+                    }
+                }
+            }
         }
-        let config = controller.config();
-        if !config.allows(peer_ip) {
+        .await;
+        let outcome = if attempt.transport.is_some_and(|reason| reason == "timeout") {
+            RequestOutcome::TimedOut
+        } else if attempt.transport.is_some() {
+            if stream.response.status == 0 {
+                RequestOutcome::Failed
+            } else {
+                RequestOutcome::Aborted
+            }
+        } else {
+            RequestOutcome::Completed
+        };
+        if should_log_target(&request.target) {
+            let entry = request_entry(
+                &request,
+                peer_ip,
+                started_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, false),
+                started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                outcome,
+                attempt.error.unwrap_or_default(),
+                &stream.response,
+            );
+            if controller.request_log.record(entry).is_err() {
+                controller.log(
+                    LogLevel::Debug,
+                    "share.request_log.failed",
+                    &[("reason", "storage")],
+                );
+            }
+        }
+        if let Some(reason) = attempt.transport {
             controller.log(
                 LogLevel::Debug,
-                "share.request.denied",
-                &[("reason", "source_policy")],
+                "share.request.failed",
+                &[("reason", reason)],
             );
-            stream.keep_alive = false;
-            let _ = write_headers(&mut stream, 403, "Forbidden", &[], 0).await;
+        }
+        if !attempt.keep_alive {
             break;
         }
-        if request.target.len() > TARGET_LIMIT || !request.target.starts_with('/') {
-            stream.keep_alive = false;
-            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
-            break;
-        }
-        let is_upload = request.method == "POST" && request.target.starts_with("/api/upload/");
-        if request.method != "GET" && request.method != "HEAD" && !is_upload {
-            stream.keep_alive = false;
-            let _ = write_simple(
-                &mut stream,
-                405,
-                "Method Not Allowed",
-                b"Method not allowed",
-            )
-            .await;
-            break;
-        }
-        if request.header("transfer-encoding").is_some() {
-            stream.keep_alive = false;
-            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
-            break;
-        }
-        if is_upload {
-            stream.keep_alive = false;
-            if request.header("content-length").is_none() {
-                let _ = write_simple(&mut stream, 411, "Length Required", b"Length required").await;
-                break;
+    }
+}
+
+fn closed(result: io::Result<()>, reason: &'static str) -> RequestAttempt {
+    match result {
+        Ok(()) => RequestAttempt {
+            keep_alive: false,
+            error: Some(reason),
+            transport: None,
+        },
+        Err(error) => {
+            let reason = io_reason(&error);
+            RequestAttempt {
+                keep_alive: false,
+                error: Some(reason),
+                transport: Some(reason),
             }
-        } else if request
+        }
+    }
+}
+
+fn io_reason(error: &io::Error) -> &'static str {
+    if error.kind() == io::ErrorKind::TimedOut {
+        "timeout"
+    } else if matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::NotConnected
+    ) {
+        "connection_aborted"
+    } else {
+        "io"
+    }
+}
+
+fn should_log_target(target: &str) -> bool {
+    let path = target.split_once('?').map_or(target, |(path, _)| path);
+    path != "/api/heartbeat" && path != "/favicon.ico" && !path.starts_with("/assets/")
+}
+
+fn empty_request_entry(
+    peer: std::net::IpAddr,
+    started_at: String,
+    error: &'static str,
+    response: &ResponseTrace,
+) -> RequestLogEntry {
+    RequestLogEntry {
+        request_id: String::new(),
+        started_at,
+        method: String::new(),
+        protocol: "HTTP/1.1".into(),
+        target: String::new(),
+        status: response.status,
+        outcome: RequestOutcome::Failed,
+        duration_ms: 0,
+        source_ip: peer.to_string(),
+        user_agent: String::new(),
+        host: String::new(),
+        referer: String::new(),
+        accept_language: String::new(),
+        range: String::new(),
+        request_content_type: String::new(),
+        request_content_length: None,
+        response_content_type: response.content_type.clone(),
+        response_content_length: response.content_length,
+        share_id: String::new(),
+        share_path: String::new(),
+        error: error.into(),
+        headers: Vec::new(),
+    }
+}
+
+fn request_entry(
+    request: &Request,
+    peer: std::net::IpAddr,
+    started_at: String,
+    duration_ms: u64,
+    outcome: RequestOutcome,
+    error: &'static str,
+    response: &ResponseTrace,
+) -> RequestLogEntry {
+    let header = |name| request.header(name).unwrap_or_default().to_owned();
+    let headers = request
+        .headers
+        .iter()
+        .filter(|(name, _)| allowed_request_header(name))
+        .map(|(name, value)| RequestLogHeader {
+            name: name.clone(),
+            value: value.clone(),
+        })
+        .collect();
+    RequestLogEntry {
+        request_id: String::new(),
+        started_at,
+        method: request.method.clone(),
+        protocol: "HTTP/1.1".into(),
+        target: request.target.clone(),
+        status: response.status,
+        outcome,
+        duration_ms,
+        source_ip: peer.to_string(),
+        user_agent: header("user-agent"),
+        host: header("host"),
+        referer: header("referer"),
+        accept_language: header("accept-language"),
+        range: header("range"),
+        request_content_type: header("content-type"),
+        request_content_length: request
             .header("content-length")
-            .is_some_and(|value| value.trim() != "0")
-        {
-            stream.keep_alive = false;
-            let _ = write_simple(&mut stream, 400, "Bad Request", b"Bad request").await;
-            break;
-        }
-        let result = route(
-            &mut stream,
-            &request,
-            peer_ip,
-            &controller,
-            &config,
-            &mut stop,
-        )
-        .await;
-        if result.is_err() {
-            controller.log(LogLevel::Debug, "share.request.failed", &[("reason", "io")]);
-            break;
-        }
-        if !stream.keep_alive {
-            break;
-        }
+            .and_then(|value| value.trim().parse().ok()),
+        response_content_type: response.content_type.clone(),
+        response_content_length: response.content_length,
+        share_id: String::new(),
+        share_path: String::new(),
+        error: error.into(),
+        headers,
     }
 }
 #[derive(Clone, Copy)]
@@ -363,6 +582,13 @@ pub(super) async fn write_headers(
     headers: &[(&'static str, String)],
     length: u64,
 ) -> io::Result<()> {
+    stream.response.status = status;
+    stream.response.content_length = length;
+    stream.response.content_type = headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default();
     let mut output = format!("HTTP/1.1 {status} {reason}\r\n");
     output.push_str(if stream.keep_alive {
         "Connection: keep-alive\r\n"

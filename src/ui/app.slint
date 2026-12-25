@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { I18n, Theme } from "theme.slint";
 import { DeviceRow, NavPage, ThemeMode, Confirmation } from "models.slint";
-import { Button, Label, Surface } from "controls.slint";
+import { Button, Label, Surface, TipBubble, TipOverlay } from "controls.slint";
 import { Sidebar } from "sidebar.slint";
 import { SearchOverlay } from "search.slint";
 import { HomePage } from "../pages/home/page.slint";
@@ -35,9 +35,9 @@ import { Strings, StringsPage, StringsFrequency } from "../tools/text/strings/pa
 import { MarkdownTool, MarkdownPage } from "../tools/text/markdown/page.slint";
 import { MarkdownBlock, MarkdownRun } from "markdown.slint";
 import { ApiWorkbench, ApiPage, ApiTab, ApiNode, ApiRow, ApiField } from "../tools/network/api/page.slint";
-import { FileShare, FileSharePage, ShareRow, ShareEndpoint, ShareTransfer } from "../tools/network/file_share/page.slint";
+import { FileShare, FileSharePage, ShareRow, ShareEndpoint, ShareTransfer, ShareRequestLog, ShareLogDetailRow } from "../tools/network/file_share/page.slint";
 export { ApiWorkbench, ApiTab, ApiNode, ApiRow, ApiField }
-export { FileShare, ShareRow, ShareEndpoint, ShareTransfer }
+export { FileShare, ShareRow, ShareEndpoint, ShareTransfer, ShareRequestLog, ShareLogDetailRow }
 export { Strings, StringsFrequency }
 export { MarkdownTool, MarkdownBlock, MarkdownRun }
 export { Gzip, Lorem }
@@ -120,6 +120,7 @@ export component AppWindow inherits Window {
 
     // 首次加载直接展示首页，切页时只让新内容入场，焦点立即移出旧页
     changed page => {
+        TipOverlay.text = "";
         shortcuts.focus();
         if root.previous-page != "" && root.previous-page != root.page.id {
             root.entering-page = false;
@@ -139,6 +140,7 @@ export component AppWindow inherits Window {
     }
     function show-search() {
         if (root.dialog == Confirmation.none && !search.is-open) {
+            TipOverlay.text = "";
             root.query("");
             root.search-revision += 1;
             root.search-progress = 0;
@@ -264,6 +266,11 @@ export component AppWindow inherits Window {
             color: Theme.canvas;
         }
     }
+    if TipOverlay.text != "" : TipBubble {
+        x: clamp(TipOverlay.x, 8px, max(8px, root.width - self.width - 8px));
+        y: clamp(TipOverlay.y + 20px, 8px, max(8px, root.height - self.height - 8px));
+        text: TipOverlay.text;
+    }
     search := PopupWindow {
         x: 0;
         y: 0;
@@ -281,6 +288,7 @@ export component AppWindow inherits Window {
         }
     }
     changed dialog => {
+        TipOverlay.text = "";
         if (root.dialog != Confirmation.none) {
             if (search.is-open) { search.close(); }
             if (!confirmation.is-open) { confirmation.show(); }

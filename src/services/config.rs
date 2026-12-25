@@ -535,6 +535,8 @@ pub struct FileShareSettings {
     pub upload_file_bytes: u64,
     #[serde(default = "default_upload_concurrency")]
     pub upload_concurrency: u8,
+    #[serde(default = "default_share_log_limit")]
+    pub log_limit: usize,
     pub shares: Vec<SharedPath>,
 }
 
@@ -546,6 +548,8 @@ pub struct SharedPath {
     pub kind: SharedPathKind,
     #[serde(default)]
     pub upload_enabled: bool,
+    #[serde(default = "default_share_enabled")]
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -565,6 +569,7 @@ impl Default for FileShareSettings {
             upload_allowed_cidrs: Vec::new(),
             upload_file_bytes: default_upload_file_bytes(),
             upload_concurrency: default_upload_concurrency(),
+            log_limit: default_share_log_limit(),
             shares: Vec::new(),
         }
     }
@@ -576,6 +581,14 @@ const fn default_upload_file_bytes() -> u64 {
 
 const fn default_upload_concurrency() -> u8 {
     3
+}
+
+const fn default_share_log_limit() -> usize {
+    200
+}
+
+const fn default_share_enabled() -> bool {
+    true
 }
 
 impl FileShareSettings {
@@ -606,6 +619,10 @@ impl FileShareSettings {
         }
         if !(1..=16).contains(&self.upload_concurrency) {
             self.upload_concurrency = default_upload_concurrency();
+            invalid = true;
+        }
+        if !matches!(self.log_limit, 200 | 500 | 1000) {
+            self.log_limit = default_share_log_limit();
             invalid = true;
         }
         let mut ids = std::collections::HashSet::new();

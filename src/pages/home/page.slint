@@ -1,7 +1,7 @@
 import { Icons, Icon } from "../../ui/icons.slint";
 import { ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
-import { Action, Label, IconButton, Surface } from "../../ui/controls.slint";
+import { Action, Label, IconButton, Surface, ValueCell } from "../../ui/controls.slint";
 import { DeviceRow } from "../../ui/models.slint";
 
 component Skeleton inherits Rectangle {
@@ -47,22 +47,6 @@ component Summary inherits Action {
         text: root.value == "" ? "…" : root.value;
         font-weight: Theme.weight-strong;
         font-size: parent.width < 260px ? 18px : 20px;
-    }
-}
-
-component Cell inherits Action {
-    in property <string> value;
-    in property <bool> main-value;
-    label: value;
-    tip: value;
-    enabled: value != "—" && value != "" && value != "…";
-    Label {
-        x: 6px;
-        width: parent.width - 12px;
-        text: root.value;
-        font-size: root.main-value ? Theme.type-value : Theme.type-body;
-        color: root.main-value ? Theme.body : Theme.secondary;
-        accessible-role: none;
     }
 }
 
@@ -120,7 +104,7 @@ component Record inherits Rectangle {
             width: root.unit * root.device.skeleton-third;
         }
     }
-    for column in 3 : Cell {
+    for column in 3 : ValueCell {
         x: root.offset + (column == 0 ? 0 : column + 1) * root.unit;
         width: column == 0 ? (root.device.second == "" ? 4 : 2) * root.unit
              : column == 1 && root.last == "" ? 2 * root.unit : root.unit;

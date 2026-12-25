@@ -2,6 +2,12 @@ import { ScrollView } from "std-widgets.slint";
 import { Icon, Chevron } from "icons.slint";
 import { Theme } from "theme.slint";
 
+export global TipOverlay {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
 export component Label inherits Text {
     font-size: Theme.type-body;
     color: Theme.body;
@@ -14,6 +20,23 @@ export component Surface inherits Rectangle {
     border-width: 1px;
     border-radius: 6px;
     background: Theme.card;
+}
+
+export component TipBubble inherits Rectangle {
+    in property <string> text;
+    width: min(520px, hint.preferred-width + 20px);
+    height: hint.preferred-height + 12px;
+    border-width: 1px;
+    border-radius: 4px;
+    border-color: Theme.control;
+    background: Theme.card;
+    hint := Text {
+        text: root.text;
+        color: Theme.ink;
+        font-size: 13px;
+        wrap: word-wrap;
+        width: max(0px, parent.width - 20px);
+    }
 }
 
 // 鼠标、键盘、屏幕阅读器共用一个触发入口
@@ -78,21 +101,74 @@ export component Action inherits Rectangle {
             return reject;
         }
     }
-    if root.tip != "": Tooltip {
-        Rectangle {
-            width: min(520px, hint.preferred-width + 20px);
-            height: hint.preferred-height + 12px;
-            border-width: 1px;
-            border-radius: 4px;
-            border-color: Theme.control;
-            background: Theme.card;
-            hint := Text {
-                text: root.tip;
-                color: Theme.ink;
-                font-size: 13px;
-                wrap: word-wrap;
-                width: max(0px, parent.width - 20px);
+    if root.tip != "": Tooltip { TipBubble { text: root.tip; } }
+}
+
+// 首页与详细日志共用字段复制和单层悬浮提示，不继承 Action 的整块悬浮底色
+export component ValueCell inherits Rectangle {
+    in property <string> value;
+    in property <bool> main-value;
+    in property <bool> enabled: root.value != "—" && root.value != "" && root.value != "…";
+    in property <color> value-color: root.main-value ? Theme.body : Theme.secondary;
+    out property <bool> hovered: area.has-hover;
+    out property <bool> focused: keys.has-focus;
+    private property <length> shown-x;
+    private property <length> shown-y;
+    private property <bool> tip-showing;
+    callback clicked();
+    callback right-clicked();
+    accessible-role: button;
+    accessible-label: root.value;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: keys;
+    Label {
+        x: 6px;
+        width: parent.width - 12px;
+        text: root.value;
+        font-size: root.main-value ? Theme.type-value : Theme.type-body;
+        color: root.value-color;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.right-clicked();
             }
+        }
+    }
+    tip-delay := Timer {
+        interval: 500ms;
+        running: root.hovered && root.enabled && !root.tip-showing;
+        triggered => {
+            root.tip-showing = true;
+            root.shown-x = area.absolute-position.x + area.mouse-x;
+            root.shown-y = area.absolute-position.y + area.mouse-y;
+            TipOverlay.text = root.value;
+            TipOverlay.x = root.shown-x;
+            TipOverlay.y = root.shown-y;
+        }
+    }
+    changed hovered => {
+        if (!root.hovered) {
+            root.tip-showing = false;
+            if (TipOverlay.x == root.shown-x && TipOverlay.y == root.shown-y) {
+                TipOverlay.text = "";
+            }
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        width: 0;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
         }
     }
 }

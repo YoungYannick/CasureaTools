@@ -7,8 +7,8 @@ use crate::{
 use crate::{Confirmation, ThemeMode};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel};
-use std::path::Path;
 use std::time::Duration;
+use std::{cell::RefCell, path::Path, rc::Rc};
 
 mod about;
 mod api;
@@ -71,6 +71,43 @@ fn click(app: &AppWindow, x: f32, y: f32) {
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
     slint::platform::update_timers_and_animations();
+}
+
+fn drag(app: &AppWindow, from: (f32, f32), to: (f32, f32)) {
+    let window = app.window();
+    let button = PointerEventButton::Left;
+    let start = slint::LogicalPosition::new(from.0, from.1);
+    let end = slint::LogicalPosition::new(to.0, to.1);
+    window.dispatch_event(WindowEvent::PointerMoved { position: start });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: start,
+        button,
+    });
+    window.dispatch_event(WindowEvent::PointerMoved { position: end });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: end,
+        button,
+    });
+    slint::platform::update_timers_and_animations();
+}
+
+fn hover(app: &AppWindow, x: f32, y: f32) {
+    let position = slint::LogicalPosition::new(x, y);
+    app.window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    slint::platform::update_timers_and_animations();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(600));
+    slint::platform::update_timers_and_animations();
+}
+
+fn dark_pixels(app: &AppWindow, left: usize, top: usize, right: usize, bottom: usize) -> usize {
+    let snapshot = app.window().take_snapshot().unwrap();
+    let stride = snapshot.width() as usize * 4;
+    let bytes = snapshot.as_bytes();
+    (top..bottom)
+        .flat_map(|row| (left..right).map(move |column| row * stride + column * 4))
+        .filter(|offset| bytes[*offset] < 150)
+        .count()
 }
 
 fn right_click(app: &AppWindow, x: f32, y: f32) {
@@ -891,19 +928,85 @@ fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::Jobs) {
                 app.window().request_redraw();
                 capture(app, &name);
                 if variant == "zh-light" {
+                    let neutral = slint::LogicalPosition::new(760., 300.);
+                    click(app, 370., 512.);
+                    app.window().request_redraw();
+                    assert!(
+                        dark_pixels(app, 274, 538, 370, 568) > 40,
+                        "请求方式下拉应显示可见的选项文字"
+                    );
+                    capture(app, "file_share-log-method-menu-zh-light");
+                    click(app, 300., 512.);
+                    assert_eq!(
+                        app.global::<crate::FileShare>().get_log_method(),
+                        "GET",
+                        "点击请求方式选项后应切换筛选值"
+                    );
+                    populate_file_share_preview(app, false);
+                    click(app, 490., 512.);
+                    app.window().request_redraw();
+                    assert!(
+                        dark_pixels(app, 406, 538, 490, 568) > 40,
+                        "状态码下拉应显示可见的选项文字"
+                    );
+                    capture(app, "file_share-log-status-menu-zh-light");
+                    click(app, 430., 512.);
+                    assert_eq!(
+                        app.global::<crate::FileShare>().get_log_status(),
+                        "200",
+                        "点击状态码选项后应切换筛选值"
+                    );
+                    populate_file_share_preview(app, false);
+                    app.window()
+                        .dispatch_event(WindowEvent::PointerMoved { position: neutral });
+                    slint::platform::update_timers_and_animations();
+                    let before = app.window().take_snapshot().unwrap();
+                    drag(app, (347., 544.), (407., 544.));
+                    app.window()
+                        .dispatch_event(WindowEvent::PointerMoved { position: neutral });
+                    app.window().request_redraw();
+                    let after = app.window().take_snapshot().unwrap();
+                    capture(app, "file_share-log-resized-zh-light");
+                    let changed = |top: usize, bottom: usize| {
+                        (top..bottom)
+                            .flat_map(|row| {
+                                let offset = row * before.width() as usize * 4;
+                                (340..430).map(move |column| offset + column * 4)
+                            })
+                            .filter(|offset| {
+                                before.as_bytes()[*offset..*offset + 4]
+                                    != after.as_bytes()[*offset..*offset + 4]
+                            })
+                            .count()
+                    };
+                    assert!(changed(532, 558) > 20, "拖动列宽后表头应同步变宽");
+                    assert!(changed(558, 642) > 20, "拖动列宽后日志行应与表头同步");
                     let state = app.global::<crate::FileShare>();
+                    state.set_status(1);
+                    state.set_active_downloads(0);
+                    hover(app, 800., 607.);
+                    app.window().request_redraw();
+                    capture(app, "file_share-log-tip-zh-light");
+                    app.window()
+                        .dispatch_event(WindowEvent::PointerMoved { position: neutral });
+                    slint::platform::update_timers_and_animations();
+                    state.set_status(2);
+                    state.set_active_downloads(2);
+
                     state.set_edit_name("项目资料".into());
                     state.set_edit_path(r"D:\Workspace\Shared\项目资料".into());
                     state.set_edit_kind("目录".into());
                     state.set_edit_error("".into());
                     state.set_edit_can_upload(true);
                     state.set_edit_upload_enabled(true);
+                    state.set_edit_enabled(true);
                     state.set_edit_open(true);
                     app.window().request_redraw();
                     capture(app, "file_share-edit-zh-light");
                     state.set_edit_open(false);
                     state.set_edit_can_upload(false);
                     state.set_edit_upload_enabled(false);
+                    state.set_edit_enabled(false);
                     state.set_upload_enabled(true);
                     state.set_upload_allowed_text("192.168.1.0/24\nfd12::/64".into());
                     state.set_upload_max_mib_text("1024".into());
@@ -913,6 +1016,61 @@ fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::Jobs) {
                     app.window().request_redraw();
                     capture(app, "file_share-upload-zh-light");
                     state.set_upload_open(false);
+                    state.set_log_detail_open(true);
+                    app.window().request_redraw();
+                    capture(app, "file_share-log-detail-zh-light");
+                    state.set_status(1);
+                    state.set_active_downloads(0);
+                    let detail_pointer = slint::LogicalPosition::new(700., 423.);
+                    app.window().dispatch_event(WindowEvent::PointerMoved {
+                        position: detail_pointer,
+                    });
+                    slint::platform::update_timers_and_animations();
+                    let waiting = app.window().take_snapshot().unwrap();
+                    let border_offset = 450 * waiting.width() as usize * 4 + 700 * 4;
+                    assert_eq!(
+                        waiting.as_bytes()[border_offset..border_offset + 4],
+                        [0xfc, 0xfc, 0xfc, 0xff],
+                        "详细日志字段悬浮后不应立即显示提示"
+                    );
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(600));
+                    slint::platform::update_timers_and_animations();
+                    let tip = app.window().take_snapshot().unwrap();
+                    let hover_offset = 440 * tip.width() as usize * 4 + 690 * 4;
+                    assert_eq!(
+                        tip.as_bytes()[hover_offset..hover_offset + 4],
+                        [0xfc, 0xfc, 0xfc, 0xff],
+                        "详细日志字段悬浮时不应露出内置 ToolTipImpl 的浅灰底板"
+                    );
+                    assert_eq!(
+                        tip.as_bytes()[border_offset..border_offset + 4],
+                        [0x89, 0x89, 0x89, 0xff],
+                        "详细日志字段悬浮片刻后应显示单个白色气泡"
+                    );
+                    app.window().request_redraw();
+                    capture(app, "file_share-log-detail-tip-zh-light");
+                    app.window()
+                        .dispatch_event(WindowEvent::PointerMoved { position: neutral });
+                    slint::platform::update_timers_and_animations();
+                    state.set_status(2);
+                    state.set_active_downloads(2);
+                    let copied = Rc::new(RefCell::new(String::new()));
+                    app.global::<crate::Tools>().on_copy({
+                        let copied = copied.clone();
+                        move |value| *copied.borrow_mut() = value.to_string()
+                    });
+                    click(app, 650., 214.);
+                    assert_eq!(*copied.borrow(), "req-1");
+                    app.global::<crate::Tools>().on_copy(|_| {});
+                    state.set_log_detail_open(false);
+                    state.set_status(0);
+                    state.set_endpoint_rows(crate::tools::model(vec![]));
+                    state.set_transfers(crate::tools::model(vec![]));
+                    state.set_visitors(0);
+                    state.set_active_downloads(0);
+                    state.set_message("".into());
+                    app.window().request_redraw();
+                    capture(app, "file_share-stopped-zh-light");
                 }
             } else {
                 snapshot(app, &name);
@@ -1496,6 +1654,184 @@ fn populate_file_share_preview(app: &AppWindow, english: bool) {
             kind: label("下载", "Download").into(),
         },
     ]));
+    state.set_log_methods(crate::tools::model(vec![
+        "".into(),
+        "GET".into(),
+        "POST".into(),
+        "PUT".into(),
+        "PATCH".into(),
+        "DELETE".into(),
+        "HEAD".into(),
+        "OPTIONS".into(),
+    ]));
+    state.set_log_method("".into());
+    state.set_log_statuses(crate::tools::model(vec![
+        "".into(),
+        "200".into(),
+        "206".into(),
+        "400".into(),
+        "403".into(),
+        "404".into(),
+        "405".into(),
+        "500".into(),
+    ]));
+    state.set_log_status("".into());
+    state.set_log_limits(crate::tools::model(vec![
+        "200".into(),
+        "500".into(),
+        "1000".into(),
+    ]));
+    state.set_log_limit_index(0);
+    state.set_log_query("".into());
+    state.set_log_count("5 / 200".into());
+    let log = |id: &str,
+               time: &str,
+               method: &str,
+               status: &str,
+               status_code: i32,
+               source: &str,
+               target: &str,
+               duration: &str,
+               outcome: &str| {
+        crate::ShareRequestLog {
+            id: id.into(),
+            time: time.into(),
+            method: method.into(),
+            status: status.into(),
+            status_code,
+            source: source.into(),
+            target: target.into(),
+            duration: duration.into(),
+            outcome: outcome.into(),
+        }
+    };
+    state.set_request_logs(crate::tools::model(vec![
+        log(
+            "req-1",
+            "14:36:18.421",
+            "GET",
+            "200",
+            200,
+            "192.168.1.42",
+            "/view/docs/项目资料/年度报告.pdf",
+            "18 ms",
+            label("已完成", "Completed"),
+        ),
+        log(
+            "req-2",
+            "14:36:16.097",
+            "POST",
+            "201",
+            201,
+            "192.168.1.31",
+            "/api/upload/docs/交付文档?name=最终清单.xlsx",
+            "42 ms",
+            label("已完成", "Completed"),
+        ),
+        log(
+            "req-3",
+            "14:36:12.540",
+            "HEAD",
+            "206",
+            206,
+            "192.168.1.18",
+            "/d/docs/演示/产品视频.mp4",
+            "4 ms",
+            label("已完成", "Completed"),
+        ),
+        log(
+            "req-4",
+            "14:36:08.113",
+            "GET",
+            "404",
+            404,
+            "192.168.1.24",
+            "/view/docs/已移除目录/旧文件.txt",
+            "6 ms",
+            label("已完成", "Completed"),
+        ),
+        log(
+            "req-5",
+            "14:36:03.806",
+            "GET",
+            "403",
+            403,
+            "203.0.113.8",
+            "/",
+            "2 ms",
+            label("已完成", "Completed"),
+        ),
+    ]));
+    let section = |label: &str| crate::ShareLogDetailRow {
+        kind: 0,
+        label: label.into(),
+        value: "".into(),
+        tone: 0,
+    };
+    let field = |label: &str, value: &str, tone| crate::ShareLogDetailRow {
+        kind: 1,
+        label: label.into(),
+        value: value.into(),
+        tone,
+    };
+    let detail_rows = vec![
+        section("请求信息"),
+        field("请求 ID", "req-1", 0),
+        field("请求时间", "2026-12-24T14:36:18.421+08:00", 0),
+        field("请求方式", "GET", 0),
+        field("协议", "HTTP/1.1", 0),
+        field(
+            "请求地址",
+            "/view/docs/项目资料/年度报告.pdf?from=web&name=2026年度华东区域渠道合作方案最终发布版.pdf",
+            0,
+        ),
+        field("响应状态", "200", 1),
+        field("结果", label("已完成", "Completed"), 0),
+        field("耗时", "18 ms", 0),
+        field("错误", "—", 0),
+        section("客户端信息"),
+        field("来源 IP", "192.168.1.42", 0),
+        field(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            0,
+        ),
+        field("Host", "192.168.1.20:8080", 0),
+        field("Referer", "http://192.168.1.20:8080/view/docs/项目资料/", 0),
+        field("Accept-Language", "zh-CN,zh;q=0.9", 0),
+        field("Range", "bytes=0-1048575", 0),
+        section("HTTP 信息"),
+        field("请求 Content-Type", "—", 0),
+        field("请求长度", "—", 0),
+        field("响应 Content-Type", "application/pdf", 0),
+        field("响应长度", "1048576 B", 0),
+        section("共享项"),
+        field("共享项 ID", "docs", 0),
+        field("共享项名称", "项目资料", 0),
+        field("相对路径", "项目资料/年度报告.pdf", 0),
+        section("请求头"),
+        field("host", "192.168.1.20:8080", 0),
+        field("user-agent", "Mozilla/5.0", 0),
+        field("range", "bytes=0-1048575", 0),
+    ];
+    let mut detail_text = String::new();
+    for row in &detail_rows {
+        if row.kind == 0 {
+            if !detail_text.is_empty() {
+                detail_text.push('\n');
+            }
+            detail_text.push_str(&row.label);
+            detail_text.push('\n');
+        } else {
+            detail_text.push_str(&row.label);
+            detail_text.push_str(": ");
+            detail_text.push_str(&row.value);
+            detail_text.push('\n');
+        }
+    }
+    state.set_log_detail_text(detail_text.trim_end().to_owned().into());
+    state.set_log_detail_rows(crate::tools::model(detail_rows));
+    state.set_log_detail_open(false);
 }
 
 fn clear_file_share_preview(app: &AppWindow) {
@@ -1510,4 +1846,11 @@ fn clear_file_share_preview(app: &AppWindow) {
     state.set_endpoint_rows(crate::tools::model(vec![]));
     state.set_shares(crate::tools::model(vec![]));
     state.set_transfers(crate::tools::model(vec![]));
+    state.set_request_logs(crate::tools::model(vec![]));
+    state.set_log_method("".into());
+    state.set_log_status("".into());
+    state.set_log_query("".into());
+    state.set_log_detail_open(false);
+    state.set_log_detail_text("".into());
+    state.set_log_detail_rows(crate::tools::model(vec![]));
 }

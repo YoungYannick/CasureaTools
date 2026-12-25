@@ -1,11 +1,17 @@
 use super::{config::LogLevel, path_service::Paths};
 use chrono::Local;
-use std::fs::OpenOptions;
-use std::io::{self, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU8, Ordering},
 };
+
+const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_LOG_BYTES_USIZE: usize = 2 * 1024 * 1024;
+const HISTORY_FILES: usize = 4;
+const TRUNCATED_SUFFIX: &str = " [truncated]\n";
 
 struct Shared {
     paths: Paths,
@@ -68,12 +74,125 @@ impl Logger {
             line.push_str(&value);
         }
         line.push('\n');
-        OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(path)?
-            .write_all(line.as_bytes())
+        let line = limit_line(line);
+        append_line(&self.0.paths, &path, &line)
     }
+}
+
+fn append_line(paths: &Paths, path: &Path, line: &str) -> io::Result<()> {
+    debug_assert!(line.len() <= MAX_LOG_BYTES_USIZE);
+    let current_size = match fs::metadata(path) {
+        Ok(metadata) => metadata.len(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error),
+    };
+    if should_rotate(current_size, line.len()) {
+        rotate(paths, path)?;
+    }
+    OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)?
+        .write_all(line.as_bytes())
+}
+
+fn should_rotate(current_size: u64, next_line_size: usize) -> bool {
+    current_size > 0
+        && (current_size >= MAX_LOG_BYTES
+            || current_size.saturating_add(next_line_size as u64) > MAX_LOG_BYTES)
+}
+
+fn rotate(paths: &Paths, path: &Path) -> io::Result<()> {
+    for index in 1..=HISTORY_FILES {
+        paths.check_file(&history_path(path, index))?;
+    }
+
+    let oldest = history_path(path, HISTORY_FILES);
+    match fs::remove_file(&oldest) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    for index in (2..=HISTORY_FILES).rev() {
+        let from = history_path(path, index - 1);
+        let to = history_path(path, index);
+        match fs::rename(&from, &to) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+
+    let size = match fs::metadata(path) {
+        Ok(metadata) => metadata.len(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if size == 0 {
+        return Ok(());
+    }
+
+    let first_history = history_path(path, 1);
+    if size <= MAX_LOG_BYTES {
+        fs::rename(path, first_history)?;
+    } else {
+        // 旧版本可能已经留下超过单文件上限的日志，只保留末尾可读内容再清空当前文件
+        fs::write(&first_history, read_tail(path)?)?;
+        OpenOptions::new().write(true).truncate(true).open(path)?;
+    }
+    Ok(())
+}
+
+fn history_path(path: &Path, index: usize) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(format!(".{index}"));
+    PathBuf::from(name)
+}
+
+fn read_tail(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    file.seek(SeekFrom::Start(size.saturating_sub(MAX_LOG_BYTES)))?;
+    let mut tail = Vec::new();
+    file.take(MAX_LOG_BYTES).read_to_end(&mut tail)?;
+
+    // 丢弃从行中间截入的首行片段，避免把半个 UTF-8 字符或残缺字段留给后续轮转
+    let start = tail
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map_or(0, |index| index + 1);
+    let candidate = if start < tail.len() {
+        &tail[start..]
+    } else {
+        &tail
+    };
+    let mut normalized = String::from_utf8_lossy(candidate).into_owned().into_bytes();
+    truncate_utf8(&mut normalized, MAX_LOG_BYTES_USIZE);
+    Ok(normalized)
+}
+
+fn limit_line(mut line: String) -> String {
+    if line.len() <= MAX_LOG_BYTES_USIZE {
+        return line;
+    }
+    let mut end = MAX_LOG_BYTES_USIZE - TRUNCATED_SUFFIX.len();
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    line.truncate(end);
+    line.push_str(TRUNCATED_SUFFIX);
+    line
+}
+
+fn truncate_utf8(bytes: &mut Vec<u8>, limit: usize) {
+    if bytes.len() <= limit {
+        return;
+    }
+    let mut end = limit;
+    while end > 0 && std::str::from_utf8(&bytes[..end]).is_err() {
+        end -= 1;
+    }
+    bytes.truncate(end);
 }
 
 #[cfg(test)]
@@ -82,8 +201,22 @@ mod tests {
     use crate::services::path_service::fixture;
     use std::{fs, thread};
 
+    fn log_path(paths: &Paths) -> PathBuf {
+        paths.logs.join("CasureaTools.log")
+    }
+
     fn contents(paths: &Paths) -> String {
-        fs::read_to_string(paths.logs.join("CasureaTools.log")).unwrap()
+        fs::read_to_string(log_path(paths)).unwrap()
+    }
+
+    fn fill_log(path: &Path, generation: usize) {
+        let marker = format!("generation={generation}\n");
+        let target = MAX_LOG_BYTES_USIZE - 8;
+        fs::write(
+            path,
+            format!("{marker}{}", "x".repeat(target - marker.len())),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -157,5 +290,67 @@ mod tests {
             assert!(line.contains("[Info] test.concurrent count=\""));
             assert!(line.ends_with("reason=\"line\\n[Error] forged\\r\\t\\\"\""));
         }
+    }
+
+    #[test]
+    fn rotation_keeps_five_bounded_files_and_discards_the_oldest() {
+        let (_dir, paths) = fixture();
+        let logger = Logger::new(paths.clone(), LogLevel::Info);
+        let path = log_path(&paths);
+
+        for generation in 0..6 {
+            fill_log(&path, generation);
+            logger.write(LogLevel::Info, "test.rotate", &[]).unwrap();
+        }
+
+        assert!(contents(&paths).contains("[Info] test.rotate"));
+        assert!(
+            fs::read_to_string(history_path(&path, 4))
+                .unwrap()
+                .starts_with("generation=2\n")
+        );
+        assert!(!history_path(&path, 5).exists());
+        let mut total = 0;
+        for path in std::iter::once(log_path(&paths))
+            .chain((1..=HISTORY_FILES).map(|index| history_path(&log_path(&paths), index)))
+        {
+            let metadata = fs::metadata(path).unwrap();
+            assert!(metadata.len() <= MAX_LOG_BYTES);
+            total += metadata.len();
+        }
+        assert!(total <= MAX_LOG_BYTES * (HISTORY_FILES as u64 + 1));
+        assert!(total <= 10 * 1024 * 1024);
+    }
+
+    #[test]
+    fn oversized_legacy_log_is_trimmed_before_the_next_line() {
+        let (_dir, paths) = fixture();
+        let logger = Logger::new(paths.clone(), LogLevel::Info);
+        let path = log_path(&paths);
+        let mut legacy = "legacy\n".repeat(MAX_LOG_BYTES_USIZE / 7 + 200);
+        legacy.push_str("legacy-latest\n");
+        fs::write(&path, legacy).unwrap();
+
+        logger
+            .write(LogLevel::Info, "test.after_legacy", &[])
+            .unwrap();
+
+        let current = contents(&paths);
+        assert_eq!(current.lines().count(), 1);
+        assert!(current.contains("[Info] test.after_legacy"));
+        let history = fs::read(history_path(&path, 1)).unwrap();
+        assert!(history.len() <= MAX_LOG_BYTES_USIZE);
+        assert!(std::str::from_utf8(&history).is_ok());
+        assert!(history.ends_with(b"legacy-latest\n"));
+        assert!(!history_path(&path, 2).exists());
+    }
+
+    #[test]
+    fn oversized_lines_are_truncated_on_a_utf8_boundary() {
+        let line = format!("header 中{}\n", "中".repeat(MAX_LOG_BYTES_USIZE / 3));
+        let limited = limit_line(line);
+        assert!(limited.len() <= MAX_LOG_BYTES_USIZE);
+        assert!(limited.ends_with(TRUNCATED_SUFFIX));
+        assert!(std::str::from_utf8(limited.as_bytes()).is_ok());
     }
 }

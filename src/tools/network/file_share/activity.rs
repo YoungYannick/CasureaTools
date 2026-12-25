@@ -202,7 +202,10 @@ impl Activity {
                 if transfer.kind == TransferKind::Upload {
                     !config.allows_upload(transfer.peer, &transfer.share_id)
                 } else {
-                    !config.allows(transfer.peer) || config.share(&transfer.share_id).is_none()
+                    !config.allows(transfer.peer)
+                        || config
+                            .share(&transfer.share_id)
+                            .is_none_or(|share| !share.enabled)
                 }
             })
             .map(|(id, _)| *id)
@@ -380,6 +383,7 @@ mod tests {
                 path: "unused".into(),
                 kind: SharedPathKind::Directory,
                 upload_enabled: false,
+                enabled: true,
             }],
             ..FileShareSettings::default()
         };
@@ -399,6 +403,11 @@ mod tests {
             .unwrap();
         activity.revoke(&RuntimeConfig::from_settings(&settings));
         assert!(!transfer.cancel.load(Ordering::Acquire));
+
+        let mut disabled = settings.clone();
+        disabled.shares[0].enabled = false;
+        activity.revoke(&RuntimeConfig::from_settings(&disabled));
+        assert!(transfer.cancel.load(Ordering::Acquire));
         activity.stop();
     }
 }

@@ -14,6 +14,7 @@ pub struct Share {
     pub path: PathBuf,
     pub kind: SharedPathKind,
     pub upload_enabled: bool,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -25,6 +26,7 @@ pub struct RuntimeConfig {
     pub upload_allowed: Vec<Cidr>,
     pub upload_file_bytes: u64,
     pub upload_concurrency: u8,
+    pub log_limit: usize,
     pub shares: Vec<Share>,
 }
 
@@ -70,6 +72,7 @@ impl RuntimeConfig {
                 path: PathBuf::from(&share.path),
                 kind: share.kind,
                 upload_enabled: share.kind == SharedPathKind::Directory && share.upload_enabled,
+                enabled: share.enabled,
             });
         }
         Self {
@@ -94,6 +97,11 @@ impl RuntimeConfig {
             } else {
                 3
             },
+            log_limit: if matches!(settings.log_limit, 200 | 500 | 1000) {
+                settings.log_limit
+            } else {
+                200
+            },
             shares,
         }
     }
@@ -108,8 +116,14 @@ impl RuntimeConfig {
         self.shares.iter().find(|share| share.id == id)
     }
 
+    pub fn enabled_share(&self, id: &str) -> Option<&Share> {
+        self.shares
+            .iter()
+            .find(|share| share.id == id && share.enabled)
+    }
+
     pub fn allows_upload(&self, address: IpAddr, share_id: &str) -> bool {
-        let Some(share) = self.share(share_id) else {
+        let Some(share) = self.enabled_share(share_id) else {
             return false;
         };
         self.allows(address)
@@ -135,6 +149,7 @@ impl RuntimeConfig {
                 .collect(),
             upload_file_bytes: self.upload_file_bytes,
             upload_concurrency: self.upload_concurrency,
+            log_limit: self.log_limit,
             shares: self
                 .shares
                 .iter()
@@ -144,6 +159,7 @@ impl RuntimeConfig {
                     path: share.path.to_string_lossy().into_owned(),
                     kind: share.kind,
                     upload_enabled: share.upload_enabled,
+                    enabled: share.enabled,
                 })
                 .collect(),
         }
@@ -304,6 +320,7 @@ mod tests {
                 path: "unused".into(),
                 kind: SharedPathKind::Directory,
                 upload_enabled: true,
+                enabled: true,
             }],
             ..FileShareSettings::default()
         };
@@ -319,5 +336,9 @@ mod tests {
         config.shares[0].upload_enabled = true;
         config.shares[0].kind = SharedPathKind::File;
         assert!(!config.allows_upload(local, "docs"));
+        config.shares[0].kind = SharedPathKind::Directory;
+        config.shares[0].enabled = false;
+        assert!(!config.allows_upload(local, "docs"));
+        assert!(config.enabled_share("docs").is_none());
     }
 }

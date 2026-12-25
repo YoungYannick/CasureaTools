@@ -170,12 +170,14 @@ mod tests {
             port,
             allow_external: true,
             trusted_cidrs: vec!["192.168.9.0/24".into()],
+            log_limit: 500,
             shares: vec![SharedPath {
                 id: "stable-id".into(),
                 name: name.into(),
                 path: r"D:\不存在但保留的引用".into(),
                 kind: SharedPathKind::Directory,
                 upload_enabled: false,
+                enabled: true,
             }],
             ..FileShareSettings::default()
         }
@@ -195,6 +197,19 @@ mod tests {
                 .unwrap_or_default()
                 .contains("stable-id")
         );
+    }
+
+    #[test]
+    fn display_log_limit_round_trips_every_dropdown_choice() {
+        let (_dir, paths) = fixture();
+        for (index, limit) in [200, 500, 1000].into_iter().enumerate() {
+            let mut value = settings(9080 + index as u16, "日志");
+            value.log_limit = limit;
+            save(&paths, &value).unwrap();
+            let (loaded, warning) = load(&paths).unwrap();
+            assert!(warning.is_none());
+            assert_eq!(loaded.log_limit, limit);
+        }
     }
 
     #[test]
@@ -240,6 +255,8 @@ mod tests {
         assert!(loaded.upload_allowed_cidrs.is_empty());
         assert_eq!(loaded.upload_file_bytes, 1024 * 1024 * 1024);
         assert_eq!(loaded.upload_concurrency, 3);
+        assert_eq!(loaded.log_limit, 200);
         assert!(!loaded.shares[0].upload_enabled);
+        assert!(loaded.shares[0].enabled);
     }
 }
