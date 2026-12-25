@@ -14,7 +14,7 @@ mod assets;
 mod directory;
 mod preview;
 
-pub(super) use assets::{SCRIPT, STYLE};
+pub(super) use assets::{SCRIPT, STYLE, fingerprint};
 pub(super) use directory::directory_page;
 pub(super) use preview::{media_preview_page, text_preview_page, unsupported_preview_page};
 
@@ -370,11 +370,15 @@ pub(super) fn home_page(config: &RuntimeConfig, text: WebText<'_>) -> PageData {
 
 pub(super) fn spa_shell(text: WebText<'_>) -> Vec<u8> {
     let version = env!("CTS_VERSION");
+    let style_version = format!("{version}-{}", fingerprint(STYLE.as_bytes()));
+    let script_version = format!("{version}-{}", fingerprint(SCRIPT.as_bytes()));
+    let mark_version = format!("{version}-{}", fingerprint(super::APP_MARK));
+    let icon_version = format!("{version}-{}", fingerprint(super::APP_ICON));
     let loading = escape(text.get("share.web_loading"));
     let load_failed = escape(text.get("share.web_load_failed"));
     let theme = escape(text.get("share.web_theme"));
     format!(
-        r#"<!doctype html><html lang="{lang}" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>{home} · Casurea Tools</title><link rel="icon" href="/assets/app.ico?v={version}"><link rel="stylesheet" href="/assets/file-share.css?v={version}"><script src="/assets/file-share.js?v={version}"></script></head><body data-loading="{loading}" data-load-failed="{load_failed}"><div class="route-progress" aria-hidden="true"></div><header class="topbar"><div class="topbar-inner"><a class="brand" href="/"><img class="brand-logo" src="/assets/app-mark.png?v={version}" width="28" height="28" alt=""><span>Casurea Tools</span></a><div class="top-actions"><div class="theme-controls"><div class="select-control"><label class="sr-only" for="theme-select">{theme}</label><select id="theme-select" aria-label="{theme}"><option value="system">{system}</option><option value="light">{light}</option><option value="dark">{dark}</option></select><svg class="select-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.25 6.25 8 10l3.75-3.75"></path></svg></div><label class="switch-control" for="pure-black"><input id="pure-black" class="switch-input" type="checkbox" role="switch" checked><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span>{pure_black}</span></label></div></div></div></header><main id="app" tabindex="-1" aria-live="polite" aria-busy="true"><div class="route-loading" role="status"><span class="loading-mark" aria-hidden="true"></span><span>{loading}</span></div></main><footer class="site-footer"><span id="page-summary"></span><span>Casurea Tools <span class="version">v{version}</span></span></footer></body></html>"#,
+        r#"<!doctype html><html lang="{lang}" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>{home} · Casurea Tools</title><link rel="icon" href="/assets/app.ico?v={icon_version}"><link rel="stylesheet" href="/assets/file-share.css?v={style_version}"><script src="/assets/file-share.js?v={script_version}"></script></head><body data-loading="{loading}" data-load-failed="{load_failed}"><div class="route-progress" aria-hidden="true"></div><header class="topbar"><div class="topbar-inner"><a class="brand" href="/"><img class="brand-logo" src="/assets/app-mark.png?v={mark_version}" width="28" height="28" alt=""><span>Casurea Tools</span></a><div class="top-actions"><div class="theme-controls"><div class="select-control"><label class="sr-only" for="theme-select">{theme}</label><select id="theme-select" aria-label="{theme}"><option value="system">{system}</option><option value="light">{light}</option><option value="dark">{dark}</option></select><svg class="select-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.25 6.25 8 10l3.75-3.75"></path></svg></div><label class="switch-control" for="pure-black"><input id="pure-black" class="switch-input" type="checkbox" role="switch" checked><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span>{pure_black}</span></label></div></div></div></header><main id="app" tabindex="-1" aria-live="polite" aria-busy="true"><div class="route-loading" role="status"><span class="loading-mark" aria-hidden="true"></span><span>{loading}</span></div></main><footer class="site-footer"><span id="page-summary"></span><span>Casurea Tools <span class="version">v{version}</span></span></footer></body></html>"#,
         lang = text.code(),
         home = escape(text.get("share.web_home_title")),
         theme = theme,
@@ -441,6 +445,9 @@ pub(super) fn icon(name: &str) -> &'static str {
         ),
         "download" => svg!(
             "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/><path d=\"M12 15V3\"/>"
+        ),
+        "upload" => svg!(
+            "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m17 8-5-5-5 5\"/><path d=\"M12 3v12\"/>"
         ),
         "arrow-left" => svg!("<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>"),
         "arrow-right" => svg!("<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>"),

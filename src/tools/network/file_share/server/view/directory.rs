@@ -85,6 +85,30 @@ pub(in super::super) fn directory_page(
         }
         content.push_str("</div>");
     }
+    if can_upload {
+        let upload_url = if encoded_current.is_empty() {
+            format!("/api/upload/{}/", share.id)
+        } else {
+            format!("/api/upload/{}/{}/", share.id, encoded_current)
+        };
+        content.push_str(&format!(
+            "<section class=\"panel upload-panel\" data-upload-url=\"{}\" data-uploading=\"{}\" data-completed=\"{}\" data-failed=\"{}\" data-cancelled=\"{}\" data-forbidden=\"{}\" data-too-large=\"{}\" data-busy=\"{}\" data-no-space=\"{}\" data-bad-name=\"{}\"><div class=\"upload-head\"><h2>{}</h2><div class=\"upload-actions\"><input id=\"upload-input\" class=\"sr-only\" type=\"file\" multiple><button class=\"button\" id=\"upload-select\" type=\"button\">{}<span>{}</span></button><button class=\"button upload-cancel\" id=\"upload-cancel\" type=\"button\" hidden>{}</button></div></div><div id=\"upload-status\" class=\"upload-status\" aria-live=\"polite\"></div></section>",
+            escape(&upload_url),
+            escape(text.get("share.web_uploading")),
+            escape(text.get("share.web_upload_completed")),
+            escape(text.get("share.web_upload_failed")),
+            escape(text.get("share.web_upload_cancelled")),
+            escape(text.get("share.web_upload_forbidden")),
+            escape(text.get("share.web_upload_too_large")),
+            escape(text.get("share.web_upload_busy")),
+            escape(text.get("share.web_upload_no_space")),
+            escape(text.get("share.web_upload_bad_name")),
+            escape(text.get("share.web_upload_title")),
+            icon("upload"),
+            escape(text.get("share.web_upload_select")),
+            escape(text.get("share.web_upload_cancel"))
+        ));
+    }
     if entries.is_empty() {
         content.push_str(&format!(
             "<section class=\"panel\"><div class=\"empty\"><p>{}</p></div></section>",
@@ -216,29 +240,6 @@ pub(in super::super) fn directory_page(
         if pages > 1 {
             content.push_str(&pagination(&current, &query, page, pages, text));
         }
-    }
-    if can_upload {
-        let upload_url = if encoded_current.is_empty() {
-            format!("/api/upload/{}/", share.id)
-        } else {
-            format!("/api/upload/{}/{}/", share.id, encoded_current)
-        };
-        content.push_str(&format!(
-            "<section class=\"upload-panel\" data-upload-url=\"{}\" data-uploading=\"{}\" data-completed=\"{}\" data-failed=\"{}\" data-cancelled=\"{}\" data-forbidden=\"{}\" data-too-large=\"{}\" data-busy=\"{}\" data-no-space=\"{}\" data-bad-name=\"{}\"><div class=\"upload-head\"><h2>{}</h2><div class=\"upload-actions\"><input id=\"upload-input\" class=\"sr-only\" type=\"file\" multiple><button class=\"button\" id=\"upload-select\" type=\"button\">{}</button><button class=\"button upload-cancel\" id=\"upload-cancel\" type=\"button\" hidden>{}</button></div></div><div id=\"upload-status\" class=\"upload-status\" aria-live=\"polite\"></div></section>",
-            escape(&upload_url),
-            escape(text.get("share.web_uploading")),
-            escape(text.get("share.web_upload_completed")),
-            escape(text.get("share.web_upload_failed")),
-            escape(text.get("share.web_upload_cancelled")),
-            escape(text.get("share.web_upload_forbidden")),
-            escape(text.get("share.web_upload_too_large")),
-            escape(text.get("share.web_upload_busy")),
-            escape(text.get("share.web_upload_no_space")),
-            escape(text.get("share.web_upload_bad_name")),
-            escape(text.get("share.web_upload_title")),
-            escape(text.get("share.web_upload_select")),
-            escape(text.get("share.web_upload_cancel"))
-        ));
     }
     PageData {
         title: share.name.clone(),

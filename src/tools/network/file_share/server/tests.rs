@@ -1,7 +1,7 @@
 use super::handlers::{STREAM_BUFFER_POOL, decode_text, split_share_path};
 use super::http::{RangeSelection, select_range};
 use super::network::{LocalAddress, advertise_address, endpoint_for_address, is_temporary_ipv6};
-use super::view::{URL_COMPONENT, attachment_disposition};
+use super::view::{SCRIPT, STYLE, URL_COMPONENT, attachment_disposition, fingerprint};
 use super::*;
 use crate::services::config::SharedPathKind;
 use crate::services::locale::{LanguageCatalog, Locale};
@@ -699,9 +699,22 @@ async fn browser_pages_escape_names_and_active_content_only_downloads() {
     assert!(shell.contains("<html lang=\"en-US\" data-theme=\"light\">"));
     assert!(shell.contains("File sharing"));
     let version = env!("CTS_VERSION");
-    assert!(shell.contains(&format!("/assets/file-share.css?v={version}")));
-    assert!(shell.contains(&format!("/assets/file-share.js?v={version}")));
-    assert!(shell.contains(&format!("/assets/app-mark.png?v={version}")));
+    assert!(shell.contains(&format!(
+        "/assets/file-share.css?v={version}-{}",
+        fingerprint(STYLE.as_bytes())
+    )));
+    assert!(shell.contains(&format!(
+        "/assets/file-share.js?v={version}-{}",
+        fingerprint(SCRIPT.as_bytes())
+    )));
+    assert!(shell.contains(&format!(
+        "/assets/app-mark.png?v={version}-{}",
+        fingerprint(APP_MARK)
+    )));
+    assert!(shell.contains(&format!(
+        "/assets/app.ico?v={version}-{}",
+        fingerprint(APP_ICON)
+    )));
     assert!(shell.contains("id=\"theme-select\""));
     assert!(shell.contains("class=\"select-control\""));
     assert!(shell.contains("class=\"select-chevron\""));
@@ -773,7 +786,7 @@ async fn browser_pages_escape_names_and_active_content_only_downloads() {
 
 #[tokio::test]
 async fn upload_entry_is_rendered_only_for_the_current_authorized_peer() {
-    let (_directory, controller, port, worker) = fixture().await;
+    let (directory, controller, port, worker) = fixture().await;
     let data = page(port, "/view/shared/").await;
     assert!(!page_content(&data).contains("upload-panel"));
 
@@ -786,6 +799,19 @@ async fn upload_entry_is_rendered_only_for_the_current_authorized_peer() {
     let content = page_content(&data);
     assert!(content.contains("upload-panel"));
     assert!(content.contains("data-upload-url=\"/api/upload/shared/\""));
+    assert!(content.contains("id=\"upload-select\""));
+    assert!(content.contains("id=\"upload-cancel\""));
+    assert!(content.contains("id=\"upload-status\""));
+    let upload = content.find("upload-panel").unwrap();
+    let listing = content.find("class=\"listing\"").unwrap();
+    assert!(upload < listing, "上传区域应位于文件列表上方");
+
+    std::fs::create_dir(directory.path().join("empty")).unwrap();
+    let data = page(port, "/view/shared/empty/").await;
+    let content = page_content(&data);
+    let upload = content.find("upload-panel").unwrap();
+    let empty = content.find("class=\"empty\"").unwrap();
+    assert!(upload < empty, "空目录的上传区域应位于空状态上方");
 
     assert!(controller.mutate(|config| {
         config.upload_allowed = model::parse_upload_allowed("10.0.0.0/8").unwrap();
@@ -895,10 +921,20 @@ async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
     assert!(style.contains("@media(max-width:640px){.sort-link{display:none}"));
     assert!(style.contains(".search-form{flex:1 1 100%;max-width:none;order:-1}"));
     assert!(style.contains(
-        ".search-control input[type=search]{height:38px;padding:0 42px 0 11px;font-size:14px}"
+        ".search-control input[type=search]{height:38px;padding:0 42px 0 11px;border-radius:4px;background:var(--canvas);font-size:14px}"
     ));
+    assert!(style.contains(".search-control input[type=search]::-webkit-search-cancel-button"));
     assert!(style.contains(".search-submit{width:38px;height:38px}"));
     assert!(style.contains(".search-clear{height:38px;min-width:38px;padding:0 12px}"));
+    assert!(style.contains("[hidden]{display:none!important}"));
+    assert!(style.contains(".upload-panel{margin-bottom:10px}"));
+    assert!(style.contains(".upload-status:empty{display:none}"));
+    assert!(style.contains(".upload-actions .button{height:30px;padding:0 10px}"));
+    assert!(
+        style.contains(
+            ".upload-row-state{white-space:normal;text-align:right;overflow-wrap:anywhere}"
+        )
+    );
     assert!(style.contains("prefers-reduced-motion"));
     assert!(!style.contains(".select-control::after"));
     assert!(!style.contains("#146c4c"));

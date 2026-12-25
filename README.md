@@ -343,7 +343,7 @@ CasureaTools/
 │   │   │   │       ├── network.rs   双栈监听、端口绑定与网卡枚举
 │   │   │   │       ├── tests.rs     服务器单元测试、真实 HTTP 与请求日志回归
 │   │   │   │       └── view/
-│   │   │   │           ├── assets.rs       静态资源入口
+│   │   │   │           ├── assets.rs       静态资源入口与内容指纹
 │   │   │   │           ├── directory.rs    目录列表、排序、搜索与分页
 │   │   │   │           ├── file-share.css  共享网页样式
 │   │   │   │           ├── file-share.js   共享网页交互脚本
