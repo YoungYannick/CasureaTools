@@ -1,6 +1,11 @@
-use super::*;
-use crate::{ImageBatch, ImageOptions, ImageSession, tools::image::codec};
+use super::helpers::*;
+use crate::{
+    AppWindow, I18n, ImageBatch, ImageOptions, ImageSession, ThemeMode, tools::image::codec,
+};
 use image::{Frame, Rgba, RgbaImage};
+use slint::{ComponentHandle, Model};
+use std::path::Path;
+use std::time::Duration;
 use std::{fs, path::PathBuf};
 
 fn session(app: &AppWindow, index: usize) -> ImageSession {

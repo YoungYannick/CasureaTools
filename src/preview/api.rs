@@ -1,6 +1,10 @@
-use super::*;
-use crate::ApiWorkbench;
+use super::helpers::*;
+use crate::services::config::Window;
+use crate::{ApiWorkbench, AppWindow, ThemeMode};
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, Model};
 use std::io::{Read, Write};
+use std::time::Duration;
 
 fn edit(app: &AppWindow, field: &str, value: &str) {
     app.global::<ApiWorkbench>()

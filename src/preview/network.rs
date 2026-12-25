@@ -1,5 +1,9 @@
-use super::*;
-use crate::{AsnCidr, ProxyCheck, Results, Tools};
+use super::helpers::*;
+use crate::services::config::Window;
+use crate::{AppWindow, AsnCidr, ProxyCheck, Results, Tools};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::time::Duration;
 use std::{cell::RefCell, rc::Rc};
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {

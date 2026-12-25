@@ -145,7 +145,7 @@ cargo run --locked --no-default-features --bin package -- release 2026.12.14.1
 | [src/tools](src/tools)                                        | 工具页面、处理逻辑和公共编辑器                           |
 | [src/services](src/services)                                  | Markdown 解析、配置、语言、搜索、编码、后台任务、日志与单实例管理     |
 | [src/platform](src/platform)                                  | 系统接口、托盘与设备信息采集                            |
-| [src/preview](src/preview) 和 [src/preview.rs](src/preview.rs) | 离屏界面渲染、交互检查与页面截图测试                        |
+| [src/preview](src/preview)                                    | 离屏界面渲染、交互检查与页面截图测试                        |
 | [tests](tests)                                                | 进程级启动自检和跨模块回归测试                           |
 | [assets](assets)                                              | 图标、语言包、导航清单和版本日志                          |
 | [build.rs](build.rs)                                          | Slint 界面、词典、关于页图片、Windows 资源与 MSVC 主线程栈配置 |
@@ -230,7 +230,11 @@ CasureaTools/
 │   │   ├── log.rs                  诊断日志
 │   │   ├── markdown/
 │   │   │   ├── ansi.rs             ANSI SGR 解析与静态样式
-│   │   │   ├── html.rs             基础 HTML 到原生内容块的受控转换
+│   │   │   ├── html/
+│   │   │   │   ├── image.rs        图片块与尺寸约束解析
+│   │   │   │   ├── mod.rs          基础 HTML 入口、行内动作与空白行保护
+│   │   │   │   ├── parse.rs        HTML 树解析、围栏与容器栈
+│   │   │   │   └── render.rs       块渲染、内联流判断与列表详情
 │   │   │   ├── mod.rs              公共 Markdown 解析模块入口
 │   │   │   ├── parser.rs           解析入口、论坛容器与源码范围
 │   │   │   ├── parser/
@@ -321,7 +325,11 @@ CasureaTools/
 │   │   │   │   ├── tests.rs         共享会话、编辑与持久化回归
 │   │   │   │   ├── view.rs          共享页模型同步、日志过滤与 URL 解码
 │   │   │   │   └── server/
-│   │   │   │       ├── handlers.rs  路由、上传下载、预览与流式传输
+│   │   │   │       ├── handlers/
+│   │   │   │       │   ├── mod.rs      路由、路径解析、文本解码与错误收尾
+│   │   │   │       │   ├── page.rs     页面加载、文本预览与内存响应
+│   │   │   │       │   ├── stream.rs   资源响应、文件流式传输与取消守卫
+│   │   │   │       │   └── upload.rs   受控上传、请求校验与磁盘空间检查
 │   │   │   │       ├── http.rs      请求解析、连接复用、Range、响应头与日志采集
 │   │   │   │       ├── mod.rs       模块声明、公共常量与服务器状态
 │   │   │   │       ├── network.rs   双栈监听、端口绑定与网卡枚举
@@ -363,8 +371,11 @@ CasureaTools/
 │   │   │   ├── codec.rs            静态图片解码、编码、缩放与 ICO 图层
 │   │   │   ├── codec_tests.rs      格式读写、透明度、元数据与边界回归测试
 │   │   │   ├── files.rs            目录展开、队列限制与原子避重保存
-│   │   │   ├── mod.rs              图片队列、后台处理、预览及避重保存
-│   │   │   └── page.slint          两页共用的队列、预览和参数布局
+│   │   │   ├── mod.rs              图片队列状态、回调注册与文件选择
+│   │   │   ├── page.slint          两页共用的队列、预览和参数布局
+│   │   │   ├── preferences.rs      偏好同步、校验与包内自检
+│   │   │   ├── present.rs          队列呈现、预览刷新与缩略图
+│   │   │   └── process.rs          参数解析、批处理、保存与图层提取
 │   │   ├── text/
 │   │   │   ├── diff/
 │   │   │   │   ├── compare.rs      行级与行内文本差异计算
@@ -380,7 +391,13 @@ CasureaTools/
 │   │   │   │   ├── mod.rs          后台预览、统计与分布交付
 │   │   │   │   └── page.slint      字符串处理页面
 │   │   │   └── mod.rs              文本工具注册
-│   │   ├── editor.rs               文本编辑、查找和文件导入导出
+│   │   ├── editor/
+│   │   │   ├── edit.rs             文本切片、拼接与局部编辑范围
+│   │   │   ├── find.rs             查找与循环定位
+│   │   │   ├── highlight.rs        键名识别与行内高亮
+│   │   │   ├── lines.rs            行模型、窗口编辑与行号辅助
+│   │   │   ├── mod.rs              编辑器回调注册与文件导入导出
+│   │   │   └── tests.rs            编辑、查找与行模型回归
 │   │   ├── editor_history.rs       文本与光标选区的替换事务及撤销历史
 │   │   ├── mod.rs                  工具注册、文件读写和拖放分发
 │   │   └── transform.rs            双栏转换与编解码
@@ -396,17 +413,22 @@ CasureaTools/
 │   │   ├── theme.slint             主题色、动效时长和翻译绑定
 │   │   ├── toolkit.slint           工具页标题栏、双栏布局和输入延时处理
 │   │   └── transform.slint         双栏转换页面
-│   ├── preview.rs                  离屏界面与交互测试
-│   ├── preview/                    离屏测试的辅助场景
+│   ├── preview/                    离屏界面与交互测试
 │   │   ├── about.rs                Markdown 内容、滚动与布局检查
 │   │   ├── api.rs                  API 默认 Header、发送、取消、显式保存与布局检查
+│   │   ├── file_share.rs           文件共享页面示例状态与清理
+│   │   ├── helpers.rs              离屏窗口、输入事件、截图与等待辅助
 │   │   ├── images.rs               图片批处理、保存重试、ICO 图层和布局检查
+│   │   ├── markdown.rs             Markdown 预览、编辑与右键菜单交互检查
+│   │   ├── mod.rs                  离屏测试入口与主流程
 │   │   ├── network.rs              网络工具页面和结果列表交互检查
 │   │   ├── radix.rs                进制转换交互与复制检查
+│   │   ├── scroll.rs               双栏滚动和行号对齐检查
+│   │   ├── sidebar.rs              侧栏与下拉框箭头动画检查
 │   │   ├── sixth.rs                GZip、假文交互与多主题布局检查
 │   │   ├── ssh.rs                  SSH 生成、私钥遮挡、偏好恢复与布局检查
 │   │   ├── strings.rs              字符串事务、统计与分布交互检查
-│   │   └── scroll.rs               双栏滚动和行号对齐检查
+│   │   └── tools.rs                工具页渲染与实时工具交互检查
 │   ├── product.rs                  产品名称
 │   └── version.rs                  正式版本号校验
 ├── tests/

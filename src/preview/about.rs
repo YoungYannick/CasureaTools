@@ -1,4 +1,8 @@
-use super::*;
+use super::helpers::*;
+use crate::AppWindow;
+use crate::ThemeMode;
+use slint::ComponentHandle;
+use slint::platform::WindowEvent;
 
 pub(super) fn check(app: &AppWindow) {
     go(app, "about");

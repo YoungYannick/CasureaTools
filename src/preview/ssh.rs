@@ -1,6 +1,8 @@
-use super::*;
-use crate::services::config::{SshAlgorithm, ToolPreferences};
-use crate::{SshKey, Tools};
+use super::helpers::*;
+use crate::services::config::{SshAlgorithm, ToolPreferences, Window};
+use crate::{AppWindow, SshKey, ThemeMode, Tools};
+use slint::ComponentHandle;
+use slint::platform::Key;
 use std::{cell::RefCell, rc::Rc};
 use zeroize::Zeroize;
 

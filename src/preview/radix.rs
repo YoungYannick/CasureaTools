@@ -1,4 +1,7 @@
-use super::*;
+use super::helpers::*;
+use crate::AppWindow;
+use crate::services::config::Window;
+use slint::{ComponentHandle, Model};
 use std::{cell::RefCell, rc::Rc};
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {

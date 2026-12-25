@@ -1,6 +1,9 @@
-use super::*;
-use crate::{EditorBus, Gzip, Lorem, Tools};
+use super::helpers::*;
+use crate::services::config::Window;
+use crate::{AppWindow, EditorBus, Gzip, Lorem, ThemeMode, Tools};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use slint::ComponentHandle;
+use slint::platform::{Key, WindowEvent};
 use std::{cell::RefCell, io::Read, rc::Rc};
 
 fn send(app: &AppWindow, slot: &str, value: &str) {

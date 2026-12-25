@@ -1,4 +1,8 @@
-use super::*;
+use super::helpers::*;
+use crate::AppWindow;
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, Model};
+use std::time::Duration;
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let window = app.window();

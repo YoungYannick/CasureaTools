@@ -1,5 +1,8 @@
-use super::*;
-use crate::{EditorBus, Strings, Tools};
+use super::helpers::*;
+use crate::services::config::Window;
+use crate::{AppWindow, EditorBus, Strings, ThemeMode, Tools};
+use slint::platform::{Key, WindowEvent};
+use slint::{ComponentHandle, Model, SharedString};
 use std::{cell::RefCell, rc::Rc};
 
 fn modifiers(app: &AppWindow, value: impl Into<SharedString>, shift: bool) {
