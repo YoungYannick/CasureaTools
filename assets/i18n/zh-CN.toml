@@ -71,6 +71,8 @@ threads = "线程"
 shared = "共享显存"
 inch = "英寸"
 days = "天"
+bit64 = "64 位"
+bit32 = "32 位"
 
 [common]
 refresh = "刷新"

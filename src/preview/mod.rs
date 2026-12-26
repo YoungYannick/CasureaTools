@@ -200,8 +200,8 @@ fn render_initial_pages_and_responsive_states_inner() {
     slint::platform::update_timers_and_animations();
     snapshot(&app, "home-loading");
     frame(&app, "home-loading-pulse", 650);
-    app.set_machine("Casurea Tools-预览".into());
-    app.set_os_name("Windows 11 专业工作站版".into());
+    app.set_machine("Casurea Tools 预览主机".into());
+    app.set_os_name("Windows 11 Enterprise LTSC 24H2 (64 位)".into());
     app.set_rows(rows);
     app.set_busy(false);
     snapshot(&app, "home-black");
@@ -319,6 +319,8 @@ fn render_initial_pages_and_responsive_states_inner() {
     app.window().request_redraw();
     snapshot(&app, "home-dark-compact");
     app.set_collapsed(false);
+    app.window().request_redraw();
+    snapshot(&app, "home-dark-min-expanded");
     go(&app, "about");
     snapshot(&app, "about-zh-CN-dark-compact");
     go(&app, "settings");

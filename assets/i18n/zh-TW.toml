@@ -70,6 +70,8 @@ threads = "執行緒"
 shared = "共享顯示記憶體"
 inch = "吋"
 days = "天"
+bit64 = "64 位"
+bit32 = "32 位"
 
 [common]
 refresh = "重新整理"

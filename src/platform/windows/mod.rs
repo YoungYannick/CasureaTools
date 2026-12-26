@@ -1,3 +1,4 @@
+mod chipset;
 mod devices;
 mod firmware;
 mod graphics;
@@ -6,9 +7,18 @@ pub(crate) mod window;
 pub(super) mod window_info;
 
 use crate::platform::system_info::{Disk, HardwareSnapshot, MemoryModule, Processor, clean};
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+use windows::Win32::System::SystemInformation::{
+    GetNativeSystemInfo, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM,
+    PROCESSOR_ARCHITECTURE_ARM64, PROCESSOR_ARCHITECTURE_IA64, PROCESSOR_ARCHITECTURE_INTEL,
+    SYSTEM_INFO,
+};
+use windows::core::HSTRING;
 use wmi::{IWbemClassWrapper, Variant, WMIConnection};
 
 pub(super) fn populate(info: &mut HardwareSnapshot) {
+    info.os_version = os_version();
+    info.os_arch = os_arch();
     firmware::populate(info);
     devices::populate(info);
     graphics::populate(info);
@@ -35,7 +45,59 @@ pub(super) fn populate(info: &mut HardwareSnapshot) {
     if let Ok(cim) = WMIConnection::new() {
         supplement(info, &cim);
     }
+    devices::detect_chipset(info);
     devices::fill_missing(info);
+}
+
+fn os_version() -> String {
+    const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    ["DisplayVersion", "ReleaseId"]
+        .into_iter()
+        .map(|name| registry_string(KEY, name))
+        .find(|value| !value.is_empty())
+        .unwrap_or_default()
+}
+
+fn os_arch() -> u8 {
+    let mut info = SYSTEM_INFO::default();
+    // SAFETY: info 是有效可写结构，GetNativeSystemInfo 只写入该结构
+    unsafe { GetNativeSystemInfo(&mut info) };
+    // SAFETY: 联合体由系统按处理器架构分支填充，读取架构字段不依赖其他分支
+    let arch = unsafe { info.Anonymous.Anonymous.wProcessorArchitecture };
+    if arch == PROCESSOR_ARCHITECTURE_AMD64
+        || arch == PROCESSOR_ARCHITECTURE_ARM64
+        || arch == PROCESSOR_ARCHITECTURE_IA64
+    {
+        64
+    } else if arch == PROCESSOR_ARCHITECTURE_INTEL || arch == PROCESSOR_ARCHITECTURE_ARM {
+        32
+    } else {
+        0
+    }
+}
+
+fn registry_string(subkey: &str, name: &str) -> String {
+    let subkey = HSTRING::from(subkey);
+    let name = HSTRING::from(name);
+    let mut buffer = [0u16; 256];
+    let mut length = (buffer.len() * size_of::<u16>()) as u32;
+    // SAFETY: 缓冲区可写且长度按字节传入，只读取字符串值
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            &subkey,
+            &name,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buffer.as_mut_ptr().cast()),
+            Some(&mut length),
+        )
+    };
+    if status.ok().is_err() {
+        return String::new();
+    }
+    let units = (length as usize / size_of::<u16>()).min(buffer.len());
+    wide(&buffer[..units])
 }
 
 fn supplement(info: &mut HardwareSnapshot, cim: &WMIConnection) {

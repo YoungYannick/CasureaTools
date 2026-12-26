@@ -644,8 +644,9 @@ fn start_timers(
                 } else if result.finished {
                     state.busy = false;
                     if let Some(snapshot) = result.snapshot {
+                        let os_name = snapshot.os_display(|key| state.locale.tr(key));
                         app.set_machine(snapshot.model.clone().into());
-                        app.set_os_name(snapshot.os.clone().into());
+                        app.set_os_name(os_name.into());
                         app.set_rows(model(device_rows(&snapshot, &state.locale)));
                         if state.snapshot.replace(snapshot).is_some() {
                             app.set_notice(state.locale.tr("notice.refreshed").into());

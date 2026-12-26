@@ -178,12 +178,7 @@ pub(super) fn app() -> AppWindow {
             "16 核 32 线程",
         ),
         row(DeviceKind::Board, "MSI MEG X870E GODLIKE", "AMD X870E", ""),
-        row(
-            DeviceKind::Memory,
-            "256 GB DDR5",
-            "5600 MT/s",
-            "64 GB + 64 GB + 64 GB +64 GB",
-        ),
+        row(DeviceKind::Memory, "256 GB DDR5", "5600 MHz", "4 × 64 GB"),
         row(DeviceKind::Gpu, "NVIDIA GeForce RTX 5090", "32 GB", ""),
         row(DeviceKind::Gpu, "AMD Radeon Graphics", "共享显存", ""),
         row(

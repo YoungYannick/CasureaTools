@@ -69,8 +69,15 @@ fn monitor_key(path: &str) -> Option<String> {
     (!model.is_empty() && !instance.is_empty()).then(|| format!("{model}\\{instance}"))
 }
 
-// 仅查询活动显示设备的 EDID，尺寸与名称来自同一设备实例
-fn monitor_info(key: &str) -> Option<(String, Option<f64>)> {
+#[derive(Default)]
+struct EdidInfo {
+    name: String,
+    panel: String,
+    inches: Option<f64>,
+}
+
+// 仅查询活动显示设备的 EDID，尺寸、名称与面板型号来自同一设备实例
+fn monitor_info(key: &str) -> Option<EdidInfo> {
     let subkey = HSTRING::from(format!(
         r"SYSTEM\CurrentControlSet\Enum\DISPLAY\{key}\Device Parameters"
     ));
@@ -94,35 +101,59 @@ fn monitor_info(key: &str) -> Option<(String, Option<f64>)> {
     parse_edid(bytes.get(..length as usize)?)
 }
 
-fn parse_edid(bytes: &[u8]) -> Option<(String, Option<f64>)> {
+fn parse_edid(bytes: &[u8]) -> Option<EdidInfo> {
     let data = bytes.get(..128)?;
     if !data.starts_with(&[0, 255, 255, 255, 255, 255, 255, 0])
         || data.iter().copied().fold(0u8, u8::wrapping_add) != 0
     {
         return None;
     }
-    let mut name = String::new();
-    let mut inches = None;
+    let mut info = EdidInfo::default();
     for block in data[54..126].as_chunks::<18>().0 {
         if block.starts_with(&[0, 0, 0, 0xfc, 0]) {
-            let raw = block[5..].split(|b| matches!(b, 0 | 10 | 13)).next()?;
-            if raw.iter().all(|b| matches!(b, 32..=126)) {
-                name = String::from_utf8_lossy(raw).trim().to_string();
+            if let Some(text) = descriptor_text(block) {
+                info.name = text;
             }
-        } else if inches.is_none() && !block.starts_with(&[0, 0]) {
+        } else if block.starts_with(&[0, 0, 0, 0xfe, 0]) {
+            if let Some(text) = descriptor_text(block) {
+                info.panel = text;
+            }
+        } else if info.inches.is_none() && !block.starts_with(&[0, 0]) {
             // 详细时序给出毫米级物理尺寸，宽高各占十二位
             let width = u16::from(block[12]) | u16::from(block[14] >> 4) << 8;
             let height = u16::from(block[13]) | u16::from(block[14] & 15) << 8;
             if width > 0 && height > 0 {
-                inches = Some(f64::from(width).hypot(f64::from(height)) / 25.4);
+                info.inches = Some(f64::from(width).hypot(f64::from(height)) / 25.4);
             }
         }
     }
     // 基本块有一边为零时可能描述的是比例，不参与计算
-    if inches.is_none() && data[21] > 0 && data[22] > 0 {
-        inches = Some(f64::from(data[21]).hypot(f64::from(data[22])) / 2.54);
+    if info.inches.is_none() && data[21] > 0 && data[22] > 0 {
+        info.inches = Some(f64::from(data[21]).hypot(f64::from(data[22])) / 2.54);
     }
-    Some((name, inches))
+    Some(info)
+}
+
+fn descriptor_text(block: &[u8]) -> Option<String> {
+    let raw = block[5..].split(|b| matches!(b, 0 | 10 | 13)).next()?;
+    if raw.is_empty() || !raw.iter().all(|b| matches!(b, 32..=126)) {
+        return None;
+    }
+    Some(String::from_utf8_lossy(raw).trim().to_string())
+}
+
+fn with_panel(mut name: String, panel: &str) -> String {
+    if !panel.is_empty()
+        && !name
+            .to_ascii_lowercase()
+            .contains(&panel.to_ascii_lowercase())
+    {
+        if !name.is_empty() {
+            name.push(' ');
+        }
+        name.push_str(panel);
+    }
+    name
 }
 
 fn active_displays(sizes: &HashMap<String, f64>) -> Vec<Display> {
@@ -180,15 +211,16 @@ fn active_displays(sizes: &HashMap<String, f64>) -> Vec<Display> {
                 if unsafe { DisplayConfigGetDeviceInfo(&mut device.header) } == 0 {
                     display.name = wide(&device.monitorFriendlyDeviceName);
                     if let Some(key) = monitor_key(&wide(&device.monitorDevicePath)) {
-                        let (name, inches) = monitor_info(&key).unwrap_or_default();
-                        display.inches = inches.or_else(|| sizes.get(&key).copied());
+                        let info = monitor_info(&key).unwrap_or_default();
+                        display.inches = info.inches.or_else(|| sizes.get(&key).copied());
                         if display.name.is_empty() {
-                            display.name = if name.is_empty() {
+                            display.name = if info.name.is_empty() {
                                 key.split('\\').next().unwrap_or_default().into()
                             } else {
-                                name
+                                info.name
                             };
                         }
+                        display.name = with_panel(display.name, &info.panel);
                     }
                 }
                 // 未启用虚拟模式标志，此联合体以 modeInfoIdx 表示当前源模式
@@ -243,12 +275,33 @@ mod tests {
         data[75] = 0xfc;
         data[77..82].copy_from_slice(b"Test\n");
         data[127] = 0u8.wrapping_sub(data.iter().copied().fold(0u8, u8::wrapping_add));
-        assert_eq!(
-            parse_edid(&data),
-            Some(("Test".into(), Some(598f64.hypot(336.) / 25.4)))
-        );
-        assert_eq!(parse_edid(&data[..127]), None);
+        let info = parse_edid(&data).unwrap();
+        assert_eq!(info.name, "Test");
+        assert_eq!(info.panel, "");
+        assert_eq!(info.inches, Some(598f64.hypot(336.) / 25.4));
+        assert!(parse_edid(&data[..127]).is_none());
         data[66] = 0;
-        assert_eq!(parse_edid(&data), None);
+        assert!(parse_edid(&data).is_none());
+    }
+
+    #[test]
+    fn reads_panel_model_and_appends_it_once() {
+        let mut data = [0u8; 128];
+        data[..8].copy_from_slice(&[0, 255, 255, 255, 255, 255, 255, 0]);
+        data[21..23].copy_from_slice(&[60, 34]);
+        data[54] = 1;
+        data[66..69].copy_from_slice(&[86, 80, 0x21]);
+        data[75] = 0xfe;
+        data[77..90].copy_from_slice(b"TESTPANEL01 \n");
+        data[127] = 0u8.wrapping_sub(data.iter().copied().fold(0u8, u8::wrapping_add));
+        let info = parse_edid(&data).unwrap();
+        assert_eq!(info.name, "");
+        assert_eq!(info.panel, "TESTPANEL01");
+        assert_eq!(
+            with_panel("TESTMON1".into(), &info.panel),
+            "TESTMON1 TESTPANEL01"
+        );
+        assert_eq!(with_panel("TESTPANEL01".into(), &info.panel), "TESTPANEL01");
+        assert_eq!(with_panel("".into(), &info.panel), "TESTPANEL01");
     }
 }

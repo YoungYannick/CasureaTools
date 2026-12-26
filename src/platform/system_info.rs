@@ -6,6 +6,8 @@ const UNKNOWN: &str = "—";
 pub struct HardwareSnapshot {
     pub model: String,
     pub os: String,
+    pub os_version: String,
+    pub os_arch: u8,
     pub(super) cpus: Vec<Processor>,
     pub(super) board: String,
     pub(super) chipset: String,
@@ -29,7 +31,7 @@ pub(super) struct Processor {
 #[derive(Clone, Debug, Default)]
 pub(super) struct MemoryModule {
     pub capacity: u64,
-    pub generation: &'static str,
+    pub generation: String,
     pub rate: u32,
 }
 
@@ -83,6 +85,7 @@ pub fn collect() -> HardwareSnapshot {
         os: System::long_os_version()
             .or_else(|_| System::name())
             .unwrap_or_default(),
+        os_arch: if usize::BITS >= 64 { 64 } else { 32 },
         ..Default::default()
     };
     if let Ok(mut system) = System::new() {
@@ -151,6 +154,25 @@ fn capacity(bytes: u64, base: u64) -> String {
     format!("{} {unit}", format!("{size:.1}").trim_end_matches(".0"))
 }
 
+fn module_summary(modules: &[MemoryModule]) -> String {
+    let mut groups: Vec<(u64, usize)> = Vec::new();
+    for module in modules.iter().filter(|module| module.capacity > 0) {
+        if let Some((_, count)) = groups.iter_mut().find(|(size, _)| *size == module.capacity) {
+            *count += 1;
+        } else {
+            groups.push((module.capacity, 1));
+        }
+    }
+    if groups.len() == 1 && groups[0].1 == 1 {
+        return capacity(groups[0].0, 1024);
+    }
+    groups
+        .iter()
+        .map(|(size, count)| format!("{count} × {}", capacity(*size, 1024)))
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
 fn unique_nonempty(items: impl Iterator<Item = String>) -> String {
     let mut seen = Vec::new();
     for item in items {
@@ -162,6 +184,26 @@ fn unique_nonempty(items: impl Iterator<Item = String>) -> String {
 }
 
 impl HardwareSnapshot {
+    pub fn os_display(&self, tr: impl Fn(&str) -> String) -> String {
+        if self.os.is_empty() || self.os == UNKNOWN {
+            return self.os.clone();
+        }
+        let mut text = self.os.clone();
+        if !self.os_version.is_empty() {
+            text.push(' ');
+            text.push_str(&self.os_version);
+        }
+        if self.os_arch != 0 {
+            let key = if self.os_arch >= 64 {
+                "home.bit64"
+            } else {
+                "home.bit32"
+            };
+            text.push_str(&format!(" ({})", tr(key)));
+        }
+        text
+    }
+
     pub fn rows(&self, tr: impl Fn(&str) -> String) -> Vec<HardwareRow> {
         let mut rows = Vec::new();
         let mut push = |kind, values| rows.push(HardwareRow { kind, values });
@@ -202,19 +244,14 @@ impl HardwareSnapshot {
                 .iter()
                 .fold(0u64, |total, m| total.saturating_add(m.capacity))
         };
-        let generations = unique_nonempty(self.modules.iter().map(|m| m.generation.to_string()));
+        let generations = unique_nonempty(self.modules.iter().map(|m| m.generation.clone()));
         let rates = unique_nonempty(
             self.modules
                 .iter()
                 .filter(|m| m.rate > 0)
-                .map(|m| format!("{} MT/s", m.rate)),
+                .map(|m| format!("{} MHz", m.rate)),
         );
-        let modules = self
-            .modules
-            .iter()
-            .map(|m| capacity(m.capacity, 1024))
-            .collect::<Vec<_>>()
-            .join(" + ");
+        let modules = module_summary(&self.modules);
         let description = format!("{}  {generations}", capacity(total, 1024));
         push(
             DeviceKind::Memory,
@@ -306,7 +343,7 @@ mod tests {
             modules: vec![
                 MemoryModule {
                     capacity: 16 << 30,
-                    generation: "DDR5",
+                    generation: "DDR5".into(),
                     rate: 4800
                 };
                 2
@@ -316,11 +353,67 @@ mod tests {
         };
         let rows = snapshot.rows(str::to_owned);
         assert_eq!(rows.len(), 9);
-        assert_eq!(
-            rows[2].values,
-            ["32 GB  DDR5", "4800 MT/s", "16 GB + 16 GB"]
-        );
+        assert_eq!(rows[2].values, ["32 GB  DDR5", "4800 MHz", "2 × 16 GB"]);
         assert_eq!(rows[3].values[1], UNKNOWN);
         assert_eq!(rows[7].values[0], rows[8].values[0]);
+    }
+
+    #[test]
+    fn groups_memory_modules_and_formats_os() {
+        let snapshot = HardwareSnapshot {
+            os: "Windows 11 专业版".into(),
+            os_version: "24H2".into(),
+            os_arch: 64,
+            modules: vec![
+                MemoryModule {
+                    capacity: 8 << 30,
+                    generation: "DDR4".into(),
+                    rate: 4800,
+                };
+                4
+            ],
+            ..Default::default()
+        };
+        let tr = |key: &str| match key {
+            "home.bit64" => "64 位".to_owned(),
+            "home.bit32" => "32 位".to_owned(),
+            _ => key.to_owned(),
+        };
+        let rows = snapshot.rows(str::to_owned);
+        assert_eq!(rows[2].values, ["32 GB  DDR4", "4800 MHz", "4 × 8 GB"]);
+        assert_eq!(snapshot.os_display(tr), "Windows 11 专业版 24H2 (64 位)");
+        let mixed = HardwareSnapshot {
+            modules: vec![
+                MemoryModule {
+                    capacity: 8 << 30,
+                    generation: "DDR4".into(),
+                    rate: 4800,
+                },
+                MemoryModule {
+                    capacity: 8 << 30,
+                    generation: "DDR4".into(),
+                    rate: 4800,
+                },
+                MemoryModule {
+                    capacity: 16 << 30,
+                    generation: "DDR4".into(),
+                    rate: 4800,
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            mixed.rows(str::to_owned)[2].values[2],
+            "2 × 8 GB + 1 × 16 GB"
+        );
+        let mut os = HardwareSnapshot {
+            os: "Windows 10".into(),
+            os_version: "22H2".into(),
+            os_arch: 32,
+            ..Default::default()
+        };
+        assert_eq!(os.os_display(tr), "Windows 10 22H2 (32 位)");
+        os.os = UNKNOWN.into();
+        assert_eq!(os.os_display(tr), UNKNOWN);
     }
 }

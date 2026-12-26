@@ -74,19 +74,51 @@ fn module(data: &[u8]) -> MemoryModule {
     }
 }
 
-pub(super) fn generation(kind: u8) -> &'static str {
+// 按 SMBIOS 3.10 表 77 维护，未知类型保留原始编码，便于后续新增类型直接补充
+const MEMORY_TYPES: &[(u8, &str)] = &[
+    (0x03, "DRAM"),
+    (0x04, "EDRAM"),
+    (0x05, "VRAM"),
+    (0x06, "SRAM"),
+    (0x07, "RAM"),
+    (0x08, "ROM"),
+    (0x09, "FLASH"),
+    (0x0a, "EEPROM"),
+    (0x0b, "FEPROM"),
+    (0x0c, "EPROM"),
+    (0x0d, "CDRAM"),
+    (0x0e, "3DRAM"),
+    (0x0f, "SDRAM"),
+    (0x10, "SGRAM"),
+    (0x11, "RDRAM"),
+    (0x12, "DDR"),
+    (0x13, "DDR2"),
+    (0x14, "DDR2 FB-DIMM"),
+    (0x18, "DDR3"),
+    (0x19, "FBD2"),
+    (0x1a, "DDR4"),
+    (0x1b, "LPDDR"),
+    (0x1c, "LPDDR2"),
+    (0x1d, "LPDDR3"),
+    (0x1e, "LPDDR4"),
+    (0x1f, "NVDIMM"),
+    (0x20, "HBM"),
+    (0x21, "HBM2"),
+    (0x22, "DDR5"),
+    (0x23, "LPDDR5"),
+    (0x24, "HBM3"),
+    (0x25, "MRDIMM"),
+    (0x26, "LPDDR6"),
+];
+
+pub(super) fn generation(kind: u8) -> String {
     match kind {
-        18 => "DDR",
-        19 => "DDR2",
-        24 => "DDR3",
-        26 => "DDR4",
-        27 => "LPDDR",
-        28 => "LPDDR2",
-        29 => "LPDDR3",
-        30 => "LPDDR4",
-        34 => "DDR5",
-        35 => "LPDDR5",
-        _ => "",
+        0..=0x02 => String::new(),
+        _ => MEMORY_TYPES
+            .iter()
+            .find(|(code, _)| *code == kind)
+            .map(|(_, name)| (*name).to_owned())
+            .unwrap_or_else(|| format!("0x{kind:02X}")),
     }
 }
 
@@ -112,5 +144,14 @@ mod tests {
         assert_eq!(info.modules[0].capacity, 64 << 30);
         assert_eq!(info.modules[0].rate, 5600);
         assert_eq!(info.modules[0].generation, "DDR5");
+    }
+
+    #[test]
+    fn maps_known_memory_types_and_keeps_unknown_codes() {
+        assert_eq!(generation(0x22), "DDR5");
+        assert_eq!(generation(0x25), "MRDIMM");
+        assert_eq!(generation(0x26), "LPDDR6");
+        assert_eq!(generation(0x02), "");
+        assert_eq!(generation(0x27), "0x27");
     }
 }

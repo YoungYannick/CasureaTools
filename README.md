@@ -213,6 +213,7 @@ CasureaTools/
 │   │   ├── system_info.rs          设备信息汇总与格式化
 │   │   └── windows/
 │   │       ├── mod.rs              Windows 采集入口
+│   │       ├── chipset.rs          芯片组识别与 PCI 标识映射
 │   │       ├── devices/
 │   │       │   └── storage.rs      存储设备信息
 │   │       ├── devices.rs          设备枚举与筛选

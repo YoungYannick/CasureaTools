@@ -70,6 +70,8 @@ threads = "threads"
 shared = "Shared memory"
 inch = "in"
 days = "d"
+bit64 = "64-bit"
+bit32 = "32-bit"
 
 [common]
 refresh = "Refresh"

@@ -179,6 +179,7 @@ pub(super) fn rescan_locales(app: &AppWindow, shared: &SharedState, lifecycle: &
 pub(super) fn sync_locale(app: &AppWindow, state: &State) {
     bind_language(app, &state.locale);
     if let Some(snapshot) = state.snapshot.as_ref() {
+        app.set_os_name(snapshot.os_display(|key| state.locale.tr(key)).into());
         app.set_rows(model(device_rows(snapshot, &state.locale)));
     }
     app.set_uptime(format_uptime(uptime_seconds(), &state.locale).into());

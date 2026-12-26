@@ -1,4 +1,4 @@
-use super::{physical_disk, wide};
+use super::{chipset, physical_disk, wide};
 use crate::platform::system_info::{Disk, Graphics, HardwareSnapshot};
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows::core::{GUID, PCWSTR};
@@ -16,7 +16,7 @@ impl Drop for Devices {
     }
 }
 
-fn enumerate(class: GUID, include: impl Fn(&str, &str) -> bool) -> Vec<String> {
+fn enumerate(class: GUID, include: impl Fn(&str, &str) -> bool) -> Vec<(String, String)> {
     // 仅枚举当前存在的设备，不依赖网线是否已连接
     // SAFETY: GUID 在调用期间有效，未传入父窗口且只读取当前设备信息集
     let Ok(list) =
@@ -45,7 +45,7 @@ fn enumerate(class: GUID, include: impl Fn(&str, &str) -> bool) -> Vec<String> {
         if let Some(name) = device_name(list.0, &device)
             && include(&id, &name)
         {
-            found.push(name);
+            found.push((id, name));
         }
     }
     found
@@ -104,26 +104,14 @@ fn physical(id: &str, name: &str) -> bool {
 }
 
 pub(super) fn populate(info: &mut HardwareSnapshot) {
-    info.audio = enumerate(GUID_DEVCLASS_MEDIA, physical);
-    info.network = enumerate(GUID_DEVCLASS_NET, physical);
-    // 只有明确带有芯片组型号的桥接器才可作为识别依据
-    let bridges = enumerate(GUID_DEVCLASS_SYSTEM, |id, name| {
-        let name = name.to_ascii_lowercase();
-        id.starts_with("PCI\\")
-            && [
-                "lpc controller",
-                "espi controller",
-                "lpc bridge",
-                "lpc 控制器",
-                "espi 控制器",
-            ]
-            .iter()
-            .any(|part| name.contains(part))
-    });
-    info.chipset = bridges
-        .iter()
-        .find_map(|name| chipset(name))
-        .unwrap_or_default();
+    info.audio = enumerate(GUID_DEVCLASS_MEDIA, physical)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    info.network = enumerate(GUID_DEVCLASS_NET, physical)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
     #[cfg(target_arch = "x86_64")]
     if let Some(cpu) = info.cpus.first_mut() {
         // 基础频率与睿频分开，缺少 CPUID 频率信息时仅从品牌字符串中提取标称值
@@ -141,35 +129,30 @@ pub(super) fn populate(info: &mut HardwareSnapshot) {
     }
 }
 
-fn chipset(name: &str) -> Option<String> {
-    let maker = if name.contains("Intel") {
-        "Intel"
-    } else if name.contains("AMD") {
-        "AMD"
-    } else {
-        return None;
-    };
-    let code = name
-        .split(|ch: char| !ch.is_ascii_alphanumeric())
-        .find(|word| {
-            matches!(
-                word.as_bytes(),
-                [
-                    b'A' | b'B' | b'C' | b'H' | b'Q' | b'W' | b'X' | b'Z',
-                    b'0'..=b'9',
-                    b'0'..=b'9',
-                    b'0'..=b'9'
-                ]
-            )
-        })?;
-    Some(format!("{maker} {code}"))
+pub(super) fn detect_chipset(info: &mut HardwareSnapshot) {
+    // 只把 LPC/eSPI 桥接器作为芯片组识别依据，名称缺失时再按 PCI 标识和主板型号补充
+    let controllers = enumerate(GUID_DEVCLASS_SYSTEM, |id, name| {
+        let name = name.to_ascii_lowercase();
+        id.starts_with("PCI\\")
+            && [
+                "lpc controller",
+                "espi controller",
+                "lpc bridge",
+                "lpc interface controller",
+                "lpc 控制器",
+                "espi 控制器",
+            ]
+            .iter()
+            .any(|part| name.contains(part))
+    });
+    info.chipset = chipset::detect(&controllers, &info.board, &info.cpus);
 }
 
 pub(super) fn fill_missing(info: &mut HardwareSnapshot) {
     if info.disks.is_empty() {
         info.disks = enumerate(GUID_DEVCLASS_DISKDRIVE, |_, name| physical_disk(name))
             .into_iter()
-            .map(|name| Disk {
+            .map(|(_, name)| Disk {
                 name,
                 ..Default::default()
             })
@@ -178,7 +161,7 @@ pub(super) fn fill_missing(info: &mut HardwareSnapshot) {
     if info.graphics.is_empty() {
         info.graphics = enumerate(GUID_DEVCLASS_DISPLAY, physical)
             .into_iter()
-            .map(|name| Graphics {
+            .map(|(_, name)| Graphics {
                 name,
                 ..Default::default()
             })
@@ -196,10 +179,5 @@ mod tests {
         assert!(physical(r"HDAUDIO\FUNC_01", "Display Audio"));
         assert!(!physical(r"ROOT\NET", "Ethernet"));
         assert!(!physical(r"PCI\VEN_1234", "Virtual Ethernet Adapter"));
-        assert_eq!(
-            chipset("Intel(R) W680 LPC Controller - 7A88").as_deref(),
-            Some("Intel W680")
-        );
-        assert_eq!(chipset("Intel(R) LPC Controller - 7A88"), None);
     }
 }

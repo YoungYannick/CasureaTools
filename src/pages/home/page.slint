@@ -14,8 +14,11 @@ component Skeleton inherits Rectangle {
 component Summary inherits Action {
     in property <string> title;
     in property <string> value;
+    in property <length> max-size: 20px;
+    in property <length> min-size: 11px;
     in property <bool> loading;
     in property <float> pulse;
+    out property <length> content-width: max(title-measure.preferred-width, measure.preferred-width) + 30px;
     label: title + "  " + value;
     tip: self.label;
     enabled: value != "" && value != "—" && value != "…";
@@ -23,6 +26,30 @@ component Summary inherits Action {
     border-color: self.focused ? Theme.ring : Theme.outline;
     background: self.hovered ? Theme.hover : Theme.card;
     border-radius: 6px;
+    private property <length> available: root.width - 30px;
+    private property <length> natural: max(1px, measure.preferred-width);
+    private property <length> fitted: clamp(root.max-size * ((root.available - 1px) / root.natural), root.min-size, root.max-size);
+    measure := Text {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        opacity: 0;
+        text: root.value == "" ? "…" : root.value;
+        font-size: root.max-size;
+        font-weight: Theme.weight-strong;
+        accessible-role: none;
+    }
+    title-measure := Text {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        opacity: 0;
+        text: root.title;
+        font-size: Theme.type-body;
+        accessible-role: none;
+    }
     Label {
         x: 15px;
         y: 14px;
@@ -46,7 +73,7 @@ component Summary inherits Action {
         height: 32px;
         text: root.value == "" ? "…" : root.value;
         font-weight: Theme.weight-strong;
-        font-size: parent.width < 260px ? 18px : 20px;
+        font-size: root.fitted;
     }
 }
 
@@ -61,6 +88,8 @@ component Record inherits Rectangle {
     private property <string> category: I18n.t(device.label-key);
     private property <length> offset: self.width < 850px ? 116px : 128px;
     private property <length> unit: (self.width - offset - 12px) / 4;
+    private property <length> second-start: root.offset + 2 * root.unit;
+    private property <length> third-start: root.offset + 2.6 * root.unit;
     private property <bool> show-third: !device.optional-detail || details;
     private property <string> last: show-third ? device.third : "";
     function copy-device() {
@@ -98,18 +127,19 @@ component Record inherits Rectangle {
             width: root.unit * root.device.skeleton-first;
         }
         if root.device.skeleton-second > 0: Skeleton {
-            x: root.offset + 2 * root.unit + 6px;
-            width: root.unit * root.device.skeleton-second;
+            x: root.second-start + 6px;
+            width: root.unit * 0.6 * root.device.skeleton-second;
         }
         if root.device.skeleton-third > 0 && root.show-third: Skeleton {
-            x: root.offset + 3 * root.unit + 6px;
-            width: root.unit * root.device.skeleton-third;
+            x: root.third-start + 6px;
+            width: root.unit * 1.4 * root.device.skeleton-third;
         }
     }
     for column in 3 : ValueCell {
-        x: root.offset + (column == 0 ? 0 : column + 1) * root.unit;
+        x: column == 0 ? root.offset : column == 1 ? root.second-start : root.third-start;
         width: column == 0 ? (root.device.second == "" ? 4 : 2) * root.unit
-             : column == 1 && root.last == "" ? 2 * root.unit : root.unit;
+             : column == 1 && root.last == "" ? 2 * root.unit
+             : column == 1 ? 0.6 * root.unit : 1.4 * root.unit;
         height: 32px;
         value: column == 0 ? root.device.first : column == 1 ? root.device.second : root.last;
         main-value: column == 0;
@@ -130,10 +160,20 @@ export component HomePage inherits Rectangle {
     callback refresh();
     callback copy(string);
     callback copy-all(bool);
-    private property <bool> details: self.width >= 850px;
+    private property <bool> details: self.width >= 640px;
     private property <bool> initial-load: root.busy && root.rows.length == 0;
     private property <[DeviceRow]> visible-rows: root.rows.length == 0 ? root.placeholders : root.rows;
     private property <length> device-height: 36px;
+    private property <length> card-gap: 10px;
+    private property <length> card-total: root.width - 68px;
+    private property <length> natural-machine: max(110px, machine-card.content-width);
+    private property <length> natural-os: max(110px, os-card.content-width);
+    private property <length> natural-uptime: max(110px, uptime-card.content-width);
+    private property <length> natural-sum: max(1px, root.natural-machine + root.natural-os + root.natural-uptime);
+    private property <float> card-scale: root.card-total / root.natural-sum;
+    private property <length> width-machine: root.natural-machine * root.card-scale;
+    private property <length> width-os: root.natural-os * root.card-scale;
+    private property <length> width-uptime: root.natural-uptime * root.card-scale;
 
     // 全部占位和刷新提示共用一个动画，系统要求减弱动态效果时由 Slint 直接显示终态
     private property <float> phase;
@@ -148,13 +188,37 @@ export component HomePage inherits Rectangle {
     init => { if root.busy { root.phase = 1; } }
     changed busy => { root.phase = root.busy ? 1 : 0; }
 
-    for index in 3 : Summary {
-        x: (self.width + 10px) * index;
+    machine-card := Summary {
+        x: 0;
         y: 0;
-        width: (root.width - 68px) / 3;
+        width: root.width-machine;
         height: 84px;
-        title: I18n.t(["home.machine", "home.os", "home.uptime"][index]);
-        value: [root.machine, root.os-name, root.uptime][index];
+        title: I18n.t("home.machine");
+        value: root.machine;
+        loading: root.initial-load && (self.value == "" || self.value == "…");
+        pulse: root.pulse;
+        clicked => { root.copy(self.value); }
+        right-clicked => { root.copy(self.title + "\u{9}" + self.value); }
+    }
+    os-card := Summary {
+        x: root.width-machine + root.card-gap;
+        y: 0;
+        width: root.width-os;
+        height: 84px;
+        title: I18n.t("home.os");
+        value: root.os-name;
+        loading: root.initial-load && (self.value == "" || self.value == "…");
+        pulse: root.pulse;
+        clicked => { root.copy(self.value); }
+        right-clicked => { root.copy(self.title + "\u{9}" + self.value); }
+    }
+    uptime-card := Summary {
+        x: root.width-machine + root.width-os + 2 * root.card-gap;
+        y: 0;
+        width: root.width-uptime;
+        height: 84px;
+        title: I18n.t("home.uptime");
+        value: root.uptime;
         loading: root.initial-load && (self.value == "" || self.value == "…");
         pulse: root.pulse;
         clicked => { root.copy(self.value); }
