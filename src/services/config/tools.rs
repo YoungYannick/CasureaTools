@@ -23,6 +23,7 @@ pub struct ToolPreferences {
     pub proxy: ProxySettings,
     pub asn: AsnSettings,
     pub open_port: OpenPortSettings,
+    pub connections: ConnectionsSettings,
     pub window_info: WindowInfoSettings,
     pub image_compress: ImageSettings,
     pub image_convert: ImageSettings,
@@ -448,6 +449,29 @@ pub struct OpenPortSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConnectionsSettings {
+    pub refresh_seconds: u8,
+}
+
+impl ConnectionsSettings {
+    // 0 表示暂停，配置保存实际秒数而不是下拉框下标
+    pub const INTERVALS: [u8; 5] = [0, 1, 2, 5, 10];
+
+    pub fn interval_index(&self) -> i32 {
+        Self::INTERVALS
+            .iter()
+            .position(|&s| s == self.refresh_seconds)
+            .unwrap_or(2) as i32
+    }
+
+    pub fn set_interval_index(&mut self, index: i32) {
+        if let Some(&seconds) = Self::INTERVALS.get(index as usize) {
+            self.refresh_seconds = seconds;
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WindowInfoSettings {
     pub top_only: bool,
     pub hexadecimal: bool,
@@ -579,6 +603,7 @@ impl Default for ToolPreferences {
             open_port: OpenPortSettings {
                 protocol: PortProtocol::All,
             },
+            connections: ConnectionsSettings { refresh_seconds: 2 },
             window_info: WindowInfoSettings {
                 top_only: false,
                 hexadecimal: true,
@@ -693,6 +718,10 @@ impl ToolPreferences {
         }
         if !(1..=120).contains(&self.proxy.timeout_seconds) {
             self.proxy.timeout_seconds = defaults.proxy.timeout_seconds;
+            invalid = true;
+        }
+        if !ConnectionsSettings::INTERVALS.contains(&self.connections.refresh_seconds) {
+            self.connections.refresh_seconds = defaults.connections.refresh_seconds;
             invalid = true;
         }
         invalid |= self.image_compress.validate(&defaults.image_compress);

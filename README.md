@@ -49,6 +49,7 @@
 | 网络  | 代理检测        | 按行检测 HTTP、HTTPS、SOCKS4、SOCKS5 代理及延迟                  |
 | 网络  | ASN CIDR 获取 | 按 ASN 查询 IPv4／IPv6 网段，或导入、合并和导出手动网段                  |
 | 网络  | 端口检测        | 查看本机 TCP／UDP 监听端口、关联进程，并可确认后结束进程                     |
+| 网络  | 连接状态        | 查看本机 TCP／UDP 连接及监听端点，并可确认后结束关联进程   |
 | 网络  | API 调试      | 发送 HTTP(S) 请求并查看响应，支持参数、Headers、鉴权、正文和请求保存           |
 | 网络  | 文件共享        | 通过本地 HTTP 网页共享文件或目录，支持受控上传、目录搜索、预览下载和实时请求日志 |
 | 系统  | 窗口检视        | 拖选窗口，查看窗口、进程、线程、样式和模块信息，支持复制字段                       |
@@ -217,7 +218,7 @@ CasureaTools/
 │   │       ├── devices.rs          设备枚举与筛选
 │   │       ├── firmware.rs         固件与内存信息
 │   │       ├── graphics.rs         显卡和显示器信息
-│   │       ├── ports.rs            本机端口表、服务及进程信息与归属校验
+│   │       ├── ports.rs            本机端口与连接表、服务及进程信息与归属校验
 │   │       ├── window_info.rs      窗口拖选、高亮和窗口信息采集
 │   │       └── window.rs           最大化启动与普通窗口位置保留
 │   ├── services/
@@ -355,17 +356,22 @@ CasureaTools/
 │   │   │   │   ├── ripe.rs         RIPEstat 查询与响应解析
 │   │   │   │   ├── routes.rs       路由解析、统计与网段合并
 │   │   │   │   └── tests.rs        路由解析和分组测试
+│   │   │   ├── connections/
+│   │   │   │   ├── mod.rs          连接刷新、清空与结束进程流程
+│   │   │   │   ├── page.slint      连接状态页面与刷新控制
+│   │   │   │   └── rows.rs         连接行模型与字段格式化
 │   │   │   ├── open_port/
 │   │   │   │   ├── mod.rs          端口范围校验、查询与刷新
-│   │   │   │   └── page.slint      本机端口检测与结束进程确认
+│   │   │   │   └── page.slint      本机端口检测页面
 │   │   │   ├── proxy_check/
 │   │   │   │   ├── check.rs        代理可用性检测和失败原因
 │   │   │   │   ├── config.rs       代理配置解析
 │   │   │   │   ├── mod.rs          代理检测任务、凭据列和有效结果统计
 │   │   │   │   └── page.slint      代理检测页面
+│   │   │   ├── confirm.slint       端口检测与连接状态共用的结束进程确认框
 │   │   │   ├── mod.rs              网络工具注册
-│   │   │   ├── results.rs          结果排序、查找、复制与导出
-│   │   │   └── results.slint       共用结果表和右键菜单
+│   │   │   ├── results.rs          结果排序、查找、选择与复制导出
+│   │   │   └── results.slint       共用结果表、多选与右键菜单
 │   │   ├── system/
 │   │   │   ├── window_info/
 │   │   │   │   ├── mod.rs          窗口选取、定时刷新、复制与状态展示
@@ -433,6 +439,7 @@ CasureaTools/
 │   ├── preview/                    离屏界面与交互测试
 │   │   ├── about.rs                Markdown 内容、滚动与布局检查
 │   │   ├── api.rs                  API 默认 Header、发送、取消、显式保存与布局检查
+│   │   ├── connections.rs          连接状态示例、刷新、多选、右键与列宽检查
 │   │   ├── file_share.rs           文件共享页面示例状态与清理
 │   │   ├── helpers.rs              离屏窗口、输入事件、截图与等待辅助
 │   │   ├── images.rs               图片批处理、保存重试、ICO 图层和布局检查

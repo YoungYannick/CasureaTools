@@ -6,6 +6,7 @@ use std::time::Duration;
 
 mod about;
 mod api;
+mod connections;
 mod file_share;
 mod helpers;
 mod images;
@@ -144,6 +145,7 @@ fn render_initial_pages_and_responsive_states_inner() {
         expected.proxy.concurrency = 32;
         expected.asn.large = true;
         expected.open_port.protocol = PortProtocol::Udp;
+        expected.connections.refresh_seconds = 10;
         expected.window_info.top_only = true;
         expected.window_info.hexadecimal = false;
         expected.image_compress.format = 2;
@@ -320,6 +322,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     go(&app, "about");
     snapshot(&app, "about-zh-CN-dark-compact");
     go(&app, "settings");
+    connections::install(&app, &jobs);
     for index in 1..app.get_languages().row_count() {
         let code = language(&app, index as i32);
         snapshot(&app, &format!("settings-{code}"));
@@ -344,6 +347,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     realtime_tools(&app, &jobs);
     radix::check(&app, &jobs);
     network::check(&app, &jobs);
+    connections::check(&app, &jobs);
     network::ports(&app, &jobs);
     let log = std::fs::read_to_string(log_paths.logs.join("CasureaTools.log")).unwrap();
     assert!(log.contains("proxy.parse.completed"));

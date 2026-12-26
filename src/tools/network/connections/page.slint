@@ -1,0 +1,99 @@
+import { Button, Label, Select } from "../../../ui/controls.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
+import { NetworkRow, ResultTable } from "../results.slint";
+import { ProcessConfirmation } from "../confirm.slint";
+
+export global Connections {
+    in property <[NetworkRow]> rows;
+    in property <bool> busy;
+    in property <bool> closing;
+    in property <string> message;
+    in-out property <bool> active;
+    in-out property <int> interval-index: 2;
+    callback refresh();
+    callback clear();
+    callback pick(int) -> string;
+    callback confirm();
+    callback leave();
+}
+
+export component ConnectionsPage inherits Rectangle {
+    private property <[int]> seconds: [0, 1, 2, 5, 10];
+    private property <string> unit: I18n.t("connections.seconds");
+    private property <[string]> headers: [I18n.t("port.process"), I18n.t("port.path"), "PID",
+        I18n.t("port.protocol"), I18n.t("connections.ip_version"), I18n.t("port.address"),
+        I18n.t("connections.local_port"), I18n.t("connections.remote_address"),
+        I18n.t("connections.remote_port"), I18n.t("port.state")];
+    private property <[string]> picked;
+    private property <string> refusal;
+    changed visible => {
+        if !root.visible {
+            table.leave();
+            confirm.dismiss();
+            root.picked = [];
+            root.refusal = "";
+            Connections.leave();
+        }
+    }
+    Timer {
+        interval: max(1, root.seconds[Connections.interval-index]) * 1s;
+        running: root.visible && Connections.active && Connections.interval-index != 0;
+        triggered => { Connections.refresh(); }
+    }
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.connections");
+            if Connections.message == "connections.partial" && Connections.rows.length > 0: Label {
+                text: I18n.t(Connections.message); color: Theme.warning; min-width: 0;
+            }
+            Label { text: I18n.t("connections.interval"); color: Theme.secondary; }
+            Select {
+                width: 100px; label: I18n.t("connections.interval");
+                model: [I18n.t("connections.pause"), "1 " + root.unit, "2 " + root.unit, "5 " + root.unit, "10 " + root.unit];
+                current-index: Connections.interval-index;
+                selected(i) => { Connections.interval-index = i; Tools.settings(); }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { Connections.clear(); }
+            }
+            Button {
+                primary: true; enabled: !Connections.closing;
+                text: I18n.t(Connections.closing ? "port.closing"
+                    : Connections.active ? "common.refresh" : "connections.load");
+                clicked => { Connections.refresh(); }
+            }
+        }
+        table := ResultTable {
+            vertical-stretch: 1;
+            connections: true;
+            locked: Connections.closing;
+            rows: Connections.rows;
+            headers: root.headers;
+            widths: [122, 151, 62, 60, 74, 123, 76, 128, 76, 110];
+            minimum-columns-width: 982px;
+            search-placeholder: I18n.t("connections.search");
+            default-format: 2;
+            empty: Connections.busy ? I18n.t("connections.reading")
+                : !Connections.active ? I18n.t("connections.idle")
+                : Connections.message != "" ? I18n.t(Connections.message)
+                : I18n.t("connections.empty");
+            row-menu(id, row) => {
+                root.picked = row.cells;
+                root.refusal = Connections.pick(id);
+            }
+            terminate(_) => {
+                if root.refusal == "" { confirm.open(); }
+                else { Tools.notice(I18n.t(root.refusal)); }
+            }
+        }
+    }
+    confirm := ProcessConfirmation {
+        name: root.picked[0]; pid: root.picked[2]; path: root.picked[1];
+        endpoint: root.picked[3] + " " + root.picked[6];
+        enabled: root.refusal == "" && !Connections.closing;
+        confirmed => { Connections.confirm(); }
+    }
+}

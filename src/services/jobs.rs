@@ -258,7 +258,7 @@ impl Jobs {
     }
 }
 
-// 自动跟随键入的计算只写 Debug，显式生成、检测、导入和导出完成写 Info
+// 自动刷新和跟随键入的计算只写 Debug，显式生成、检测、导入和导出完成写 Info
 fn completion_level(id: &str) -> LogLevel {
     if matches!(
         id,
@@ -270,6 +270,7 @@ fn completion_level(id: &str) -> LogLevel {
             | "gzip"
             | "radix"
             | "cron"
+            | "connections"
             | "strings"
             | "strings.distribution"
             | "hash"

@@ -20,9 +20,9 @@ pub use crate::services::{
     jobs::Jobs,
 };
 use crate::{
-    AppWindow, AsnCidr, Cron, Diff, Gzip, HashTool, I18n, ImageCodec, Lorem, OpenPort, Password,
-    ProxyCheck, Radix, SshKey, Strings, Timestamp, TimestampAction, Tools, Transform, UuidTool,
-    WindowInspector,
+    AppWindow, AsnCidr, Connections, Cron, Diff, Gzip, HashTool, I18n, ImageCodec, Lorem, OpenPort,
+    Password, ProxyCheck, Radix, SshKey, Strings, Timestamp, TimestampAction, Tools, Transform,
+    UuidTool, WindowInspector,
 };
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::{
@@ -281,6 +281,8 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
     app.global::<AsnCidr>().set_large(preferences.asn.large);
     app.global::<OpenPort>()
         .set_protocol(preferences.open_port.protocol.index());
+    app.global::<Connections>()
+        .set_interval_index(preferences.connections.interval_index());
     app.global::<WindowInspector>()
         .set_top_only(preferences.window_info.top_only);
     app.global::<WindowInspector>()
@@ -473,6 +475,9 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
     if let Some(protocol) = PortProtocol::from_index(app.global::<OpenPort>().get_protocol()) {
         preferences.open_port.protocol = protocol;
     }
+    preferences
+        .connections
+        .set_interval_index(app.global::<Connections>().get_interval_index());
     preferences.window_info.top_only = app.global::<WindowInspector>().get_top_only();
     preferences.window_info.hexadecimal = app.global::<WindowInspector>().get_hexadecimal();
     image::update_preferences(app, preferences);

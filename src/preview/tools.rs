@@ -184,8 +184,12 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
             let name = format!("{}-{variant}", page.id);
             let window_info = page.id == "window_info";
             let file_share = page.id == "file_share";
+            let connections = page.id == "connections";
             let markdown = page.id == "markdown";
             app.set_page(page);
+            if connections {
+                settle(jobs);
+            }
             if file_share {
                 // 先让切换页面触发的刷新跑完，避免示例状态被真实空配置覆盖
                 slint::platform::update_timers_and_animations();

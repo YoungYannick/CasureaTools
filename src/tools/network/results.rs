@@ -9,6 +9,15 @@ use std::collections::HashSet;
 type Rows = ModelRc<NetworkRow>;
 type Labels = ModelRc<SharedString>;
 
+pub(super) fn address(addr: std::net::SocketAddr) -> String {
+    match addr {
+        std::net::SocketAddr::V6(v6) if v6.scope_id() > 0 => {
+            format!("{}%{}", v6.ip(), v6.scope_id())
+        }
+        _ => addr.ip().to_string(),
+    }
+}
+
 fn arrange(app: &AppWindow, rows: Rows, sort: i32, reverse: bool, query: &str) -> Rows {
     let needle = query.trim().to_lowercase();
     let mut output = Vec::new();
@@ -57,12 +66,12 @@ fn toggle(ids: ModelRc<i32>, id: i32) -> ModelRc<i32> {
 }
 
 // 剪贴板和文本文件使用制表符，CSV 保留换行、双引号和空列
-fn render(lines: &[Vec<String>], csv: bool) -> String {
+fn render<'a>(lines: impl IntoIterator<Item = &'a [String]>, csv: bool) -> String {
     let mut text = String::new();
     if csv {
         text.push('\u{feff}');
     }
-    for (i, row) in lines.iter().enumerate() {
+    for (i, row) in lines.into_iter().enumerate() {
         if i > 0 {
             text.push_str("\r\n");
         }
@@ -83,6 +92,39 @@ fn render(lines: &[Vec<String>], csv: bool) -> String {
         }
     }
     text
+}
+
+fn export(
+    app: &AppWindow,
+    jobs: &Jobs,
+    csv: bool,
+    render: impl FnOnce() -> String + Send + 'static,
+) {
+    let ext = if csv { "csv" } else { "txt" };
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr(app, "net.export").as_str())
+        .set_file_name(format!(
+            "{}.{ext}",
+            chrono::Local::now().format("%Y%m%d-%H%M%S")
+        ))
+        .add_filter(ext.to_uppercase(), &[ext])
+        .save_file()
+    else {
+        return;
+    };
+    let key = format!("export-{}", app.get_page().id);
+    jobs.run(
+        &key,
+        move |token| {
+            let text = render();
+            token.check()?;
+            save(&path, text.as_bytes())
+        },
+        |app, result| match result {
+            Ok(()) => app.global::<Tools>().invoke_notice(tr(app, "net.saved")),
+            Err(issue) => issue.show(app),
+        },
+    );
 }
 
 fn lines(
@@ -159,6 +201,16 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
                 .collect(),
         )
     });
+    api.on_retain(|ids, rows| {
+        let present: HashSet<_> = rows.iter().map(|r| r.id).collect();
+        model(ids.iter().filter(|id| present.contains(id)).collect())
+    });
+    api.on_index(|rows, id| {
+        rows.iter()
+            .position(|r| r.id == id)
+            .map_or(-1, |i| i as i32)
+    });
+    api.on_find(|rows, id| rows.iter().find(|r| r.id == id).unwrap_or_default());
     let weak = app.as_weak();
     let jobs = jobs.clone();
     api.on_output(move |headers, rows, ids, hidden, header, col, format| {
@@ -166,35 +218,13 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         let data = lines(headers, rows, ids, hidden, header, col);
         if format == 0 {
             app.global::<Tools>()
-                .invoke_copy(render(&data, false).into());
+                .invoke_copy(render(data.iter().map(Vec::as_slice), false).into());
             return;
         }
         let csv = format == 2;
-        let ext = if csv { "csv" } else { "txt" };
-        let Some(path) = rfd::FileDialog::new()
-            .set_title(tr(&app, "net.export").as_str())
-            .set_file_name(format!(
-                "{}.{ext}",
-                chrono::Local::now().format("%Y%m%d-%H%M%S")
-            ))
-            .add_filter(ext.to_uppercase(), &[ext])
-            .save_file()
-        else {
-            return;
-        };
-        let key = format!("export-{}", app.get_page().id);
-        jobs.run(
-            &key,
-            move |token| {
-                let text = render(&data, csv);
-                token.check()?;
-                save(&path, text.as_bytes())
-            },
-            |app, result| match result {
-                Ok(()) => app.global::<Tools>().invoke_notice(tr(app, "net.saved")),
-                Err(issue) => issue.show(app),
-            },
-        );
+        export(&app, &jobs, csv, move || {
+            render(data.iter().map(Vec::as_slice), csv)
+        });
     });
 }
 
@@ -217,9 +247,12 @@ mod tests {
             true,
             -1,
         );
-        assert_eq!(render(&data, false), "名称\r\na,\"b\r\n");
         assert_eq!(
-            render(&data, true),
+            render(data.iter().map(Vec::as_slice), false),
+            "名称\r\na,\"b\r\n"
+        );
+        assert_eq!(
+            render(data.iter().map(Vec::as_slice), true),
             "\u{feff}\"名称\"\r\n\"a,\"\"b\"\r\n\"\""
         );
     }
@@ -240,11 +273,11 @@ mod tests {
             -1,
         );
         assert_eq!(
-            render(&data, false),
+            render(data.iter().map(Vec::as_slice), false),
             "地址\t用户\t密码\r\nc\tuser\tkey\r\na\tuser\tkey"
         );
         assert_eq!(
-            render(&data, true),
+            render(data.iter().map(Vec::as_slice), true),
             "\u{feff}\"地址\",\"用户\",\"密码\"\r\n\"c\",\"user\",\"key\"\r\n\"a\",\"user\",\"key\""
         );
     }

@@ -1,5 +1,5 @@
-import { ScrollView } from "std-widgets.slint";
-import { Button, Field, Label, Modal, Select, Surface } from "../../../ui/controls.slint";
+import { Button, Field, Label, Select } from "../../../ui/controls.slint";
+import { ProcessConfirmation } from "../confirm.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
 import { NetworkRow, ResultTable } from "../results.slint";
@@ -22,13 +22,13 @@ export component PortPage inherits Rectangle {
     private property <string> status: OpenPort.message == "" ? "" : I18n.t(OpenPort.message);
     private property <int> pending: -1;
     private property <bool> dirty;
-    private property <[string]> selected: table.current >= 0 && table.current < OpenPort.rows.length ? OpenPort.rows[table.current].cells : [];
+    private property <[string]> selected: table.current-row.cells;
     function run() { root.dirty = false; OpenPort.run(); }
     function clear() { root.dirty = false; OpenPort.clear(); }
     function prompt(id: int) {
         if table.can-close && id == table.current {
             root.pending = id;
-            confirm.show();
+            confirm.open();
         }
     }
     VerticalLayout {
@@ -89,44 +89,10 @@ export component PortPage inherits Rectangle {
             }
         }
     }
-    confirm := PopupWindow {
-        x: Modal.left - root.absolute-position.x;
-        y: -root.absolute-position.y;
-        width: Modal.width;
-        height: Modal.height;
-        close-policy: no-auto-close;
-        forward-focus: confirm-keys;
-        confirm-keys := FocusScope {
-            key-pressed(event) => { if event.text == Key.Escape { confirm.close(); return accept; } return reject; }
-            Rectangle {
-                background: Theme.overlay;
-                TouchArea { }
-                Surface {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: min(520px, parent.width - 16px);
-                    height: 258px;
-                    VerticalLayout {
-                        padding: 18px; spacing: 10px;
-                        Label { text: I18n.t("port.confirm"); font-weight: 600; font-size: 16px; }
-                        Label { text: root.selected[5] + "    PID " + root.selected[4] + "    " + root.selected[2] + " " + root.selected[0]; }
-                        scroll := ScrollView {
-                            content-width: self.visible-width; content-height: full-path.preferred-height;
-                            horizontal-scrollbar-policy: always-off; vertical-stretch: 1;
-                            full-path := Text { y: 0; width: scroll.visible-width; text: root.selected[8]; wrap: char-wrap; color: Theme.secondary; }
-                        }
-                        Text { text: I18n.t("port.impact"); color: Theme.ink; wrap: word-wrap; }
-                        HorizontalLayout {
-                            height: 30px; alignment: end; spacing: 10px;
-                            Button { text: I18n.t("common.cancel"); clicked => { confirm.close(); } }
-                            Button {
-                                text: I18n.t("port.end"); primary: true; enabled: root.pending == table.current && table.can-close;
-                                clicked => { confirm.close(); OpenPort.confirm(root.pending); }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    confirm := ProcessConfirmation {
+        name: root.selected[5]; pid: root.selected[4]; path: root.selected[8];
+        endpoint: root.selected[2] + " " + root.selected[0];
+        enabled: root.pending == table.current && table.can-close;
+        confirmed => { OpenPort.confirm(root.pending); }
     }
 }

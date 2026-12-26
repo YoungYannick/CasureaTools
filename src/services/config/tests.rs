@@ -86,6 +86,40 @@ fn invalid_fields_are_localized() {
 }
 
 #[test]
+fn connections_save_only_refresh_seconds_and_recover_invalid_values() {
+    let (_dir, paths) = fixture();
+    fs::write(&paths.config, "[tools.proxy]\nconcurrency = 32\n").unwrap();
+    let (mut config, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(config.tools.connections.refresh_seconds, 2);
+    for (index, seconds) in [(0, 0), (1, 1), (2, 2), (3, 5), (4, 10)] {
+        config.tools.connections.set_interval_index(index);
+        config.save(&paths).unwrap();
+        let saved: toml::Table = fs::read_to_string(&paths.config).unwrap().parse().unwrap();
+        let connections = saved["tools"]["connections"].as_table().unwrap();
+        assert_eq!(connections.len(), 1);
+        assert_eq!(connections["refresh_seconds"].as_integer(), Some(seconds));
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(warning.is_none());
+        assert_eq!(loaded.tools.connections.interval_index(), index);
+        assert_eq!(loaded, config);
+    }
+    for value in ["3", "-1", "'5'"] {
+        fs::write(
+            &paths.config,
+            format!(
+                "[tools.proxy]\nconcurrency = 32\n[tools.connections]\nrefresh_seconds = {value}\n"
+            ),
+        )
+        .unwrap();
+        let (loaded, warning) = Config::load(&paths).unwrap();
+        assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+        assert_eq!(loaded.tools.connections.refresh_seconds, 2);
+        assert_eq!(loaded.tools.proxy.concurrency, 32);
+    }
+}
+
+#[test]
 fn proxy_timeout_round_trips_with_custom_seconds() {
     let (_dir, paths) = fixture();
     fs::write(&paths.config, "[tools.proxy]\nconcurrency = 32\n").unwrap();

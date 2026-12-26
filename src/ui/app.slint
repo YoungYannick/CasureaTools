@@ -22,6 +22,7 @@ import { UuidTool, UuidPage } from "../tools/generate/uuid/page.slint";
 import { Diff, DiffRow, DiffSide, DiffPiece, DiffPage } from "../tools/text/diff/page.slint";
 import { Results, NetworkRow } from "../tools/network/results.slint";
 import { OpenPort, PortPage } from "../tools/network/open_port/page.slint";
+import { Connections, ConnectionsPage } from "../tools/network/connections/page.slint";
 import { ProxyCheck, ProxyPage } from "../tools/network/proxy_check/page.slint";
 import { AsnCidr, AsnPage } from "../tools/network/asn_cidr/page.slint";
 import { WindowInspector, WindowInspectorPage, WindowInfoRow } from "../tools/system/window_info/page.slint";
@@ -42,7 +43,7 @@ export { Strings, StringsFrequency }
 export { MarkdownTool, MarkdownBlock, MarkdownRun }
 export { Gzip, Lorem }
 export { SshKey }
-export { Results, NetworkRow, OpenPort, ProxyCheck, AsnCidr }
+export { Results, NetworkRow, OpenPort, Connections, ProxyCheck, AsnCidr }
 export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, EditorSnapshot, EditorWindow, Transform, TransformAction, TransformOptions, TransformResult }
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { WindowInspector, WindowInfoRow }
@@ -221,6 +222,7 @@ export component AppWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
             }
+            ConnectionsPage { visible: root.page.id == "connections"; }
             WindowInspectorPage { visible: root.page.id == "window_info"; }
             ImageCompressPage { visible: root.page.id == "image_compress"; }
             ImageConvertPage { visible: root.page.id == "image_convert"; }

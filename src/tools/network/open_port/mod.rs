@@ -44,20 +44,14 @@ fn row(id: usize, port: &LocalPort) -> NetworkRow {
         can_close: port.can_terminate(),
         cells: model(vec![
             port.address.port().to_string().into(),
-            if port.udp {
+            if port.is_udp() {
                 "@port.bound"
             } else {
                 "@port.listening"
             }
             .into(),
-            if port.udp { "UDP" } else { "TCP" }.into(),
-            match port.address {
-                std::net::SocketAddr::V6(v6) if v6.scope_id() > 0 => {
-                    format!("{}%{}", v6.ip(), v6.scope_id())
-                }
-                addr => addr.ip().to_string(),
-            }
-            .into(),
+            if port.is_udp() { "UDP" } else { "TCP" }.into(),
+            super::results::address(port.address).into(),
             port.pid.to_string().into(),
             port.name.as_str().into(),
             port.service.as_str().into(),
@@ -128,8 +122,8 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
                 rows.retain(|p| {
                     ports[p.address.port() as usize]
                         && match protocol {
-                            1 => !p.udp,
-                            2 => p.udp,
+                            1 => !p.is_udp(),
+                            2 => p.is_udp(),
                             _ => true,
                         }
                 });
@@ -160,7 +154,7 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
                 api.set_message("port.read".into());
                 return;
             };
-            let tcp = ports.iter().filter(|p| !p.udp).count();
+            let tcp = ports.iter().filter(|p| !p.is_udp()).count();
             let status = if partial {
                 "port.partial"
             } else if ports.is_empty() {

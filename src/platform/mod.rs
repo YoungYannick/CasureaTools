@@ -2,22 +2,46 @@ pub mod pinyin;
 pub mod system_info;
 pub mod tray;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TcpState {
+    Listen,
+    Established,
+    Closed,
+    Transition(&'static str),
+    Unknown(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProcessIssue {
+    Denied,
+    Exited,
+    Unavailable,
+    Critical,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct LocalPort {
     pub address: std::net::SocketAddr,
-    pub udp: bool,
+    pub remote: Option<std::net::SocketAddr>,
+    pub tcp: Option<TcpState>,
     pub pid: u32,
     pub name: String,
     pub path: String,
     pub started: Option<u64>,
+    pub issue: Option<ProcessIssue>,
     pub service: String,
     pub description: String,
 }
 
 impl LocalPort {
+    pub fn is_udp(&self) -> bool {
+        self.tcp.is_none()
+    }
+
     pub fn can_terminate(&self) -> bool {
         self.pid > 4
             && self.pid != std::process::id()
+            && self.issue.is_none()
             && self.started.is_some()
             && !self.path.is_empty()
     }
@@ -63,7 +87,7 @@ pub(crate) enum PickResult {
 mod windows;
 
 #[cfg(windows)]
-pub(crate) use windows::ports::{local_ports, terminate_owner};
+pub(crate) use windows::ports::{connections, local_ports, terminate_owner};
 #[cfg(windows)]
 pub(crate) use windows::window::show_maximized;
 #[cfg(windows)]
@@ -71,6 +95,11 @@ pub(crate) use windows::window_info::{WindowPicker, inspect_window};
 
 #[cfg(not(windows))]
 pub(crate) fn local_ports() -> Result<(Vec<LocalPort>, bool), ()> {
+    Err(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn connections() -> Result<(Vec<LocalPort>, bool), ()> {
     Err(())
 }
 

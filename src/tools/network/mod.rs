@@ -1,5 +1,6 @@
 pub(crate) mod api;
 mod asn_cidr;
+pub(crate) mod connections;
 pub(crate) mod file_share;
 mod open_port;
 mod proxy_check;
@@ -8,6 +9,11 @@ mod results;
 use super::Jobs;
 use crate::AppWindow;
 use crate::services::{config::FileShareSettings, locale::LanguageCatalog, path_service::Paths};
+
+#[cfg(test)]
+pub(crate) fn install_results(app: &AppWindow, jobs: &Jobs) {
+    results::install(app, jobs);
+}
 
 pub(super) fn install(
     app: &AppWindow,
@@ -26,5 +32,6 @@ pub(super) fn install(
     results::install(app, jobs);
     asn_cidr::install(app, jobs);
     open_port::install(app, jobs);
+    connections::install(app, jobs);
     file_share::install(app, jobs, settings, paths, language)
 }

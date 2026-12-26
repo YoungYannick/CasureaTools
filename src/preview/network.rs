@@ -259,6 +259,7 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "ports-export");
     click(app, 950., export_action_y);
     assert_eq!(exports.take(), [(1, vec![])]);
+    crate::tools::network::install_results(app, jobs);
     language(app, 1);
     app.window().set_size(slint::LogicalSize::new(960., 600.));
     snapshot(app, "ports-en-min");
@@ -451,4 +452,5 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
             (2, "demo".into(), "sample".into())
         ]
     );
+    crate::tools::network::install_results(app, jobs);
 }

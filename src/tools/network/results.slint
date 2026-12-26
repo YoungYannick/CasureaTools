@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
-import { Action, Button, Check, Field, Label, Modal, Select, Surface, TipArea } from "../../ui/controls.slint";
+import { Action, Button, Check, Field, HoverText, Label, Modal, Select, Surface, TipArea } from "../../ui/controls.slint";
 import { Tools, Debounce } from "../../ui/toolkit.slint";
 
 export struct NetworkRow {
@@ -16,6 +16,9 @@ export global Results {
     pure callback column-widths([float], float) -> [float];
     pure callback toggle([int], int) -> [int];
     pure callback range([NetworkRow], int, int) -> [int];
+    pure callback retain([int], [NetworkRow]) -> [int];
+    pure callback index([NetworkRow], int) -> int;
+    pure callback find([NetworkRow], int) -> NetworkRow;
     callback output([string], [NetworkRow], [int], [int], bool, int, int);
 }
 
@@ -24,88 +27,41 @@ component MenuItem inherits Action {
     Label { x: 10px; width: parent.width - 20px; text: root.label; color: root.foreground; font-size: 13px; }
 }
 
-export component ResultTable inherits Surface {
+component ResultGrid inherits Rectangle {
     in property <[NetworkRow]> rows;
     in property <[string]> headers;
     in property <[float]> widths;
+    in property <length> minimum-columns-width: 0px;
+    in property <string> empty;
+    in property <[int]> selection;
+    in property <bool> sortable;
+    in-out property <int> sort: -1;
+    in-out property <bool> reverse;
+    callback sorted();
+    callback select-row(int, int, bool, bool);
+    callback context-menu(int, NetworkRow, int, length, length);
     private property <[float]> manual-widths;
     private property <[float]> column-widths: root.manual-widths.length > 0 ? root.manual-widths
-        : Results.column-widths(root.widths, (list.visible-width - 8px) / 1px);
+        : Results.column-widths(root.widths, max(root.minimum-columns-width, list.visible-width - 8px) / 1px);
     pure function column-width(col: int) -> length {
         return max(52px, root.column-widths[col] * 1px);
     }
-    in property <string> empty;
-    in property <bool> ports;
-    in property <bool> proxy;
-    in property <bool> locked;
-    callback terminate(int);
-    private property <int> sort: -1;
-    private property <bool> reverse;
-    private property <string> query;
-    private property <[NetworkRow]> view: Results.arrange(root.rows, root.sort, root.reverse, root.query, I18n.revision);
-    out property <[int]> selection;
-    private property <int> anchor: -1;
-    private property <int> cell-index;
-    private property <string> cell-value;
-    private property <length> menu-x;
-    private property <length> menu-y;
-    private property <bool> only-selected;
-    private property <int> format: 1;
-    private property <[int]> excluded;
-    out property <int> current: root.selection.length == 1 ? root.selection[0] : -1;
-    out property <bool> can-close: root.ports && !root.locked && root.current >= 0 && root.current < root.rows.length && root.rows[root.current].can-close;
-    changed rows => {
-        if !root.proxy || root.rows.length == 0 {
-            root.selection = []; root.anchor = -1; list.content-y = 0px;
-        }
-    }
-    changed query => { root.selection = []; root.anchor = -1; list.content-y = 0px; }
-    function copy(header: bool, column: int) {
-        Results.output(root.headers, root.view, root.selection, [], header, column, 0);
-    }
-    function show-export(selected: bool) {
-        root.only-selected = selected;
-        export-popup.show();
-    }
-    // 关闭菜单会销毁条件菜单项，先登记操作，等鼠标释放事件处理完再弹窗
-    next-export := Debounce { interval: 1ms; triggered => { if root.selection.length > 0 { root.show-export(true); } } }
-    private property <int> requested-id: -1;
-    next-confirm := Debounce {
-        interval: 1ms;
-        triggered => { if root.current == root.requested-id && root.can-close { root.terminate(root.requested-id); } }
-    }
-    delay := Debounce { triggered => { root.query = search.text; } }
-    HorizontalLayout {
-        y: 1px; height: 44px; padding-left: 12px; padding-right: 8px; spacing: 8px; cross-axis-alignment: center;
-        Label {
-            font-weight: 600; horizontal-stretch: 1; min-width: 60px;
-            text: (root.selection.length > 0 && root.width < 820px)
-                ? I18n.t("net.selected") + " " + root.selection.length + " / " + root.view.length
-                : I18n.t("net.results") + "   " + root.view.length + (root.selection.length > 0 ? "     " + I18n.t("net.selected") + " " + root.selection.length : "");
-        }
-        search := Field {
-            width: root.proxy && root.width < 820px ? 144px : clamp(root.width * 0.26, 144px, 320px);
-            placeholder: I18n.t("net.find");
-            edited(_) => { delay.schedule(); }
-            accepted(text) => { delay.cancel(); root.query = text; }
-        }
-        Button {
-            text: I18n.t(root.selection.length == 0 ? "common.copy_all" : "net.copy_selected");
-            enabled: root.view.length > 0;
-            clicked => { root.copy(false, -1); }
-        }
-        Button {
-            text: I18n.t("net.export"); enabled: root.view.length > 0;
-            clicked => { root.show-export(false); }
-        }
+    public function scroll-top() { list.content-y = 0px; }
+    public function leave() {
+        list.content-x = 0px;
+        root.scroll-top();
     }
     Rectangle {
-        x: list.x; y: 45px; width: list.visible-width; height: 34px; background: Theme.sidebar; clip: true;
+        x: list.x; y: 0; width: list.visible-width; height: 34px; background: Theme.sidebar; clip: true;
         headings := HorizontalLayout {
             x: 4px + list.content-x; width: self.preferred-width;
             for title[col] in root.headers: heading := Rectangle {
                 width: root.column-width(col);
-                Action {
+                if !root.sortable: HoverText {
+                    x: 6px; width: parent.width - 14px; text: title; tip: title;
+                    color: Theme.secondary; font-weight: Theme.weight-strong;
+                }
+                if root.sortable: Action {
                     x: 0; width: parent.width - 8px; label: title; tip: title;
                     Label {
                         x: 6px; width: parent.width - 6px; font-size: 13px;
@@ -114,7 +70,7 @@ export component ResultTable inherits Surface {
                     }
                     clicked => {
                         root.reverse = root.sort == col && !root.reverse;
-                        root.sort = col; root.anchor = -1; list.content-y = 0px;
+                        root.sort = col; root.sorted(); root.scroll-top();
                     }
                 }
                 Rectangle {
@@ -139,17 +95,17 @@ export component ResultTable inherits Surface {
             }
         }
     }
-    if root.view.length == 0: Text {
-        y: 80px; height: root.height - 80px; width: parent.width - 32px;
+    if root.rows.length == 0: Text {
+        y: 35px; height: root.height - 35px; width: parent.width - 32px;
         horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; color: Theme.secondary;
-        text: root.rows.length > 0 ? I18n.t("net.no_matches") : root.empty;
+        text: root.empty;
     }
     list := ListView {
-        x: 1px; y: 79px; width: root.width - 2px; height: root.height - 81px;
+        x: 1px; y: 34px; width: root.width - 2px; height: root.height - 36px;
         content-width: max(self.visible-width, headings.width + 8px);
         private property <length> left-limit: self.visible-width - self.content-width;
         changed left-limit => { if self.content-x < self.left-limit { self.content-x = self.left-limit; } }
-        for row[index] in root.view: line := Rectangle {
+        for row[index] in root.rows: line := Rectangle {
             width: list.content-width; height: 34px;
             private property <bool> chosen: Results.includes(root.selection, row.id);
             background: line.chosen ? Theme.selected : transparent;
@@ -168,18 +124,10 @@ export component ResultTable inherits Surface {
                         pointer-event(event) => {
                             if event.kind == PointerEventKind.down {
                                 if event.button == PointerEventButton.right {
-                                    if !line.chosen { root.selection = [row.id]; root.anchor = index; }
-                                    root.cell-index = col; root.cell-value = value;
-                                    root.menu-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x;
-                                    root.menu-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y;
-                                    menu.show();
+                                    root.context-menu(index, row, col, self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y);
                                 } else if event.button == PointerEventButton.left {
-                                    if event.modifiers.shift && root.anchor >= 0 {
-                                        root.selection = Results.range(root.view, root.anchor, index);
-                                    } else {
-                                        root.anchor = index;
-                                        root.selection = event.modifiers.control ? Results.toggle(root.selection, row.id) : [row.id];
-                                    }
+                                    root.select-row(index, row.id, event.modifiers.shift, event.modifiers.control);
                                 }
                             }
                         }
@@ -189,8 +137,138 @@ export component ResultTable inherits Surface {
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
         }
     }
+}
+
+export component ResultTable inherits Surface {
+    in property <[NetworkRow]> rows;
+    in property <[string]> headers;
+    in property <[float]> widths;
+    in property <string> empty;
+    in property <bool> ports;
+    in property <bool> proxy;
+    in property <bool> connections;
+    in property <bool> locked;
+    in property <length> minimum-columns-width: 0px;
+    in property <string> search-placeholder: I18n.t("net.find");
+    in property <int> default-format: 1;
+    callback terminate(int);
+    callback row-menu(int, NetworkRow);
+    private property <int> sort: -1;
+    private property <bool> reverse;
+    private property <string> query;
+    private property <[NetworkRow]> view: Results.arrange(root.rows, root.sort, root.reverse, root.query, I18n.revision);
+    out property <[int]> selection;
+    private property <int> anchor: -1;
+    private property <int> cell-index;
+    private property <string> cell-value;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    private property <bool> only-selected;
+    private property <int> format: root.default-format;
+    private property <[int]> excluded;
+    out property <int> current: root.selection.length == 1 ? root.selection[0] : -1;
+    out property <NetworkRow> current-row: Results.find(root.rows, root.current);
+    private property <bool> terminate-enabled: (root.ports || root.connections) && !root.locked
+        && root.selection.length == 1 && (root.connections || root.current-row.can-close);
+    out property <bool> can-close: (root.ports || root.connections) && !root.locked
+        && root.selection.length == 1 && root.current-row.can-close;
+    changed rows => {
+        if root.rows.length == 0 {
+            root.selection = []; root.anchor = -1; grid.scroll-top();
+        } else if root.connections {
+            if root.selection.length > 0 {
+                let kept = Results.retain(root.selection, root.view);
+                root.selection = kept;
+                if kept.length == 0 { root.anchor = -1; }
+            }
+        } else if root.proxy {
+            if root.selection.length > 0 {
+                let kept = Results.retain(root.selection, root.rows);
+                root.selection = kept;
+                if kept.length == 0 { root.anchor = -1; }
+            }
+        } else {
+            root.selection = []; root.anchor = -1; grid.scroll-top();
+        }
+    }
+    changed query => { root.selection = []; root.anchor = -1; grid.scroll-top(); }
+    public function leave() {
+        next-export.cancel();
+        next-confirm.cancel();
+        if menu.is-open { menu.close(); }
+        if export-popup.is-open { export-popup.close(); }
+    }
+    function copy(header: bool, column: int) {
+        Results.output(root.headers, root.view, root.selection, [], header, column, 0);
+    }
+    function show-export(selected: bool) {
+        root.only-selected = selected;
+        export-popup.show();
+    }
+    // 关闭菜单会销毁条件菜单项，先登记操作，等鼠标释放事件处理完再弹窗
+    next-export := Debounce { interval: 1ms; triggered => { if root.selection.length > 0 { root.show-export(true); } } }
+    private property <int> requested-id: -1;
+    next-confirm := Debounce {
+        interval: 1ms;
+        triggered => { if root.current == root.requested-id && root.terminate-enabled { root.terminate(root.requested-id); } }
+    }
+    delay := Debounce { triggered => { root.query = search.text; } }
+    HorizontalLayout {
+        y: 1px; height: 44px; padding-left: 12px; padding-right: 8px; spacing: 8px; cross-axis-alignment: center;
+        Label {
+            font-weight: 600; horizontal-stretch: 1; min-width: 60px;
+            text: (root.selection.length > 0 && root.width < 820px)
+                ? I18n.t("net.selected") + " " + root.selection.length + " / " + root.view.length
+                : I18n.t("net.results") + "   " + root.view.length + (root.selection.length > 0 ? "     " + I18n.t("net.selected") + " " + root.selection.length : "");
+        }
+        search := Field {
+            width: root.proxy && root.width < 820px ? 144px : clamp(root.width * 0.26, 144px, 320px);
+            placeholder: root.search-placeholder;
+            edited(_) => { delay.schedule(); }
+            accepted(text) => { delay.cancel(); root.query = text; }
+        }
+        Button {
+            text: I18n.t(root.selection.length == 0 ? "common.copy_all" : "net.copy_selected");
+            enabled: root.view.length > 0;
+            clicked => { root.copy(false, -1); }
+        }
+        Button {
+            text: I18n.t("net.export"); enabled: root.view.length > 0;
+            clicked => { root.show-export(false); }
+        }
+    }
+    grid := ResultGrid {
+        y: 45px; height: parent.height - 45px;
+        headers: root.headers; widths: root.widths; rows: root.view; selection: root.selection;
+        minimum-columns-width: root.minimum-columns-width;
+        empty: root.rows.length > 0 ? I18n.t("net.no_matches") : root.empty;
+        sortable: true; sort <=> root.sort; reverse <=> root.reverse;
+        sorted => { root.anchor = -1; }
+        select-row(index, id, shift, control) => {
+            if shift && root.anchor >= 0 {
+                let from = Results.index(root.view, root.anchor);
+                if from >= 0 {
+                    root.selection = Results.range(root.view, from, index);
+                } else {
+                    root.anchor = id;
+                    root.selection = [id];
+                }
+            } else {
+                root.anchor = id;
+                root.selection = control ? Results.toggle(root.selection, id) : [id];
+            }
+        }
+        context-menu(index, row, col, px, py) => {
+            if !Results.includes(root.selection, row.id) { root.selection = [row.id]; root.anchor = row.id; }
+            root.cell-index = col; root.cell-value = row.cells[col];
+            root.menu-x = px - root.absolute-position.x;
+            root.menu-y = py - root.absolute-position.y;
+            root.row-menu(row.id, row);
+            menu.show();
+        }
+    }
     menu := PopupWindow {
-        width: 222px; height: (root.ports ? 6 : 5) * 31px + 10px;
+        width: 222px; height: ((root.ports || root.connections) ? 6 : 5) * 31px + 10px;
         x: clamp(root.menu-x, 0px, root.width - self.width);
         y: clamp(root.menu-y, 0px, max(root.height - self.height, 0px));
         close-policy: close-on-click-outside;
@@ -205,8 +283,8 @@ export component ResultTable inherits Surface {
                     MenuItem { label: I18n.t("net.copy_selected"); clicked => { menu.close(); root.copy(false, -1); } }
                     MenuItem { label: I18n.t("net.with_header"); clicked => { menu.close(); root.copy(true, -1); } }
                     MenuItem { label: I18n.t("net.export_selected"); clicked => { next-export.schedule(); menu.close(); } }
-                    if root.ports: MenuItem {
-                        label: I18n.t("port.end"); enabled: root.can-close;
+                    if root.ports || root.connections: MenuItem {
+                        label: I18n.t("port.end"); enabled: root.terminate-enabled;
                         clicked => { root.requested-id = root.current; next-confirm.schedule(); menu.close(); }
                     }
                 }

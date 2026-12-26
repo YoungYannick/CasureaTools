@@ -99,6 +99,10 @@ id = "open_port"
 icon = "\uE839"
 related = ["port.process", "port.local"]
 [[group.pages]]
+id = "connections"
+icon = "\uE71B"
+related = ["connections.keywords", "connections.remote_address", "connections.remote_port", "port.process", "port.path"]
+[[group.pages]]
 id = "api"
 icon = "\uE774"
 related = ["api.request", "api.send", "api.auth", "api.response", "api.save_request"]

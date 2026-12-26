@@ -197,6 +197,10 @@ mod tests {
             ("ECDSA", "ssh_key"),
             ("RSA", "ssh_key"),
             ("保存请求", "api"),
+            ("连接状态", "connections"),
+            ("連線狀態", "connections"),
+            ("Connections", "connections"),
+            ("TCP", "connections"),
         ] {
             assert_eq!(index.search(query)[0].id, expected, "{query}");
         }
@@ -252,8 +256,16 @@ mod tests {
                 .iter()
                 .map(|page| page.id.as_str())
                 .collect::<Vec<_>>(),
-            ["proxy_check", "asn_cidr", "open_port", "api", "file_share"]
+            [
+                "proxy_check",
+                "asn_cidr",
+                "open_port",
+                "connections",
+                "api",
+                "file_share"
+            ]
         );
-        assert_eq!(network.pages[4].label, locale.tr("nav.file_share"));
+        assert_eq!(network.pages[3].label, locale.tr("nav.connections"));
+        assert_eq!(network.pages[5].label, locale.tr("nav.file_share"));
     }
 }

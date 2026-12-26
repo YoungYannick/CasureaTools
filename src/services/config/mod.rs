@@ -231,6 +231,7 @@ impl Config {
                         read_tool!(tools, proxy => concurrency, timeout_seconds);
                         read_tool!(tools, asn => large);
                         read_tool!(tools, open_port => protocol);
+                        read_tool!(tools, connections => refresh_seconds);
                         read_tool!(tools, window_info => top_only, hexadecimal);
                         read_tool!(tools, image_compress => format, quality, compression, resize, width, height, keep_ratio, background, keep_metadata, suffix, same_directory, ico_sizes, custom_sizes);
                         read_tool!(tools, image_convert => format, quality, compression, resize, width, height, keep_ratio, background, keep_metadata, suffix, same_directory, ico_sizes, custom_sizes);
