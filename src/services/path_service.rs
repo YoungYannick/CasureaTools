@@ -34,16 +34,19 @@ impl Paths {
 
     pub(crate) fn prepare(root: &Path) -> io::Result<Self> {
         let root = dunce::canonicalize(root)?;
-        // 先验证程序旁能落盘，遇到只读介质时不切换到其他目录
-        tempfile::NamedTempFile::new_in(&root)?.close()?;
         let data = root.join("data");
+        create_directory(&data)?;
+        let work = data.join("work");
+        create_directory(&work)?;
+        // 在统一的数据目录内验证可写性，遇到只读介质时不切换到其他目录
+        tempfile::NamedTempFile::new_in(&work)?.close()?;
         let file_share = data.join("file-share");
         let paths = Self {
             config: data.join("config.toml"),
             locales: data.join("locales"),
             logs: data.join("logs"),
             cache: data.join("cache"),
-            work: data.join("work"),
+            work,
             file_share_logs: file_share.join("logs"),
             file_share,
             root,
@@ -81,6 +84,14 @@ impl Paths {
             Err(error) => Err(error),
         }
     }
+}
+
+fn create_directory(path: &Path) -> io::Result<()> {
+    match fs::create_dir(path) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    ensure_directory(path)
 }
 
 fn ensure_directory(path: &Path) -> io::Result<()> {
