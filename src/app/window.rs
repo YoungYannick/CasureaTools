@@ -1,3 +1,4 @@
+use super::hotkeys::HotkeyRuntime;
 use super::theme::apply_native_theme;
 use super::{NOTICE_DURATION, SharedState, geometry, navigation};
 use crate::AppWindow;
@@ -11,11 +12,13 @@ pub(super) async fn show_window(
     app: &AppWindow,
     saved: &WindowConfig,
     jobs: Jobs,
+    shared: SharedState,
+    hotkeys: HotkeyRuntime,
 ) -> Result<(), slint::PlatformError> {
     // Windows 在事件循环启动后创建隐藏窗口，先定位再显示，避免第一帧出现在系统默认位置
     #[cfg(windows)]
     let native = app.window().winit_window().await?;
-    install_window_events(app, jobs);
+    install_window_events(app, jobs, shared, hotkeys);
     #[cfg(windows)]
     if saved.remember {
         let primary = native.primary_monitor();
@@ -76,7 +79,12 @@ pub(super) fn restore_main_window(app: &AppWindow, page: Option<&str>) {
     });
 }
 
-pub(super) fn install_window_events(app: &AppWindow, jobs: Jobs) {
+pub(super) fn install_window_events(
+    app: &AppWindow,
+    jobs: Jobs,
+    shared: SharedState,
+    hotkeys: HotkeyRuntime,
+) {
     // 部分后端要在事件循环启动后才创建窗口，首次收到事件时补上标题栏主题
     let mut initialized = apply_native_theme(app);
     app.window().on_winit_window_event({
@@ -84,6 +92,9 @@ pub(super) fn install_window_events(app: &AppWindow, jobs: Jobs) {
         let mut drop_batch = crate::tools::Drops::default();
         move |_window, event| {
             if let Some(app) = weak.upgrade() {
+                if hotkeys.handle_event(&app, &shared, event) {
+                    return EventResult::PreventDefault;
+                }
                 drop_batch.handle(&app, &jobs, event);
             }
             if (!initialized || matches!(event, winit::event::WindowEvent::ThemeChanged(_)))

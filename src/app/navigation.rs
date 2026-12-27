@@ -201,6 +201,8 @@ mod tests {
             ("連線狀態", "connections"),
             ("Connections", "connections"),
             ("TCP", "connections"),
+            ("颜色", "color_picker"),
+            ("HEX", "color_picker"),
         ] {
             assert_eq!(index.search(query)[0].id, expected, "{query}");
         }

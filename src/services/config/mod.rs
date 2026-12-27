@@ -1,5 +1,7 @@
 use super::locale::{default_locale, default_text};
 use super::path_service::Paths;
+use crate::platform::hotkey::Hotkey;
+use crate::services::hotkeys::HotkeyAction;
 use chrono::FixedOffset;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -43,7 +45,58 @@ pub struct Config {
     pub window: Window,
     pub tray: Tray,
     pub sidebar: Sidebar,
+    pub hotkeys: Hotkeys,
     pub tools: ToolPreferences,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Hotkeys {
+    pub color_picker: String,
+}
+
+impl Hotkeys {
+    pub fn get(&self, action: HotkeyAction) -> &str {
+        match action {
+            HotkeyAction::ColorPicker => &self.color_picker,
+        }
+    }
+
+    pub fn set(&mut self, action: HotkeyAction, value: String) {
+        match action {
+            HotkeyAction::ColorPicker => self.color_picker = value,
+        }
+    }
+
+    pub fn hotkey(&self, action: HotkeyAction) -> Option<Hotkey> {
+        Hotkey::parse(self.get(action))
+    }
+
+    fn validate(&mut self) -> bool {
+        let mut invalid = false;
+        for action in HotkeyAction::ALL {
+            let text = self.get(action).to_owned();
+            if text.trim().is_empty() {
+                if !text.is_empty() {
+                    self.set(action, String::new());
+                    invalid = true;
+                }
+                continue;
+            }
+            match Hotkey::parse(&text) {
+                Some(hotkey) => {
+                    let canonical = hotkey.display();
+                    if canonical != text {
+                        self.set(action, canonical);
+                    }
+                }
+                None => {
+                    self.set(action, String::new());
+                    invalid = true;
+                }
+            }
+        }
+        invalid
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -112,6 +165,7 @@ impl Default for Config {
                 pinned: true,
                 collapsed: false,
             },
+            hotkeys: Hotkeys::default(),
             tools: ToolPreferences::default(),
         }
     }
@@ -210,6 +264,7 @@ impl Config {
                 read!(window => remember, width, height, x, y, maximized);
                 read!(tray => enabled, close_to_tray);
                 read!(sidebar => pinned, collapsed);
+                read!(hotkeys => color_picker);
                 if let Some(tools) = table.get("tools") {
                     if let Some(tools) = tools.as_table() {
                         read_tool!(tools, strings => category, operation, scope, ignore_case, encoding, distribution_case);
@@ -239,6 +294,7 @@ impl Config {
                         invalid = true;
                     }
                 }
+                invalid |= config.hotkeys.validate();
                 invalid |= config.tools.validate();
                 if config.locale.trim().is_empty() {
                     config.locale = Self::default().locale;

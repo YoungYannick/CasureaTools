@@ -1,0 +1,52 @@
+import { Action, IconButton, Label, Surface } from "controls.slint";
+import { Icons } from "icons.slint";
+import { I18n, Theme } from "theme.slint";
+
+// 全局快捷键显示与录制入口，实际按键由主窗口事件捕获后回写
+export component HotkeyField inherits Rectangle {
+    in property <string> binding;
+    in property <bool> recording;
+    in property <string> error;
+    in property <string> label;
+    in property <bool> clearable: true;
+    callback record();
+    callback clear();
+    height: 32px;
+    width: 140px;
+    private property <bool> has-clear: root.clearable && root.binding != "" && !root.recording;
+    area := Action {
+        x: 0px;
+        y: 0px;
+        width: parent.width - (root.has-clear ? 30px : 0px);
+        height: parent.height;
+        label: root.label;
+        tip: root.error != "" ? I18n.t(root.error)
+            : root.recording ? I18n.t("hotkey.recording_tip") : I18n.t("hotkey.record_tip");
+        clicked => { root.record(); }
+        Surface {
+            width: parent.width;
+            height: parent.height;
+            border-color: root.error != "" ? Theme.danger
+                : root.recording || area.focused ? Theme.ring : Theme.outline;
+            background: area.hovered ? Theme.hover : Theme.card;
+            Label {
+                x: 10px;
+                width: parent.width - 20px;
+                text: root.recording ? I18n.t("hotkey.recording")
+                    : root.binding == "" ? I18n.t("hotkey.unset") : root.binding;
+                color: root.recording || root.binding == "" ? Theme.muted : Theme.ink;
+                font-size: Theme.type-body;
+                font-family: "Consolas";
+            }
+        }
+    }
+    if root.has-clear: IconButton {
+        x: parent.width - 28px;
+        y: 2px;
+        width: 28px;
+        height: 28px;
+        icon: Icons.close;
+        label: I18n.t("hotkey.clear");
+        clicked => { root.clear(); }
+    }
+}

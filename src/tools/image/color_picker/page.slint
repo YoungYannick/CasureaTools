@@ -1,0 +1,330 @@
+import { Button, Field, IconButton, Label, Panel } from "../../../ui/controls.slint";
+import { HotkeyField } from "../../../ui/hotkey.slint";
+import { Icons } from "../../../ui/icons.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { ToolHeader } from "../../../ui/toolkit.slint";
+
+export global ColorPicker {
+    in-out property <float> hue: 0;
+    in-out property <float> saturation: 0;
+    in-out property <float> value: 1;
+    in property <int> red: 255;
+    in property <int> green: 255;
+    in property <int> blue: 255;
+    in-out property <string> hex-text: "#FFFFFF";
+    in-out property <string> r-text: "255";
+    in-out property <string> g-text: "255";
+    in-out property <string> b-text: "255";
+    in property <string> hex-error;
+    in property <string> channel-error;
+    in property <image> sv-image;
+    in property <image> hue-image;
+    in property <color> preview: #FFFFFF;
+    in property <color> preview-ink: #000000;
+    in property <string> hex-value: "#FFFFFF";
+    in property <string> rgb-value: "rgb(255, 255, 255)";
+    in property <string> int-value: "255, 255, 255";
+    callback pick-sv(float, float);
+    callback pick-hue(float);
+    callback nudge-sv(float, float);
+    callback nudge-hue(float);
+    callback hex-edited(string);
+    callback channel-edited(int, string);
+    callback copy(string);
+    callback capture();
+}
+
+component CopyRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> tip;
+    callback copy();
+    height: 30px;
+    spacing: 8px;
+    cross-axis-alignment: center;
+    Label {
+        width: 44px;
+        text: root.label;
+        font-size: Theme.type-caption;
+        color: Theme.secondary;
+    }
+    Label {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        text: root.value;
+        font-family: "Consolas";
+        font-size: Theme.type-body;
+        color: Theme.body;
+    }
+    IconButton {
+        width: 28px;
+        height: 28px;
+        icon: Icons.copy;
+        label: root.tip;
+        clicked => { root.copy(); }
+    }
+}
+
+export component ColorPickerPage inherits Rectangle {
+    in property <string> hotkey;
+    in property <bool> recording;
+    in property <string> hotkey-error;
+    callback record-hotkey();
+    callback clear-hotkey();
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.color_picker");
+            Label { text: I18n.t("color.hotkey"); color: Theme.secondary; }
+            HotkeyField {
+                binding: root.hotkey;
+                recording: root.recording;
+                error: root.hotkey-error;
+                label: I18n.t("color.hotkey");
+                record => { root.record-hotkey(); }
+                clear => { root.clear-hotkey(); }
+            }
+            Button {
+                text: I18n.t("color.capture");
+                primary: true;
+                clicked => { ColorPicker.capture(); }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: 10px;
+                    sv := Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        border-radius: 4px;
+                        border-width: sv-keys.has-focus ? 2px : 1px;
+                        border-color: sv-keys.has-focus ? Theme.ring : Theme.outline;
+                        accessible-role: slider;
+                        accessible-label: I18n.t("color.sv");
+                        accessible-value: round(ColorPicker.saturation * 100) + "% / " + round(ColorPicker.value * 100) + "%";
+                        Image {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            source: ColorPicker.sv-image;
+                            image-fit: fill;
+                            accessible-role: none;
+                        }
+                        Rectangle {
+                            x: clamp(ColorPicker.saturation * parent.width - self.width / 2, 0px, parent.width - self.width);
+                            y: clamp((1 - ColorPicker.value) * parent.height - self.height / 2, 0px, parent.height - self.height);
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 7px;
+                            border-width: 2px;
+                            border-color: #ffffff;
+                            background: transparent;
+                            drop-shadow-offset-y: 0px;
+                            drop-shadow-blur: 4px;
+                            drop-shadow-color: #00000080;
+                        }
+                        TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    sv-keys.focus();
+                                    ColorPicker.pick-sv(clamp(self.mouse-x / self.width, 0, 1), 1 - clamp(self.mouse-y / self.height, 0, 1));
+                                }
+                            }
+                            moved => {
+                                if (self.pressed) {
+                                    ColorPicker.pick-sv(clamp(self.mouse-x / self.width, 0, 1), 1 - clamp(self.mouse-y / self.height, 0, 1));
+                                }
+                            }
+                        }
+                        sv-keys := FocusScope {
+                            x: 0px;
+                            y: 0px;
+                            width: 0px;
+                            height: 0px;
+                            key-pressed(event) => {
+                                if (event.text == Key.LeftArrow) { ColorPicker.nudge-sv(event.modifiers.shift ? -0.05 : -0.01, 0); return accept; }
+                                if (event.text == Key.RightArrow) { ColorPicker.nudge-sv(event.modifiers.shift ? 0.05 : 0.01, 0); return accept; }
+                                if (event.text == Key.UpArrow) { ColorPicker.nudge-sv(0, event.modifiers.shift ? 0.05 : 0.01); return accept; }
+                                if (event.text == Key.DownArrow) { ColorPicker.nudge-sv(0, event.modifiers.shift ? -0.05 : -0.01); return accept; }
+                                return reject;
+                            }
+                        }
+                    }
+                    hue := Rectangle {
+                        width: 22px;
+                        clip: true;
+                        border-radius: 4px;
+                        border-width: hue-keys.has-focus ? 2px : 1px;
+                        border-color: hue-keys.has-focus ? Theme.ring : Theme.outline;
+                        accessible-role: slider;
+                        accessible-label: I18n.t("color.hue");
+                        accessible-value: round(ColorPicker.hue) + "°";
+                        Image {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            source: ColorPicker.hue-image;
+                            image-fit: fill;
+                            accessible-role: none;
+                        }
+                        Rectangle {
+                            y: clamp(ColorPicker.hue / 360 * parent.height - self.height / 2, 0px, parent.height - self.height);
+                            width: parent.width;
+                            height: 6px;
+                            border-width: 1px;
+                            border-color: #ffffff;
+                            background: transparent;
+                        }
+                        TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    hue-keys.focus();
+                                    ColorPicker.pick-hue(clamp(self.mouse-y / self.height, 0, 1) * 360);
+                                }
+                            }
+                            moved => {
+                                if (self.pressed) {
+                                    ColorPicker.pick-hue(clamp(self.mouse-y / self.height, 0, 1) * 360);
+                                }
+                            }
+                        }
+                        hue-keys := FocusScope {
+                            x: 0px;
+                            y: 0px;
+                            width: 0px;
+                            height: 0px;
+                            key-pressed(event) => {
+                                if (event.text == Key.UpArrow) { ColorPicker.nudge-hue(event.modifiers.shift ? -10 : -1); return accept; }
+                                if (event.text == Key.DownArrow) { ColorPicker.nudge-hue(event.modifiers.shift ? 10 : 1); return accept; }
+                                return reject;
+                            }
+                        }
+                    }
+                }
+            }
+            Panel {
+                width: 304px;
+                title: I18n.t("color.values");
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    Rectangle {
+                        height: 112px;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: Theme.outline;
+                        background: ColorPicker.preview;
+                        Label {
+                            x: 10px;
+                            y: parent.height - 48px;
+                            width: parent.width - 20px;
+                            text: ColorPicker.hex-value;
+                            color: ColorPicker.preview-ink;
+                            font-size: 18px;
+                            font-weight: 600;
+                            font-family: "Consolas";
+                        }
+                        Label {
+                            x: 10px;
+                            y: parent.height - 24px;
+                            width: parent.width - 20px;
+                            text: ColorPicker.rgb-value;
+                            color: ColorPicker.preview-ink;
+                            font-size: Theme.type-caption;
+                            font-family: "Consolas";
+                        }
+                    }
+                    Label { text: "HEX"; height: 18px; font-size: Theme.type-caption; color: Theme.secondary; }
+                    Field {
+                        text <=> ColorPicker.hex-text;
+                        placeholder: "#RRGGBB";
+                        edited(value) => { ColorPicker.hex-edited(value); }
+                    }
+                    if ColorPicker.hex-error != "": Label {
+                        height: 18px;
+                        text: I18n.t(ColorPicker.hex-error);
+                        color: Theme.danger;
+                        font-size: Theme.type-caption;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Label { text: "R"; height: 18px; font-size: Theme.type-caption; color: Theme.secondary; }
+                            Field {
+                                text <=> ColorPicker.r-text;
+                                placeholder: "0–255";
+                                edited(value) => { ColorPicker.channel-edited(0, value); }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Label { text: "G"; height: 18px; font-size: Theme.type-caption; color: Theme.secondary; }
+                            Field {
+                                text <=> ColorPicker.g-text;
+                                placeholder: "0–255";
+                                edited(value) => { ColorPicker.channel-edited(1, value); }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Label { text: "B"; height: 18px; font-size: Theme.type-caption; color: Theme.secondary; }
+                            Field {
+                                text <=> ColorPicker.b-text;
+                                placeholder: "0–255";
+                                edited(value) => { ColorPicker.channel-edited(2, value); }
+                            }
+                        }
+                    }
+                    if ColorPicker.channel-error != "": Label {
+                        height: 18px;
+                        text: I18n.t(ColorPicker.channel-error);
+                        color: Theme.danger;
+                        font-size: Theme.type-caption;
+                    }
+                    Rectangle { height: 1px; background: Theme.divider; }
+                    CopyRow {
+                        label: "HEX";
+                        value: ColorPicker.hex-value;
+                        tip: I18n.t("color.copy_hex");
+                        copy => { ColorPicker.copy(ColorPicker.hex-value); }
+                    }
+                    CopyRow {
+                        label: "RGB";
+                        value: ColorPicker.rgb-value;
+                        tip: I18n.t("color.copy_rgb");
+                        copy => { ColorPicker.copy(ColorPicker.rgb-value); }
+                    }
+                    CopyRow {
+                        label: I18n.t("color.integer");
+                        value: ColorPicker.int-value;
+                        tip: I18n.t("color.copy_int");
+                        copy => { ColorPicker.copy(ColorPicker.int-value); }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+    }
+}

@@ -1,4 +1,5 @@
 mod geometry;
+mod hotkeys;
 mod navigation;
 mod preferences;
 mod theme;
@@ -9,6 +10,8 @@ mod window;
 mod tests;
 
 #[cfg(test)]
+pub(crate) use hotkeys::verify_recording;
+#[cfg(test)]
 pub(crate) use tests::{
     verify_logging_preferences, verify_tool_installation_callbacks, verify_tray_menu_open,
 };
@@ -16,6 +19,7 @@ pub(crate) use tests::{
 use crate::platform::system_info::{HardwareSnapshot, collect, uptime_seconds};
 use crate::services::config::{Config, ConfigWarning, LogLevel, Window as WindowConfig};
 use crate::services::file_share_store::{self, LoadWarning};
+use crate::services::hotkeys::HotkeyAction;
 use crate::services::instance::Instance;
 use crate::services::jobs::Jobs;
 use crate::services::locale::{LanguageCatalog, Locale};
@@ -91,6 +95,8 @@ struct Lifecycle {
     jobs: Jobs,
     share: ShareControl,
     api: crate::tools::network::api::Session,
+    color_picker: crate::tools::image::color_picker::Session,
+    hotkeys: hotkeys::HotkeyRuntime,
     runtime: Rc<RefCell<Option<Runtime>>>,
     tray: Rc<RefCell<TrayRuntime>>,
     exit_from_hidden: Rc<Cell<bool>>,
@@ -235,10 +241,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     register_tool_callbacks(&app, &state);
     let (tools_session, api_session) =
         install_tool_sessions(&app, &jobs, &file_share_settings, &state);
+    let hotkeys = hotkeys::HotkeyRuntime::start(&app, &state.borrow().config.hotkeys, &logger);
     let lifecycle = Lifecycle {
         jobs: jobs.clone(),
         share: tools_session.share_control(),
         api: api_session.clone(),
+        color_picker: tools_session.color_picker(),
+        hotkeys,
         runtime: runtime_cell.clone(),
         tray: Rc::new(RefCell::new(TrayRuntime::default())),
         exit_from_hidden: Rc::new(Cell::new(false)),
@@ -293,9 +302,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let handle = handle.clone();
         let error = startup_error.clone();
         let jobs = jobs.clone();
+        let hotkeys = lifecycle.hotkeys.clone();
         async move {
             let saved = state.borrow().config.window.clone();
-            if let Err(err) = show_window(&app, &saved, jobs).await {
+            if let Err(err) = show_window(&app, &saved, jobs, state.clone(), hotkeys).await {
                 state
                     .borrow()
                     .log(LogLevel::Error, "application.window.failed", &[]);
@@ -401,6 +411,7 @@ fn initialize_window(app: &AppWindow, shared: &SharedState) {
     let state = shared.borrow();
     initialize_resources(app);
     sync_preferences(app, &state);
+    hotkeys::sync_initial(app, &state.config.hotkeys);
     app.set_data_path(state.paths.data.display().to_string().into());
     app.set_busy(true);
     app.set_notice(SharedString::default());
@@ -555,6 +566,42 @@ fn register_callbacks(
             }
         }
     });
+    app.on_record_hotkey({
+        let app = app.as_weak();
+        let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
+        move |action| {
+            let Some(app) = app.upgrade() else { return };
+            if let Some(action) = HotkeyAction::from_id(action as u32) {
+                lifecycle.hotkeys.begin_recording(&app, &shared, action);
+            }
+        }
+    });
+    app.on_clear_hotkey({
+        let app = app.as_weak();
+        let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
+        move |action| {
+            let Some(app) = app.upgrade() else { return };
+            if let Some(action) = HotkeyAction::from_id(action as u32) {
+                lifecycle.hotkeys.clear(&app, &shared, action);
+            }
+        }
+    });
+    app.on_hotkey_triggered({
+        let app = app.as_weak();
+        let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
+        move |action| {
+            let Some(app) = app.upgrade() else { return };
+            if shared.borrow().closing || lifecycle.hotkeys.is_recording() {
+                return;
+            }
+            if let Some(HotkeyAction::ColorPicker) = HotkeyAction::from_id(action as u32) {
+                lifecycle.color_picker.start(&app);
+            }
+        }
+    });
     app.window().on_close_requested({
         let weak = app.as_weak();
         let shared = shared.clone();
@@ -602,6 +649,14 @@ fn register_tool_callbacks(app: &AppWindow, shared: &SharedState) {
         let shared = shared.clone();
         move || {
             shared.borrow_mut().tool_settings_changed = Some(Instant::now());
+        }
+    });
+    app.global::<crate::Tools>().on_open_page({
+        let weak = app.as_weak();
+        move |page| {
+            if let Some(app) = weak.upgrade() {
+                restore_main_window(&app, Some(page.as_str()));
+            }
         }
     });
 }

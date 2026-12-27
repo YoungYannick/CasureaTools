@@ -128,3 +128,7 @@ icon = "\uE740"
 [[group.pages]]
 id = "image_convert"
 icon = "\uE8AB"
+[[group.pages]]
+id = "color_picker"
+icon = "\uE7C9"
+related = ["color.hex", "color.rgb", "color.values"]

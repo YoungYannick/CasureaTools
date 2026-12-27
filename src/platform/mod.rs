@@ -1,3 +1,5 @@
+pub mod capture;
+pub mod hotkey;
 pub mod pinyin;
 pub mod system_info;
 pub mod tray;
@@ -92,6 +94,66 @@ pub(crate) use windows::ports::{connections, local_ports, terminate_owner};
 pub(crate) use windows::window::show_maximized;
 #[cfg(windows)]
 pub(crate) use windows::window_info::{WindowPicker, inspect_window};
+
+#[cfg(windows)]
+pub(crate) use windows::capture::{
+    RawCapture, capture_desktop, configure_overlay, cursor_position, displays as capture_displays,
+    foreground_window, restore_foreground,
+};
+#[cfg(windows)]
+pub(crate) use windows::hotkey::Hotkeys;
+
+#[cfg(not(windows))]
+pub(crate) struct RawCapture {
+    pub bounds: capture::Rect,
+    pub pixels: Vec<u8>,
+}
+
+#[cfg(not(windows))]
+pub(crate) fn capture_displays() -> Result<Vec<capture::Display>, capture::CaptureError> {
+    Err(capture::CaptureError::Unsupported)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn capture_desktop() -> Result<RawCapture, capture::CaptureError> {
+    Err(capture::CaptureError::Unsupported)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn cursor_position() -> Option<(i32, i32)> {
+    None
+}
+
+#[cfg(not(windows))]
+pub(crate) fn foreground_window() -> Option<isize> {
+    None
+}
+
+#[cfg(not(windows))]
+pub(crate) fn restore_foreground(_: isize) {}
+
+#[cfg(not(windows))]
+pub(crate) fn configure_overlay(_: &slint::Window, _: capture::Rect) {}
+
+#[cfg(not(windows))]
+pub(crate) struct Hotkeys;
+
+#[cfg(not(windows))]
+impl Hotkeys {
+    pub(crate) fn start(
+        _: impl Fn(u32) + Send + Sync + 'static,
+    ) -> Result<Self, hotkey::HotkeyError> {
+        Err(hotkey::HotkeyError::Unsupported)
+    }
+
+    pub(crate) fn register(&self, _: u32, _: hotkey::Hotkey) -> Result<(), hotkey::HotkeyError> {
+        Err(hotkey::HotkeyError::Unsupported)
+    }
+
+    pub(crate) fn unregister(&self, _: u32) {}
+
+    pub(crate) fn shutdown(&self) {}
+}
 
 #[cfg(not(windows))]
 pub(crate) fn local_ports() -> Result<(Vec<LocalPort>, bool), ()> {

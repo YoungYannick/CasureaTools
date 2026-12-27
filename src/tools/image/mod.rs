@@ -1,5 +1,6 @@
 pub mod codec;
-mod files;
+pub mod color_picker;
+pub(crate) mod files;
 mod preferences;
 mod present;
 mod process;

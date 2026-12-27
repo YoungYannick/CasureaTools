@@ -166,6 +166,8 @@ pub(super) fn finish_exit(app: &AppWindow, shared: &SharedState, lifecycle: &Lif
     app.set_exit_prompt(SharedString::default());
     save_tool_preferences(app, shared);
     save_window(app, shared);
+    lifecycle.hotkeys.shutdown();
+    lifecycle.color_picker.shutdown();
     lifecycle.share.shutdown();
     let _ = lifecycle.api.shutdown();
     lifecycle.jobs.shutdown();

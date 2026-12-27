@@ -21,7 +21,7 @@ pub(super) fn chevrons_follow_expanded_state() {
         let mask = (y..y + 20)
             .flat_map(|row| {
                 let image = &image;
-                (x..x + 20).map(move |col| bytes[(row * image.width() as usize + col) * 4] > 72)
+                (x..x + 20).map(move |col| bytes[(row * image.width() as usize + col) * 4] > 40)
             })
             .collect::<Vec<_>>();
         assert!(
@@ -81,19 +81,27 @@ pub(super) fn chevrons_follow_expanded_state() {
     assert_eq!(arrow(188, 100, 250), category_closed);
 
     go(&app, "settings");
-    let select_closed = arrow(1218, 464, 250);
+    {
+        let weak = app.as_weak();
+        app.on_select_language(move |index| {
+            if let Some(app) = weak.upgrade() {
+                app.set_language(index);
+            }
+        });
+    }
+    let select_closed = arrow(1115, 320, 250);
     frame(&app, "select-chevron-closed", 0);
-    click(&app, 1190., 474.);
+    click(&app, 1054., 328.);
     assert_eq!(
-        arrow(1218, 464, 0),
+        arrow(1115, 320, 0),
         select_closed,
         "下拉框打开应从原角度开始"
     );
-    let early = arrow(1218, 464, 45);
+    let early = arrow(1115, 320, 45);
     frame(&app, "select-chevron-045ms", 0);
-    let late = arrow(1218, 464, 60);
+    let late = arrow(1115, 320, 60);
     frame(&app, "select-chevron-105ms", 0);
-    let select_open = arrow(1218, 464, 250);
+    let select_open = arrow(1115, 320, 250);
     frame(&app, "select-chevron-open", 0);
     rotating(
         &select_closed,
@@ -104,51 +112,60 @@ pub(super) fn chevrons_follow_expanded_state() {
     );
     key(&app, Key::Escape);
     assert_eq!(
-        arrow(1218, 464, 0),
+        arrow(1115, 320, 0),
         select_open,
         "下拉框关闭应从当前角度开始"
     );
-    let early = arrow(1218, 464, 45);
-    let late = arrow(1218, 464, 60);
-    let closed = arrow(1218, 464, 250);
+    let early = arrow(1115, 320, 45);
+    let late = arrow(1115, 320, 60);
+    let closed = arrow(1115, 320, 250);
     rotating(&select_open, &early, &late, &closed, "下拉框关闭时箭头");
     assert_eq!(closed, select_closed, "Esc 关闭下拉框后应恢复向下箭头");
-    assert_eq!(app.get_log_level(), 2);
+    assert_eq!(app.get_language(), 0);
     key(&app, Key::Space);
-    assert_eq!(arrow(1218, 464, 0), select_closed);
-    let turning = arrow(1218, 464, 60);
+    assert_eq!(arrow(1115, 320, 0), select_closed);
+    let turning = arrow(1115, 320, 60);
     key(&app, Key::Escape);
     assert_eq!(
-        arrow(1218, 464, 0),
+        arrow(1115, 320, 0),
         turning,
         "下拉框转动中关闭应从当前角度衔接，不跳回端点"
     );
-    assert_eq!(arrow(1218, 464, 250), select_closed);
+    assert_eq!(arrow(1115, 320, 250), select_closed);
 
     // 关闭后焦点仍在选择器，空格应能重新展开
     key(&app, Key::Space);
     assert_eq!(
-        arrow(1218, 464, 250),
+        arrow(1115, 320, 250),
         select_open,
         "键盘展开应与鼠标展开使用相同方向"
     );
     key(&app, Key::DownArrow);
     key(&app, Key::Return);
-    assert_eq!(app.get_log_level(), 3);
+    assert_eq!(app.get_language(), 1);
     assert_eq!(
-        arrow(1218, 464, 250),
+        arrow(1115, 320, 250),
         select_closed,
         "提交选项后应恢复向下箭头"
     );
+    click(&app, 1054., 328.);
+    key(&app, Key::UpArrow);
+    key(&app, Key::Return);
+    assert_eq!(app.get_language(), 0);
 
-    click(&app, 1190., 474.);
-    assert_eq!(arrow(1218, 464, 250), select_open);
+    click(&app, 1054., 328.);
+    assert_eq!(arrow(1115, 320, 250), select_open);
     click(&app, 700., 500.);
     assert_eq!(
-        arrow(1218, 464, 250),
+        arrow(1115, 320, 250),
         select_closed,
         "点击外部关闭下拉框后应恢复向下箭头"
     );
+
+    click(&app, 1154., 586.);
+    key(&app, Key::DownArrow);
+    key(&app, Key::Return);
+    assert_eq!(app.get_log_level(), 3);
     assert!(
         category_closed != category_open && select_closed != select_open,
         "展开状态必须改变箭头方向：侧栏分类={}，普通下拉框={}",

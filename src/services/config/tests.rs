@@ -346,3 +346,25 @@ fn resetting_or_saving_cannot_overwrite_newer_schema() {
     assert!(Config::default().save(&paths).is_err());
     assert_eq!(fs::read_to_string(&paths.config).unwrap(), text);
 }
+
+#[test]
+fn hotkeys_round_trip_and_recover_invalid_values() {
+    let (_dir, paths) = fixture();
+    let (mut config, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert!(config.hotkeys.color_picker.is_empty());
+    config.hotkeys.color_picker = "Ctrl+Shift+C".into();
+    config.save(&paths).unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(loaded.hotkeys, config.hotkeys);
+    fs::write(
+        &paths.config,
+        "theme = 'dark'\n[hotkeys]\ncolor_picker = 'A'\nocr = 'shift+ctrl+f9'\n",
+    )
+    .unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    assert_eq!(loaded.theme, Theme::Dark);
+    assert!(loaded.hotkeys.color_picker.is_empty());
+}

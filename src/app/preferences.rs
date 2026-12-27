@@ -226,6 +226,7 @@ pub(super) fn reset_preferences(app: &AppWindow, shared: &SharedState, lifecycle
     state.locale = locale;
     sync_preferences(app, &state);
     sync_locale(app, &state);
+    lifecycle.hotkeys.reset(app, &state.config.hotkeys);
     sync_share_language(lifecycle, &state.locale);
     app.set_dialog(Confirmation::None);
     drop(state);

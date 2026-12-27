@@ -1,6 +1,8 @@
+import { ScrollView } from "std-widgets.slint";
 import { ThemeMode } from "../../ui/models.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { Action, Button, HoverText, Label, Surface, Switch, Panel, Select } from "../../ui/controls.slint";
+import { HotkeyField } from "../../ui/hotkey.slint";
 
 component Setting inherits Rectangle {
     in property <string> label;
@@ -39,14 +41,19 @@ export component SettingsPage inherits Rectangle {
     in property <[string]> log-levels;
     in-out property <int> log-level;
     in property <string> data-path;
+    in property <string> color-hotkey;
+    in property <int> recording-hotkey: -1;
+    in property <string> hotkey-error;
+    in property <int> hotkey-error-action: -1;
     callback preferences();
     callback select-language(int);
     callback rescan();
     callback open-data();
     callback open-search();
     callback reset();
+    callback record-hotkey(int);
+    callback clear-hotkey(int);
     VerticalLayout {
-        alignment: start;
         HorizontalLayout {
             height: 42px;
             cross-axis-alignment: center;
@@ -54,10 +61,37 @@ export component SettingsPage inherits Rectangle {
             Button { text: I18n.t("settings.reset"); clicked => { root.reset(); } }
         }
         Rectangle { height: 4px; }
-        Panel {
-            title: I18n.t("settings.interface");
-            height: 350px;
-            VerticalLayout {
+        scroll := ScrollView {
+            vertical-stretch: 1;
+            content-width: max(0px, self.visible-width - 14px);
+            content-height: panels.preferred-height;
+            horizontal-scrollbar-policy: always-off;
+            panels := VerticalLayout {
+                width: scroll.content-width;
+                spacing: 0px;
+                Panel {
+                    title: I18n.t("settings.hotkeys");
+                    height: 92px;
+                    VerticalLayout {
+                        Setting {
+                            label: I18n.t("settings.hotkeys_color");
+                            last: true;
+                            HotkeyField {
+                                binding: root.color-hotkey;
+                                recording: root.recording-hotkey == 0;
+                                error: root.hotkey-error-action == 0 ? root.hotkey-error : "";
+                                label: I18n.t("color.hotkey");
+                                record => { root.record-hotkey(0); }
+                                clear => { root.clear-hotkey(0); }
+                            }
+                        }
+                    }
+                }
+                Rectangle { height: 12px; }
+                Panel {
+                    title: I18n.t("settings.interface");
+                    height: 350px;
+                    VerticalLayout {
                 Setting {
                     label: I18n.t("settings.theme");
                     Surface {
@@ -206,6 +240,8 @@ export component SettingsPage inherits Rectangle {
                     }
                     Button { text: I18n.t("settings.open_data"); clicked => { root.open-data(); } }
                 }
+            }
+        }
             }
         }
     }

@@ -55,6 +55,13 @@
 | 系统  | 窗口检视        | 拖选窗口，查看窗口、进程、线程、样式和模块信息，支持复制字段                       |
 | 图片  | 图片压缩        | 批量重新编码图片，比较压缩前后大小并另存结果                               |
 | 图片  | 格式转换        | 批量转换常见图片格式，支持缩放、透明背景和多尺寸 ICO                         |
+| 图片  | 颜色选择器       | 通过色盘、HEX 和 RGB 双向选择颜色，支持屏幕取色浮层与复制                    |
+
+### 全局快捷键与屏幕捕获
+
+在「设置」或颜色选择器页头点击快捷键框即可录制，支持修饰键组合或单独 F1 至 F12；按 Esc 取消录制，冲突或无效组合会保留原绑定并提示原因。快捷键默认未设置，程序运行或驻留托盘时有效，退出时统一注销
+
+屏幕取色浮层默认显示 HEX 并同时显示 RGB，移动时显示放大镜、颜色值、屏幕坐标和所属显示器；按 Shift 切换主显示和复制格式，按 C 复制当前格式，按 Esc 退出且不自动复制
 
 ### 添加语言包
 
@@ -185,6 +192,7 @@ CasureaTools/
 │   ├── lib.rs                      两种便携包共用的桌面程序库
 │   ├── app/
 │   │   ├── geometry.rs             窗口位置、缩放和多屏恢复
+│   │   ├── hotkeys.rs              全局快捷键录制、同步与运行时注册
 │   │   ├── mod.rs                  应用入口、状态、回调注册与后台刷新
 │   │   ├── navigation.rs           页面注册和搜索索引构建
 │   │   ├── preferences.rs          偏好保存、语言切换与重置
@@ -207,11 +215,15 @@ CasureaTools/
 │   │   └── settings/
 │   │       └── page.slint          设置页
 │   ├── platform/
+│   │   ├── capture.rs              捕获数据模型、坐标换算与边界校验
+│   │   ├── hotkey.rs               快捷键数据模型、解析与显示
 │   │   ├── mod.rs                  平台模块入口
 │   │   ├── pinyin.rs               系统拼音转换
 │   │   ├── tray.rs                 系统托盘图标、事件与菜单窗口配置
 │   │   ├── system_info.rs          设备信息汇总与格式化
 │   │   └── windows/
+│   │       ├── capture.rs          桌面快照、显示器枚举与浮层窗口配置
+│   │       ├── hotkey.rs           全局快捷键消息线程与注册
 │   │       ├── mod.rs              Windows 采集入口
 │   │       ├── chipset.rs          芯片组识别与 PCI 标识映射
 │   │       ├── devices/
@@ -223,6 +235,7 @@ CasureaTools/
 │   │       ├── window_info.rs      窗口拖选、高亮和窗口信息采集
 │   │       └── window.rs           最大化启动与普通窗口位置保留
 │   ├── services/
+│   │   ├── capture.rs              捕获快照所有权与单活动约束
 │   │   ├── cidr.rs                 IPv4／IPv6 CIDR 解析、规范化与精确匹配
 │   │   ├── config/
 │   │   │   ├── file_share.rs       共享引用、上传策略、日志条数与 CIDR 校验
@@ -231,6 +244,7 @@ CasureaTools/
 │   │   │   └── tools.rs            各工具偏好、默认值与字段校验
 │   │   ├── encoding.rs             字符编解码和错误定位
 │   │   ├── file_share_store.rs     共享引用、策略、日志条数、备份与版本保护
+│   │   ├── hotkeys.rs              快捷键动作、注册服务与旧绑定保留
 │   │   ├── instance.rs             单实例与窗口唤起
 │   │   ├── jobs.rs                 后台任务调度与取消
 │   │   ├── locale.rs               词典加载、校验与逐项回退
@@ -379,6 +393,11 @@ CasureaTools/
 │   │   │   │   └── page.slint      窗口检视页面
 │   │   │   └── mod.rs              系统工具注册
 │   │   ├── image/
+│   │   │   ├── color_picker/
+│   │   │   │   ├── color.rs        sRGB/HSV 转换、HEX 与通道解析、色盘生成
+│   │   │   │   ├── mod.rs          颜色选择器页面与取色浮层逻辑
+│   │   │   │   ├── overlay.slint   屏幕取色浮层
+│   │   │   │   └── page.slint      颜色选择器页面
 │   │   │   ├── compress/
 │   │   │   │   └── page.slint      图片压缩页面
 │   │   │   ├── convert/
@@ -429,6 +448,7 @@ CasureaTools/
 │   │   ├── app.slint               主窗口和页面切换
 │   │   ├── controls.slint          共用控件
 │   │   ├── editor.slint            文本编辑器、行号和查找栏
+│   │   ├── hotkey.slint            全局快捷键显示与录制入口
 │   │   ├── icons.slint             系统图标字形
 │   │   ├── markdown.slint          公共 Markdown 显示模型与只读排版
 │   │   ├── models.slint            界面数据类型
@@ -454,6 +474,7 @@ CasureaTools/
 │   │   ├── sixth.rs                GZip、假文交互与多主题布局检查
 │   │   ├── ssh.rs                  SSH 生成、私钥遮挡、偏好恢复与布局检查
 │   │   ├── strings.rs              字符串事务、统计与分布交互检查
+│   │   ├── color_picker.rs         颜色选择器、取色浮层与快捷键交互检查
 │   │   ├── tools.rs                工具页渲染与实时工具交互检查
 │   │   └── tray.rs                 托盘菜单主题、子菜单与键盘交互检查
 │   ├── product.rs                  产品名称

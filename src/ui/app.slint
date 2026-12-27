@@ -29,6 +29,8 @@ import { WindowInspector, WindowInspectorPage, WindowInfoRow } from "../tools/sy
 import { ImageBatch, ImageSession, ImageOptions, PictureRow } from "../tools/image/page.slint";
 import { ImageCompressPage } from "../tools/image/compress/page.slint";
 import { ImageConvertPage } from "../tools/image/convert/page.slint";
+import { ColorPicker, ColorPickerPage } from "../tools/image/color_picker/page.slint";
+import { ColorOverlay, ColorOverlayWindow } from "../tools/image/color_picker/overlay.slint";
 import { Gzip, GzipPage } from "../tools/codec/gzip/page.slint";
 import { Lorem, LoremPage } from "../tools/generate/lorem/page.slint";
 import { SshKey, SshKeyPage } from "../tools/generate/ssh_key/page.slint";
@@ -50,6 +52,7 @@ export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, EditorSnapshot, Ed
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { WindowInspector, WindowInfoRow }
 export { ImageBatch, ImageSession, ImageOptions, PictureRow }
+export { ColorPicker, ColorOverlay, ColorOverlayWindow }
 export { AboutMarkdown }
 export { I18n, Theme, DeviceRow, NavPage, ThemeMode, Confirmation }
 
@@ -91,6 +94,10 @@ export component AppWindow inherits Window {
     in-out property <Confirmation> dialog;
     in property <string> exit-prompt;
     in property <string> notice;
+    in-out property <string> color-hotkey;
+    in-out property <int> recording-hotkey: -1;
+    in-out property <string> hotkey-error;
+    in-out property <int> hotkey-error-action: -1;
     callback refresh();
     callback copy(string);
     callback copy-all(bool);
@@ -100,6 +107,9 @@ export component AppWindow inherits Window {
     callback rescan();
     callback open-data();
     callback confirm(Confirmation);
+    callback record-hotkey(int);
+    callback clear-hotkey(int);
+    callback hotkey-triggered(int);
     private property <bool> dark: Theme.dark;
     private property <length> sidebar-width: sidebar.width;
     private property <int> search-revision: 0;
@@ -228,6 +238,14 @@ export component AppWindow inherits Window {
             WindowInspectorPage { visible: root.page.id == "window_info"; }
             ImageCompressPage { visible: root.page.id == "image_compress"; }
             ImageConvertPage { visible: root.page.id == "image_convert"; }
+            ColorPickerPage {
+                visible: root.page.id == "color_picker";
+                hotkey: root.color-hotkey;
+                recording: root.recording-hotkey == 0;
+                hotkey-error: root.hotkey-error-action == 0 ? root.hotkey-error : "";
+                record-hotkey => { root.record-hotkey(0); }
+                clear-hotkey => { root.clear-hotkey(0); }
+            }
             GzipPage { visible: root.page.id == "gzip"; }
             LoremPage { visible: root.page.id == "lorem"; }
             SshKeyPage { visible: root.page.id == "ssh_key"; }
@@ -247,12 +265,18 @@ export component AppWindow inherits Window {
                 tray-active: root.tray-active;
                 close-to-tray <=> root.close-to-tray;
                 data-path: root.data-path;
+                color-hotkey: root.color-hotkey;
+                recording-hotkey: root.recording-hotkey;
+                hotkey-error: root.hotkey-error;
+                hotkey-error-action: root.hotkey-error-action;
                 preferences => { root.preferences(); }
                 select-language(index) => { root.select-language(index); }
                 rescan => { root.rescan(); }
                 open-data => { root.open-data(); }
                 open-search => { root.show-search(); }
                 reset => { root.dialog = Confirmation.reset; }
+                record-hotkey(action) => { root.record-hotkey(action); }
+                clear-hotkey(action) => { root.clear-hotkey(action); }
             }
             AboutPage {
                 visible: root.page.id == "about";

@@ -6,9 +6,10 @@ mod generate;
 pub(crate) mod image;
 pub(crate) mod network;
 mod system;
-mod text;
+pub(crate) mod text;
 mod transform;
 
+use crate::services::capture::CaptureService;
 use crate::services::config::{
     Base64Alphabet, FileShareSettings, HashOutput, PortProtocol, SshAlgorithm, TextEncoding,
     TimestampZone, ToolPreferences, UrlMode, UuidVersion,
@@ -26,8 +27,10 @@ use crate::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::{
+    cell::RefCell,
     io::{Read, Write},
     path::Path,
+    rc::Rc,
 };
 
 const TEXT_LIMIT: usize = 4 * 1024 * 1024;
@@ -96,6 +99,30 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<(), Issue> {
     Ok(())
 }
 
+pub(crate) fn write_clipboard(text: &str) -> Result<(), ()> {
+    #[cfg(test)]
+    {
+        TEST_CLIPBOARD.with(|slot| *slot.borrow_mut() = Some(text.to_owned()));
+        Ok(())
+    }
+    #[cfg(not(test))]
+    {
+        arboard::Clipboard::new()
+            .and_then(|mut clipboard| clipboard.set_text(text))
+            .map_err(|_| ())
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_test_clipboard() -> Option<String> {
+    TEST_CLIPBOARD.with(|slot| slot.borrow_mut().take())
+}
+
 pub(crate) fn self_check() -> Result<(), &'static str> {
     text::strings::self_check().map_err(|issue| issue.key)?;
     codec::gzip::self_check().map_err(|issue| issue.key)?;
@@ -103,16 +130,23 @@ pub(crate) fn self_check() -> Result<(), &'static str> {
     generate::ssh_key::self_check().map_err(|issue| issue.key)?;
     network::file_share::self_check()?;
     text::markdown::self_check().map_err(|issue| issue.key)?;
+    image::color_picker::self_check()?;
     Ok(())
 }
 
 pub struct ToolsSession {
     file_share: network::file_share::Session,
+    color_picker: image::color_picker::Session,
 }
 
 impl ToolsSession {
     pub fn shutdown(&self) {
+        self.color_picker.shutdown();
         self.file_share.shutdown();
+    }
+
+    pub fn color_picker(&self) -> image::color_picker::Session {
+        self.color_picker.clone()
     }
 
     pub fn share_control(&self) -> network::file_share::Control {
@@ -176,8 +210,13 @@ pub fn install(
     let file_share = network::install(app, jobs, share_settings, paths, language);
     system::install(app, jobs);
     image::install(app, jobs);
+    let capture = Rc::new(RefCell::new(CaptureService::new()));
+    let color_picker = image::color_picker::install(app, jobs, capture);
     sync_preferences(app, preferences);
-    ToolsSession { file_share }
+    ToolsSession {
+        file_share,
+        color_picker,
+    }
 }
 
 pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {

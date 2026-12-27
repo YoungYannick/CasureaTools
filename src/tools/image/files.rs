@@ -4,12 +4,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) struct Expanded {
+pub(crate) const IMAGE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "bmp", "ico", "gif", "tif", "tiff", "avif", "heic", "heif",
+    "jxl", "tga", "dds", "qoi",
+];
+
+pub(crate) struct Expanded {
     pub paths: Vec<PathBuf>,
     pub issue: Option<Issue>,
 }
 
-pub(super) fn expand(paths: Vec<PathBuf>, limit: usize, token: &Token) -> Result<Expanded, Issue> {
+pub(crate) fn expand(paths: Vec<PathBuf>, limit: usize, token: &Token) -> Result<Expanded, Issue> {
     expand_checked(paths, limit, || token.check())
 }
 
@@ -112,29 +117,13 @@ fn expand_with_budget(
 
 fn is_image(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        matches!(
-            e.to_ascii_lowercase().as_str(),
-            "png"
-                | "jpg"
-                | "jpeg"
-                | "webp"
-                | "bmp"
-                | "ico"
-                | "gif"
-                | "tif"
-                | "tiff"
-                | "avif"
-                | "heic"
-                | "heif"
-                | "jxl"
-                | "tga"
-                | "dds"
-                | "qoi"
-        )
+        IMAGE_EXTENSIONS
+            .iter()
+            .any(|extension| e.eq_ignore_ascii_case(extension))
     })
 }
 
-pub(super) fn valid_suffix(s: &str) -> bool {
+pub(crate) fn valid_suffix(s: &str) -> bool {
     s.len() <= 80
         && !s.chars().any(|c| {
             c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
@@ -142,7 +131,7 @@ pub(super) fn valid_suffix(s: &str) -> bool {
         && !s.ends_with(['.', ' '])
 }
 
-pub(super) fn save_unique(
+pub(crate) fn save_unique(
     directory: &Path,
     stem: &str,
     suffix: &str,

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 mod about;
 mod api;
+mod color_picker;
 mod connections;
 mod file_share;
 mod helpers;
@@ -66,7 +67,7 @@ fn render_initial_pages_and_responsive_states_inner() {
         crate::services::config::LogLevel::Debug,
     );
     let jobs = crate::tools::Jobs::new(&app, runtime.handle().clone()).with_logger(logger);
-    crate::tools::install(
+    let tools = crate::tools::install(
         &app,
         &jobs,
         &crate::services::config::ToolPreferences::default(),
@@ -74,6 +75,7 @@ fn render_initial_pages_and_responsive_states_inner() {
         &log_paths,
         crate::services::locale::LanguageCatalog::builtins(),
     );
+    settle(&jobs);
     let api_session = crate::tools::network::api::install(&app, &jobs, &log_paths);
     api::check(&app, &jobs);
     let api_state = app.global::<crate::ApiWorkbench>();
@@ -248,12 +250,12 @@ fn render_initial_pages_and_responsive_states_inner() {
     go(&app, "settings");
     frame(&app, "settings-entering", 55);
     snapshot(&app, "settings-black");
-    click(&app, 1190., 474.);
+    click(&app, 1154., 586.);
     key(&app, Key::DownArrow);
     snapshot(&app, "log-dropdown");
     key(&app, Key::Escape);
     assert_eq!(app.get_log_level(), 2, "Esc 不应写入临时选择");
-    click(&app, 1190., 474.);
+    click(&app, 1154., 586.);
     key(&app, Key::DownArrow);
     key(&app, Key::Return);
     assert_eq!(app.get_log_level(), 3, "下拉框应提交所选的日志级别");
@@ -366,6 +368,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     ssh::check(&app, &jobs);
     strings::check(&app, &jobs);
     markdown_preview_editing(&app, &jobs);
+    color_picker::check(&app, &tools);
     tray::check();
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));

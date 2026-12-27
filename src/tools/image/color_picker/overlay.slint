@@ -1,0 +1,160 @@
+import { Label } from "../../../ui/controls.slint";
+import { Theme } from "../../../ui/theme.slint";
+
+export global ColorOverlay {
+    in property <image> snapshot;
+    in property <image> loupe;
+    in property <color> preview: #FFFFFF;
+    in property <color> preview-ink: #000000;
+    in property <string> primary: "#FFFFFF";
+    in property <string> secondary: "rgb(255, 255, 255)";
+    in property <string> display;
+    in property <string> position;
+    in property <string> copied;
+    in property <string> title;
+    in property <string> shift-label;
+    in property <string> copy-label;
+    in property <string> exit-label;
+    in property <float> cursor-x;
+    in property <float> cursor-y;
+    callback hover(float, float);
+    callback toggle-format();
+    callback copy();
+    callback exit();
+}
+
+export component ColorOverlayWindow inherits Window {
+    title: "Casurea Tools";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.canvas;
+    default-font-family: "Microsoft YaHei UI";
+    default-font-size: Theme.type-body;
+    forward-focus: keys;
+    public function focus-keys() { keys.focus(); }
+    Image {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        source: ColorOverlay.snapshot;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    Rectangle {
+        x: ColorOverlay.cursor-x * 1px - 0.5px;
+        y: 0px;
+        width: 1px;
+        height: root.height;
+        background: #ffffff66;
+    }
+    Rectangle {
+        x: 0px;
+        y: ColorOverlay.cursor-y * 1px - 0.5px;
+        width: root.width;
+        height: 1px;
+        background: #ffffff66;
+    }
+    Rectangle {
+        x: clamp(ColorOverlay.cursor-x > root.width / 2px ? ColorOverlay.cursor-x * 1px - 186px : ColorOverlay.cursor-x * 1px + 20px, 8px, max(8px, root.width - 174px));
+        y: clamp(ColorOverlay.cursor-y > root.height / 2px ? ColorOverlay.cursor-y * 1px - 218px : ColorOverlay.cursor-y * 1px + 20px, 8px, max(8px, root.height - 206px));
+        width: 166px;
+        height: 198px;
+        background: Theme.card.with-alpha(0.94);
+        border-width: 1px;
+        border-color: Theme.outline;
+        border-radius: 6px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: Theme.shadow;
+        Image {
+            x: 8px;
+            y: 8px;
+            width: 150px;
+            height: 150px;
+            source: ColorOverlay.loupe;
+            image-fit: fill;
+            image-rendering: pixelated;
+            accessible-role: none;
+        }
+        Rectangle { x: 83px; y: 8px; width: 1px; height: 150px; background: #ffffffcc; }
+        Rectangle { x: 8px; y: 83px; width: 150px; height: 1px; background: #ffffffcc; }
+        Rectangle {
+            x: 78px;
+            y: 78px;
+            width: 10px;
+            height: 10px;
+            border-width: 1px;
+            border-color: #ffffff;
+            background: transparent;
+        }
+        Label {
+            x: 10px;
+            y: 162px;
+            width: 146px;
+            text: ColorOverlay.primary;
+            color: Theme.ink;
+            font-size: 14px;
+            font-weight: 600;
+            font-family: "Consolas";
+        }
+        Label {
+            x: 10px;
+            y: 180px;
+            width: 146px;
+            text: ColorOverlay.secondary;
+            color: Theme.secondary;
+            font-size: 11px;
+            font-family: "Consolas";
+        }
+    }
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 24px;
+        width: hud.preferred-width + 28px;
+        height: 36px;
+        background: Theme.card.with-alpha(0.94);
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.outline;
+        hud := HorizontalLayout {
+            x: 14px;
+            y: 0px;
+            width: parent.width - 28px;
+            height: parent.height;
+            spacing: 12px;
+            alignment: center;
+            Label { text: ColorOverlay.title; color: Theme.ink; font-weight: 600; }
+            Label { text: "Shift · " + ColorOverlay.shift-label; color: Theme.secondary; font-size: Theme.type-caption; }
+            Label { text: "C · " + ColorOverlay.copy-label; color: Theme.secondary; font-size: Theme.type-caption; }
+            Label { text: "Esc · " + ColorOverlay.exit-label; color: Theme.secondary; font-size: Theme.type-caption; }
+            if ColorOverlay.display != "": Label { text: ColorOverlay.display; color: Theme.secondary; font-size: Theme.type-caption; }
+            if ColorOverlay.position != "": Label { text: ColorOverlay.position; color: Theme.secondary; font-size: Theme.type-caption; }
+            if ColorOverlay.copied != "": Label { text: ColorOverlay.copied; color: Theme.success; font-size: Theme.type-caption; }
+        }
+    }
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: crosshair;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.move) {
+                ColorOverlay.hover(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+        }
+    }
+    keys := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { ColorOverlay.exit(); return accept; }
+            if (event.text == Key.Shift || event.text == Key.ShiftR) { ColorOverlay.toggle-format(); return accept; }
+            if (event.text == "c" || event.text == "C") { ColorOverlay.copy(); return accept; }
+            return reject;
+        }
+    }
+}

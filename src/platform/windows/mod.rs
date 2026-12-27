@@ -1,7 +1,9 @@
+pub(crate) mod capture;
 mod chipset;
 mod devices;
 mod firmware;
 mod graphics;
+pub(crate) mod hotkey;
 pub(super) mod ports;
 pub(crate) mod window;
 pub(super) mod window_info;
