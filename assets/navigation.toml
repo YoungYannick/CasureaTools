@@ -95,6 +95,10 @@ icon = "\uE703"
 id = "asn_cidr"
 icon = "\uE968"
 [[group.pages]]
+id = "subnet"
+icon = "\uE774"
+related = ["subnet.ipv4", "subnet.ipv6", "subnet.mask", "subnet.cidr"]
+[[group.pages]]
 id = "open_port"
 icon = "\uE839"
 related = ["port.process", "port.local"]
@@ -128,6 +132,14 @@ icon = "\uE740"
 [[group.pages]]
 id = "image_convert"
 icon = "\uE8AB"
+[[group.pages]]
+id = "image_exif"
+icon = "\uE8EC"
+related = ["exif.metadata", "exif.save", "exif.gps"]
+[[group.pages]]
+id = "qr_code"
+icon = "\uED14"
+related = ["qr.generate", "qr.recognize", "qr.export"]
 [[group.pages]]
 id = "color_picker"
 icon = "\uE7C9"

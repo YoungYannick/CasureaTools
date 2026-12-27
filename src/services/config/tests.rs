@@ -30,6 +30,10 @@ fn first_launch_and_preferences_round_trip() {
     config.tools.image_convert.ico_sizes = vec![24, 64];
     config.tools.image_convert.custom_sizes = "20,40".into();
     config.tools.image_convert.keep_metadata = true;
+    config.tools.subnet.full_groups = true;
+    config.tools.qr_code.level = 3;
+    config.tools.qr_code.scale = 12;
+    config.tools.qr_code.quiet = 2;
     config.tools.gzip.level = 9;
     config.tools.gzip.encoding = TextEncoding::Utf16;
     config.tools.lorem.kind = 1;
@@ -156,6 +160,32 @@ fn sixth_batch_invalid_preferences_fall_back_per_field() {
     let gzip = saved["tools"]["gzip"].as_table().unwrap();
     assert!(!gzip.contains_key("reverse"));
     assert_eq!(gzip.len(), 2);
+    let (restored, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(restored, loaded);
+}
+
+#[test]
+fn subnet_and_qr_preferences_recover_invalid_values() {
+    let (_dir, paths) = fixture();
+    fs::write(
+        &paths.config,
+        "[tools.subnet]
+full_groups = 'yes'
+[tools.qr_code]
+level = 9
+scale = 0
+quiet = 17
+",
+    )
+    .unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    assert!(!loaded.tools.subnet.full_groups);
+    assert_eq!(loaded.tools.qr_code.level, 1);
+    assert_eq!(loaded.tools.qr_code.scale, 8);
+    assert_eq!(loaded.tools.qr_code.quiet, 4);
+    loaded.save(&paths).unwrap();
     let (restored, warning) = Config::load(&paths).unwrap();
     assert!(warning.is_none());
     assert_eq!(restored, loaded);

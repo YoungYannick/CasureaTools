@@ -108,7 +108,6 @@ export component SshKeyPage inherits Rectangle {
             }
             Button { text: I18n.t("tool.clear"); clicked => { SshKey.clear(); } }
             Button {
-                width: 96px;
                 text: I18n.t(wait.show ? "tool.stop" : "tool.generate");
                 primary: true;
                 clicked => { if SshKey.busy { SshKey.cancel(); } else { SshKey.generate(); } }

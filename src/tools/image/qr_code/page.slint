@@ -1,0 +1,407 @@
+import { ScrollView } from "std-widgets.slint";
+import { Action, Button, Field, Label, Panel, Select, Surface } from "../../../ui/controls.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
+
+export global QrCode {
+    in-out property <int> mode: 0;
+    in-out property <string> text;
+    in-out property <int> level: 1;
+    in-out property <string> scale-text: "8";
+    in-out property <string> quiet-text: "4";
+    in property <string> text-error;
+    in property <string> scale-error;
+    in property <string> quiet-error;
+    in property <image> preview;
+    in property <bool> has-preview;
+    in property <string> preview-caption;
+    in property <string> info;
+    in property <bool> can-export;
+    in property <bool> exporting;
+    in property <bool> recognizing;
+    in property <image> source-image;
+    in property <bool> has-source;
+    in property <bool> has-result;
+    in property <string> result-text;
+    in property <string> result-format;
+    in property <string> result-level;
+    in property <string> result-error;
+    in property <string> multiple-note;
+    in property <string> message;
+    callback changed();
+    callback mode-changed();
+    callback export();
+    callback choose();
+    callback copy(string);
+    callback clear-recognize();
+}
+
+component TextArea inherits Surface {
+    in-out property <string> text <=> input.text;
+    in property <string> label;
+    callback edited(string);
+    height: 132px;
+    border-color: input.has-focus ? Theme.ring : Theme.outline;
+    scroll := ScrollView {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+        content-height: max(self.visible-height, input.preferred-height + 20px);
+        input := TextInput {
+            x: 10px;
+            y: 10px;
+            width: max(0px, scroll.visible-width - 20px);
+            height: max(0px, scroll.content-height - 20px);
+            accessible-label: root.label;
+            single-line: false;
+            wrap: word-wrap;
+            vertical-alignment: top;
+            page-height: scroll.visible-height;
+            color: Theme.ink;
+            font-size: Theme.type-body;
+            selection-background-color: Theme.ink;
+            selection-foreground-color: Theme.canvas;
+            edited => { root.edited(self.text); }
+            cursor-position-changed(position) => {
+                if position.y + scroll.content-y < 0px || position.y + scroll.content-y > scroll.visible-height - 20px {
+                    scroll.content-y = clamp(0.5 * scroll.visible-height - position.y, min(0px, scroll.visible-height - self.height), 0px);
+                }
+            }
+        }
+    }
+}
+
+export component QrCodePage inherits Rectangle {
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.qr_code");
+            if QrCode.mode == 1: Button {
+                text: I18n.t("qr.choose_image");
+                primary: !QrCode.has-source;
+                enabled: !QrCode.recognizing;
+                clicked => { QrCode.choose(); }
+            }
+            Surface {
+                width: 156px;
+                height: 32px;
+                border-color: Theme.control;
+                HorizontalLayout {
+                    padding: 2px;
+                    spacing: 1px;
+                    for option in [
+                        {mode: 0, key: "qr.generate"},
+                        {mode: 1, key: "qr.recognize"},
+                    ]: Action {
+                        label: I18n.t(option.key);
+                        tip: self.label;
+                        primary: QrCode.mode == option.mode;
+                        clicked => { if (QrCode.mode != option.mode) { QrCode.mode = option.mode; QrCode.mode-changed(); } }
+                        Label {
+                            width: parent.width - 6px;
+                            text: parent.label;
+                            color: parent.foreground;
+                            font-weight: parent.primary ? 600 : 400;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+            }
+            if QrCode.mode == 0: Button {
+                text: I18n.t("tool.clear");
+                clicked => { QrCode.text = ""; QrCode.changed(); }
+            }
+            if QrCode.mode == 0: Button {
+                text: I18n.t(QrCode.exporting ? "tool.busy" : "qr.export");
+                primary: true;
+                enabled: QrCode.can-export && !QrCode.exporting;
+                clicked => { QrCode.export(); }
+            }
+            if QrCode.mode == 1: Button {
+                text: I18n.t("tool.clear");
+                clicked => { QrCode.clear-recognize(); }
+            }
+            if QrCode.mode == 1: Button {
+                text: I18n.t("common.copy");
+                primary: true;
+                enabled: QrCode.has-result;
+                clicked => { QrCode.copy(QrCode.result-text); }
+            }
+        }
+        if QrCode.mode == 0: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            Panel {
+                horizontal-stretch: 1;
+                title: I18n.t("qr.preview");
+                if QrCode.has-preview: VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    alignment: center;
+                    cross-axis-alignment: center;
+                    Image {
+                        width: min(parent.width - 32px, 360px);
+                        height: min(parent.height - 64px, 360px);
+                        source: QrCode.preview;
+                        image-fit: contain;
+                        image-rendering: pixelated;
+                        accessible-label: I18n.t("qr.preview");
+                    }
+                    Label {
+                        height: 20px;
+                        text: QrCode.preview-caption;
+                        color: Theme.secondary;
+                        font-size: Theme.type-caption;
+                        horizontal-alignment: center;
+                    }
+                }
+                if !QrCode.has-preview: Label {
+                    width: parent.width;
+                    height: parent.height;
+                    text: I18n.t("qr.empty_preview");
+                    color: Theme.secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Panel {
+                width: 420px;
+                title: I18n.t("qr.options");
+                scroll := ScrollView {
+                    content-width: self.visible-width;
+                    horizontal-scrollbar-policy: always-off;
+                    content-height: max(self.visible-height, options.preferred-height + 16px);
+                    options := VerticalLayout {
+                        x: 12px;
+                        y: 12px;
+                        width: max(0px, scroll.visible-width - 24px);
+                        spacing: 8px;
+                        alignment: start;
+                        Label {
+                            height: 18px;
+                            text: I18n.t("qr.content");
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                        }
+                        TextArea {
+                            text <=> QrCode.text;
+                            label: I18n.t("qr.content");
+                            edited(_) => { QrCode.changed(); }
+                        }
+                        if QrCode.text-error != "": Label {
+                            text: QrCode.text-error;
+                            color: Theme.danger;
+                            font-size: Theme.type-caption;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Label {
+                                    height: 18px;
+                                    text: I18n.t("qr.level");
+                                    color: Theme.secondary;
+                                    font-size: Theme.type-caption;
+                                }
+                                Select {
+                                    label: I18n.t("qr.level");
+                                    model: ["L · 7%", "M · 15%", "Q · 25%", "H · 30%"];
+                                    current-index: QrCode.level;
+                                    selected(index) => { QrCode.level = index; QrCode.changed(); Tools.settings(); }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Label {
+                                    height: 18px;
+                                    text: I18n.t("qr.scale");
+                                    color: Theme.secondary;
+                                    font-size: Theme.type-caption;
+                                }
+                                Field {
+                                    text <=> QrCode.scale-text;
+                                    placeholder: "1–64";
+                                    edited(_) => { QrCode.changed(); Tools.settings(); }
+                                }
+                            }
+                        }
+                        if QrCode.scale-error != "": Label {
+                            text: QrCode.scale-error;
+                            color: Theme.danger;
+                            font-size: Theme.type-caption;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Label {
+                                    height: 18px;
+                                    text: I18n.t("qr.quiet");
+                                    color: Theme.secondary;
+                                    font-size: Theme.type-caption;
+                                }
+                                Field {
+                                    text <=> QrCode.quiet-text;
+                                    placeholder: "0–16";
+                                    edited(_) => { QrCode.changed(); Tools.settings(); }
+                                }
+                            }
+                        }
+                        if QrCode.quiet-error != "": Label {
+                            text: QrCode.quiet-error;
+                            color: Theme.danger;
+                            font-size: Theme.type-caption;
+                            wrap: word-wrap;
+                        }
+                        Rectangle { height: 1px; background: Theme.divider; }
+                        Label {
+                            text: QrCode.info;
+                            color: Theme.body;
+                            font-size: Theme.type-caption;
+                        }
+                    }
+                }
+            }
+        }
+        if QrCode.mode == 1: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            Surface {
+                horizontal-stretch: 1;
+                if QrCode.has-source: Image {
+                    x: 12px;
+                    y: 12px;
+                    width: parent.width - 24px;
+                    height: parent.height - 24px;
+                    source: QrCode.source-image;
+                    image-fit: contain;
+                    accessible-label: I18n.t("qr.source_image");
+                }
+                if !QrCode.has-source: Label {
+                    width: parent.width;
+                    height: parent.height;
+                    text: I18n.t("tool.drop_image");
+                    color: Theme.secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Panel {
+                width: 420px;
+                title: I18n.t("qr.result");
+                if QrCode.recognizing || QrCode.result-error != "" || QrCode.has-result: result-scroll := ScrollView {
+                    content-width: self.visible-width;
+                    horizontal-scrollbar-policy: always-off;
+                    content-height: max(self.visible-height, result.preferred-height + 16px);
+                    result := VerticalLayout {
+                        x: 12px;
+                        y: 12px;
+                        width: max(0px, result-scroll.visible-width - 24px);
+                        spacing: 8px;
+                        alignment: start;
+                        if QrCode.recognizing: Label {
+                            text: I18n.t("qr.recognizing");
+                            color: Theme.secondary;
+                        }
+                        if !QrCode.recognizing && QrCode.result-error != "": Label {
+                            text: QrCode.result-error;
+                            color: Theme.danger;
+                            wrap: word-wrap;
+                        }
+                        if !QrCode.recognizing && QrCode.has-result: Label {
+                            height: 18px;
+                            text: I18n.t("qr.result_content");
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                        }
+                        if !QrCode.recognizing && QrCode.has-result: Surface {
+                            height: clamp(content-input.preferred-height + 20px, 64px, 220px);
+                            content-scroll := ScrollView {
+                                x: 1px;
+                                y: 1px;
+                                width: parent.width - 2px;
+                                height: parent.height - 2px;
+                                content-width: self.visible-width;
+                                horizontal-scrollbar-policy: always-off;
+                                content-height: max(self.visible-height, content-input.preferred-height + 20px);
+                                content-input := TextInput {
+                                    x: 10px;
+                                    y: 10px;
+                                    width: max(0px, content-scroll.visible-width - 20px);
+                                    height: max(0px, content-scroll.content-height - 20px);
+                                    text: QrCode.result-text;
+                                    read-only: true;
+                                    single-line: false;
+                                    wrap: word-wrap;
+                                    vertical-alignment: top;
+                                    color: Theme.ink;
+                                    font-size: Theme.type-body;
+                                    selection-background-color: Theme.ink;
+                                    selection-foreground-color: Theme.canvas;
+                                    accessible-label: I18n.t("qr.result_content");
+                                }
+                            }
+                        }
+                        if !QrCode.recognizing && QrCode.has-result: Label {
+                            height: 18px;
+                            text: I18n.t("qr.result_format");
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                        }
+                        if !QrCode.recognizing && QrCode.has-result: Label {
+                            text: QrCode.result-format;
+                            color: Theme.ink;
+                            font-size: Theme.type-body;
+                        }
+                        if !QrCode.recognizing && QrCode.has-result: Label {
+                            height: 18px;
+                            text: I18n.t("qr.result_level");
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                        }
+                        if !QrCode.recognizing && QrCode.has-result: Label {
+                            text: QrCode.result-level;
+                            color: Theme.ink;
+                            font-size: Theme.type-body;
+                        }
+                        if !QrCode.recognizing && QrCode.has-result && QrCode.multiple-note != "": Label {
+                            text: QrCode.multiple-note;
+                            color: Theme.warning;
+                            font-size: Theme.type-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if !QrCode.recognizing && QrCode.result-error == "" && !QrCode.has-result: Label {
+                    width: parent.width;
+                    height: parent.height;
+                    text: I18n.t("qr.result_empty");
+                    color: Theme.secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if QrCode.message != "": HorizontalLayout {
+            height: 22px;
+            spacing: 12px;
+            Label {
+                horizontal-stretch: 1;
+                text: QrCode.message;
+                color: Theme.body;
+                font-size: Theme.type-caption;
+                horizontal-alignment: right;
+            }
+        }
+    }
+}

@@ -261,13 +261,15 @@ mod tests {
             [
                 "proxy_check",
                 "asn_cidr",
+                "subnet",
                 "open_port",
                 "connections",
                 "api",
                 "file_share"
             ]
         );
-        assert_eq!(network.pages[3].label, locale.tr("nav.connections"));
-        assert_eq!(network.pages[5].label, locale.tr("nav.file_share"));
+        assert_eq!(network.pages[2].label, locale.tr("nav.subnet"));
+        assert_eq!(network.pages[5].label, locale.tr("nav.api"));
+        assert_eq!(network.pages[6].label, locale.tr("nav.file_share"));
     }
 }

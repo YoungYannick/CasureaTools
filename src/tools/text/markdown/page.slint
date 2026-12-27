@@ -349,12 +349,12 @@ export component MarkdownPage inherits Rectangle {
                 width: MarkdownTool.view == 2 ? parent.width : max(1px, parent.width - source.width - Tools.pane-gap);
                 height: parent.height;
                 if MarkdownTool.blocks.length == 0 && !wait.show: Label {
-                    x: 18px;
-                    y: 18px;
-                    width: parent.width - 36px;
+                    width: parent.width;
+                    height: parent.height;
                     text: I18n.t("markdown.empty");
                     color: Theme.secondary;
                     horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
                 if MarkdownTool.view == 2 && MarkdownTool.blocks.length == 0 && !wait.show: TouchArea {
                     width: parent.width;

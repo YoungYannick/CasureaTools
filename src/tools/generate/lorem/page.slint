@@ -48,7 +48,6 @@ export component LoremPage inherits Rectangle {
             }
             Button { text: I18n.t("tool.clear"); clicked => { Lorem.clear(); } }
             Button {
-                width: 96px;
                 text: I18n.t(wait.show ? "tool.stop" : "tool.generate");
                 primary: true;
                 clicked => { if Lorem.busy { Lorem.cancel(); } else { Lorem.generate(); } }

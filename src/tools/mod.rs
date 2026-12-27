@@ -22,8 +22,8 @@ pub use crate::services::{
 };
 use crate::{
     AppWindow, AsnCidr, Connections, Cron, Diff, Gzip, HashTool, I18n, ImageCodec, Lorem, OpenPort,
-    Password, ProxyCheck, Radix, SshKey, Strings, Timestamp, TimestampAction, Tools, Transform,
-    UuidTool, WindowInspector,
+    Password, ProxyCheck, QrCode, Radix, SshKey, Strings, Subnet, Timestamp, TimestampAction,
+    Tools, Transform, UuidTool, WindowInspector,
 };
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::{
@@ -123,6 +123,41 @@ pub(crate) fn take_test_clipboard() -> Option<String> {
     TEST_CLIPBOARD.with(|slot| slot.borrow_mut().take())
 }
 
+pub(crate) fn save_dialog(
+    title: &str,
+    directory: Option<&Path>,
+    default_name: &str,
+    filter: &str,
+    extension: &str,
+) -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    {
+        let _ = (title, directory, default_name, filter, extension);
+        TEST_SAVE_PATH.lock().ok().and_then(|mut slot| slot.take())
+    }
+    #[cfg(not(test))]
+    {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(title)
+            .set_file_name(default_name)
+            .add_filter(filter, &[extension]);
+        if let Some(directory) = directory {
+            dialog = dialog.set_directory(directory);
+        }
+        dialog.save_file()
+    }
+}
+
+#[cfg(test)]
+static TEST_SAVE_PATH: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn set_test_save_path(path: Option<std::path::PathBuf>) {
+    if let Ok(mut slot) = TEST_SAVE_PATH.lock() {
+        *slot = path;
+    }
+}
+
 pub(crate) fn self_check() -> Result<(), &'static str> {
     text::strings::self_check().map_err(|issue| issue.key)?;
     codec::gzip::self_check().map_err(|issue| issue.key)?;
@@ -210,6 +245,8 @@ pub fn install(
     let file_share = network::install(app, jobs, share_settings, paths, language);
     system::install(app, jobs);
     image::install(app, jobs);
+    image::qr_code::install(app, jobs);
+    image::exif::install(app, jobs);
     let capture = Rc::new(RefCell::new(CaptureService::new()));
     let color_picker = image::color_picker::install(app, jobs, capture);
     sync_preferences(app, preferences);
@@ -327,6 +364,14 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
     app.global::<WindowInspector>()
         .set_hexadecimal(preferences.window_info.hexadecimal);
     image::sync_preferences(app, preferences);
+    app.global::<Subnet>()
+        .set_full_groups(preferences.subnet.full_groups);
+    app.global::<Subnet>().invoke_changed();
+    let qr = app.global::<QrCode>();
+    qr.set_level(preferences.qr_code.level as i32);
+    qr.set_scale_text(preferences.qr_code.scale.to_string().into());
+    qr.set_quiet_text(preferences.qr_code.quiet.to_string().into());
+    qr.invoke_changed();
 }
 
 pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
@@ -520,6 +565,21 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
     preferences.window_info.top_only = app.global::<WindowInspector>().get_top_only();
     preferences.window_info.hexadecimal = app.global::<WindowInspector>().get_hexadecimal();
     image::update_preferences(app, preferences);
+    preferences.subnet.full_groups = app.global::<Subnet>().get_full_groups();
+    let qr = app.global::<QrCode>();
+    if (0..=3).contains(&qr.get_level()) {
+        preferences.qr_code.level = qr.get_level() as u8;
+    }
+    if let Ok(scale) = qr.get_scale_text().trim().parse::<u32>()
+        && (1..=64).contains(&scale)
+    {
+        preferences.qr_code.scale = scale;
+    }
+    if let Ok(quiet) = qr.get_quiet_text().trim().parse::<u32>()
+        && quiet <= 16
+    {
+        preferences.qr_code.quiet = quiet;
+    }
 }
 
 // Winit 为同一次拖放逐个发送文件事件，合并后再提交给对应页面

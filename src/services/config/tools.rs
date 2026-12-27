@@ -27,6 +27,8 @@ pub struct ToolPreferences {
     pub window_info: WindowInfoSettings,
     pub image_compress: ImageSettings,
     pub image_convert: ImageSettings,
+    pub subnet: SubnetSettings,
+    pub qr_code: QrCodeSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -328,6 +330,18 @@ impl ImageSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SubnetSettings {
+    pub full_groups: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QrCodeSettings {
+    pub level: u8,
+    pub scale: u32,
+    pub quiet: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HashSettings {
     pub file_mode: bool,
     pub hmac: bool,
@@ -610,6 +624,12 @@ impl Default for ToolPreferences {
             },
             image_compress: ImageSettings::new("_compressed"),
             image_convert: ImageSettings::new("_converted"),
+            subnet: SubnetSettings { full_groups: false },
+            qr_code: QrCodeSettings {
+                level: 1,
+                scale: 8,
+                quiet: 4,
+            },
         }
     }
 }
@@ -726,6 +746,18 @@ impl ToolPreferences {
         }
         invalid |= self.image_compress.validate(&defaults.image_compress);
         invalid |= self.image_convert.validate(&defaults.image_convert);
+        if self.qr_code.level > 3 {
+            self.qr_code.level = defaults.qr_code.level;
+            invalid = true;
+        }
+        if !(1..=64).contains(&self.qr_code.scale) {
+            self.qr_code.scale = defaults.qr_code.scale;
+            invalid = true;
+        }
+        if self.qr_code.quiet > 16 {
+            self.qr_code.quiet = defaults.qr_code.quiet;
+            invalid = true;
+        }
         invalid
     }
 }

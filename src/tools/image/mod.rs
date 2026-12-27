@@ -1,9 +1,11 @@
 pub mod codec;
 pub mod color_picker;
+pub mod exif;
 pub(crate) mod files;
 mod preferences;
 mod present;
 mod process;
+pub mod qr_code;
 
 use crate::services::jobs::Jobs;
 use crate::services::lock_unpoisoned;

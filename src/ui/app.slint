@@ -25,12 +25,15 @@ import { OpenPort, PortPage } from "../tools/network/open_port/page.slint";
 import { Connections, ConnectionsPage } from "../tools/network/connections/page.slint";
 import { ProxyCheck, ProxyPage } from "../tools/network/proxy_check/page.slint";
 import { AsnCidr, AsnPage } from "../tools/network/asn_cidr/page.slint";
+import { Subnet, SubnetField, SubnetPage } from "../tools/network/subnet/page.slint";
 import { WindowInspector, WindowInspectorPage, WindowInfoRow } from "../tools/system/window_info/page.slint";
 import { ImageBatch, ImageSession, ImageOptions, PictureRow } from "../tools/image/page.slint";
 import { ImageCompressPage } from "../tools/image/compress/page.slint";
 import { ImageConvertPage } from "../tools/image/convert/page.slint";
 import { ColorPicker, ColorPickerPage } from "../tools/image/color_picker/page.slint";
 import { ColorOverlay, ColorOverlayWindow } from "../tools/image/color_picker/overlay.slint";
+import { QrCode, QrCodePage } from "../tools/image/qr_code/page.slint";
+import { ImageExif, ExifRow, ExifPage } from "../tools/image/exif/page.slint";
 import { Gzip, GzipPage } from "../tools/codec/gzip/page.slint";
 import { Lorem, LoremPage } from "../tools/generate/lorem/page.slint";
 import { SshKey, SshKeyPage } from "../tools/generate/ssh_key/page.slint";
@@ -47,12 +50,12 @@ export { Strings, StringsFrequency }
 export { MarkdownTool, MarkdownBlock, MarkdownRun }
 export { Gzip, Lorem }
 export { SshKey }
-export { Results, NetworkRow, OpenPort, Connections, ProxyCheck, AsnCidr }
+export { Results, NetworkRow, OpenPort, Connections, ProxyCheck, AsnCidr, Subnet, SubnetField }
 export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, EditorSnapshot, EditorWindow, Transform, TransformAction, TransformOptions, TransformResult }
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { WindowInspector, WindowInfoRow }
 export { ImageBatch, ImageSession, ImageOptions, PictureRow }
-export { ColorPicker, ColorOverlay, ColorOverlayWindow }
+export { ColorPicker, ColorOverlay, ColorOverlayWindow, QrCode, ImageExif, ExifRow }
 export { AboutMarkdown }
 export { I18n, Theme, DeviceRow, NavPage, ThemeMode, Confirmation }
 
@@ -227,6 +230,7 @@ export component AppWindow inherits Window {
             DiffPage { visible: root.page.id == "diff"; }
             ProxyPage { visible: root.page.id == "proxy_check"; }
             AsnPage { visible: root.page.id == "asn_cidr"; }
+            SubnetPage { visible: root.page.id == "subnet"; }
             PortPage { visible: root.page.id == "open_port"; }
             ApiPage { visible: root.page.id == "api"; }
             FileSharePage {
@@ -246,6 +250,8 @@ export component AppWindow inherits Window {
                 record-hotkey => { root.record-hotkey(0); }
                 clear-hotkey => { root.clear-hotkey(0); }
             }
+            QrCodePage { visible: root.page.id == "qr_code"; }
+            ExifPage { visible: root.page.id == "image_exif"; }
             GzipPage { visible: root.page.id == "gzip"; }
             LoremPage { visible: root.page.id == "lorem"; }
             SshKeyPage { visible: root.page.id == "ssh_key"; }

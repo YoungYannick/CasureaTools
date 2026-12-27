@@ -1,0 +1,132 @@
+import { ScrollView } from "std-widgets.slint";
+import { Button, Check, Field, IconButton, Label, Panel } from "../../../ui/controls.slint";
+import { Icons } from "../../../ui/icons.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct SubnetField {
+    label: string,
+    value: string,
+    note: string,
+}
+
+export global Subnet {
+    in property <int> family: 0;
+    in-out property <bool> full-groups: false;
+    in-out property <string> input;
+    in property <string> error;
+    in property <bool> has-result;
+    in property <[SubnetField]> fields;
+    callback changed();
+    callback copy(string);
+}
+
+export component SubnetPage inherits Rectangle {
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.subnet");
+            if Subnet.family == 1: Check {
+                text: I18n.t("subnet.full_groups");
+                checked <=> Subnet.full-groups;
+                toggled(_) => { Subnet.changed(); Tools.settings(); }
+            }
+        }
+        Panel {
+            title: I18n.t("subnet.input_title");
+            height: Subnet.error != "" ? 120px : 88px;
+            HorizontalLayout {
+                x: 16px;
+                y: 14px;
+                width: parent.width - 32px;
+                height: 32px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Field {
+                    horizontal-stretch: 1;
+                    text <=> Subnet.input;
+                    placeholder: I18n.t("subnet.placeholder");
+                    edited(_) => { Subnet.changed(); }
+                    accepted(_) => { Subnet.changed(); }
+                }
+                Button {
+                    text: I18n.t("tool.clear");
+                    enabled: Subnet.input != "";
+                    clicked => { Subnet.input = ""; Subnet.changed(); }
+                }
+            }
+            if Subnet.error != "": Label {
+                x: 16px;
+                y: 52px;
+                width: parent.width - 32px;
+                height: 24px;
+                text: Subnet.error;
+                color: Theme.danger;
+                font-size: Theme.type-caption;
+            }
+        }
+        Panel {
+            vertical-stretch: 1;
+            title: I18n.t("subnet.results");
+            if !Subnet.has-result: Label {
+                width: parent.width;
+                height: parent.height;
+                text: I18n.t("subnet.empty");
+                color: Theme.secondary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if Subnet.has-result: scroll := ScrollView {
+                content-width: self.visible-width;
+                horizontal-scrollbar-policy: always-off;
+                content-height: max(self.visible-height, fields.preferred-height + 12px);
+                fields := VerticalLayout {
+                    x: 12px;
+                    y: 6px;
+                    width: max(0px, scroll.visible-width - 24px);
+                    spacing: 0px;
+                    alignment: start;
+                    for field[index] in Subnet.fields: Rectangle {
+                        height: 46px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+                            Label {
+                                width: 116px;
+                                text: field.label;
+                                color: Theme.secondary;
+                                font-size: Theme.type-caption;
+                            }
+                            Label {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: field.value;
+                                color: Theme.ink;
+                                font-family: "Consolas";
+                                font-size: Theme.type-value;
+                            }
+                            if field.note != "": Label {
+                                text: field.note;
+                                color: Theme.muted;
+                                font-size: Theme.type-caption;
+                            }
+                            IconButton {
+                                width: 28px;
+                                height: 28px;
+                                icon: Icons.copy;
+                                label: I18n.t("common.copy");
+                                clicked => { Subnet.copy(field.value); }
+                            }
+                        }
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.divider;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

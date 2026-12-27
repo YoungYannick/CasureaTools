@@ -92,7 +92,7 @@ pub(in super::super) fn directory_page(
             format!("/api/upload/{}/{}/", share.id, encoded_current)
         };
         content.push_str(&format!(
-            "<section class=\"panel upload-panel\" data-upload-url=\"{}\" data-uploading=\"{}\" data-completed=\"{}\" data-failed=\"{}\" data-cancelled=\"{}\" data-forbidden=\"{}\" data-too-large=\"{}\" data-busy=\"{}\" data-no-space=\"{}\" data-bad-name=\"{}\"><div class=\"upload-head\"><h2>{}</h2><div class=\"upload-actions\"><input id=\"upload-input\" class=\"sr-only\" type=\"file\" multiple><button class=\"button\" id=\"upload-select\" type=\"button\">{}<span>{}</span></button><button class=\"button upload-cancel\" id=\"upload-cancel\" type=\"button\" hidden>{}</button></div></div><div id=\"upload-status\" class=\"upload-status\" aria-live=\"polite\"></div></section>",
+            "<section class=\"panel upload-panel\" data-upload-url=\"{}\" data-uploading=\"{}\" data-completed=\"{}\" data-failed=\"{}\" data-cancelled=\"{}\" data-forbidden=\"{}\" data-too-large=\"{}\" data-busy=\"{}\" data-no-space=\"{}\" data-bad-name=\"{}\"><div class=\"upload-head\"><h2>{}</h2><div class=\"upload-actions\"><input id=\"upload-input\" class=\"sr-only\" type=\"file\" multiple><button class=\"button\" id=\"upload-select\" type=\"button\"><span>{}</span></button><button class=\"button upload-cancel\" id=\"upload-cancel\" type=\"button\" hidden>{}</button></div></div><div id=\"upload-status\" class=\"upload-status\" aria-live=\"polite\"></div></section>",
             escape(&upload_url),
             escape(text.get("share.web_uploading")),
             escape(text.get("share.web_upload_completed")),
@@ -104,7 +104,6 @@ pub(in super::super) fn directory_page(
             escape(text.get("share.web_upload_no_space")),
             escape(text.get("share.web_upload_bad_name")),
             escape(text.get("share.web_upload_title")),
-            icon("upload"),
             escape(text.get("share.web_upload_select")),
             escape(text.get("share.web_upload_cancel"))
         ));

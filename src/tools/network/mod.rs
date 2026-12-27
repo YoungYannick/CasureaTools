@@ -5,6 +5,7 @@ pub(crate) mod file_share;
 mod open_port;
 mod proxy_check;
 mod results;
+mod subnet;
 
 use super::Jobs;
 use crate::AppWindow;
@@ -33,5 +34,6 @@ pub(super) fn install(
     asn_cidr::install(app, jobs);
     open_port::install(app, jobs);
     connections::install(app, jobs);
+    subnet::install(app, jobs);
     file_share::install(app, jobs, settings, paths, language)
 }

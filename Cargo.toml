@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.15"
+version = "0.0.16"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -25,6 +25,7 @@ desktop = [
     "dep:libloading", "dep:windows", "dep:wmi", "dep:slint-build", "dep:winres",
     "dep:httparse", "dep:percent-encoding", "dep:reqwest", "dep:rustls", "dep:rustls-platform-verifier", "dep:socket2", "dep:tokio-rustls",
     "dep:unicode-segmentation", "dep:ssh-key", "dep:zeroize", "dep:tray-icon",
+    "dep:qrcode", "dep:rqrr", "dep:kamadak-exif",
 ]
 
 [dependencies]
@@ -47,6 +48,7 @@ html-escape = { version = "0.2", optional = true }
 htmlparser = { version = "0.2.1", optional = true, default-features = false }
 httparse = { version = "1", optional = true }
 icu_locale_core = { version = "2", optional = true, features = ["alloc"] }
+kamadak-exif = { version = "0.6", optional = true }
 image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "tga", "qoi"] }
 md-5 = { version = "0.10", optional = true }
 noyalib = { version = "=0.0.65", optional = true, default-features = false, features = ["std", "lossless-u64"] }
@@ -54,12 +56,14 @@ num-bigint = { version = "0.4", optional = true }
 open = { version = "5", optional = true }
 percent-encoding = { version = "2", optional = true }
 pulldown-cmark = { version = "0.13", optional = true, default-features = false }
+qrcode = { version = "0.15", optional = true, default-features = false, features = ["std"] }
 rand = { version = "0.8", optional = true }
 reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["rustls-no-provider", "http2", "stream"] }
 socket2 = { version = "0.6", optional = true }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring"] }
 rustls-platform-verifier = { version = "0.7", optional = true }
 rfd = { version = "0.18", optional = true, default-features = false }
+rqrr = { version = "0.11", optional = true, default-features = false }
 serde = { version = "1", optional = true, features = ["derive"] }
 sha1 = { version = "0.10", optional = true }
 similar = { version = "2.7", optional = true }

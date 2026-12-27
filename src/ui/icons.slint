@@ -18,6 +18,7 @@ export global Icons {
     out property <string> camera: "\u{e722}";
     out property <string> save: "\u{e74e}";
     out property <string> delete: "\u{e74d}";
+    out property <string> qr: "\u{ed14}";
 }
 
 export component Icon inherits Text {
@@ -29,6 +30,53 @@ export component Icon inherits Text {
     horizontal-alignment: center;
     vertical-alignment: center;
     accessible-role: none;
+}
+
+// 系统字体的二维码字形在 15px 下只剩四个小方块，这里用路径绘制三个定位图案与校正图案
+export component QrIcon inherits Rectangle {
+    in property <color> tint: Theme.ink;
+    width: 17px;
+    height: 17px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 17;
+        viewbox-height: 17;
+        commands: "M 1.2 1.2 H 6.8 V 6.8 H 1.2 Z M 10.2 1.2 H 15.8 V 6.8 H 10.2 Z M 1.2 10.2 H 6.8 V 15.8 H 1.2 Z";
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: 1.4px;
+        stroke-line-join: miter;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 17;
+        viewbox-height: 17;
+        commands: "M 3 3 H 5 V 5 H 3 Z M 12 3 H 14 V 5 H 12 Z M 3 12 H 5 V 14 H 3 Z";
+        fill: root.tint;
+        stroke-width: 0px;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 17;
+        viewbox-height: 17;
+        commands: "M 11.4 11.4 H 14.6 V 14.6 H 11.4 Z";
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: 1.3px;
+        stroke-line-join: miter;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 17;
+        viewbox-height: 17;
+        commands: "M 12.35 12.35 H 13.65 V 13.65 H 12.35 Z";
+        fill: root.tint;
+        stroke-width: 0px;
+    }
 }
 
 // 直接旋转路径坐标，让软件渲染后端也能连续绘制中间角度

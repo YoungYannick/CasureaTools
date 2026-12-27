@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { NavPage, NavGroup } from "models.slint";
-import { Icons, Icon, Chevron } from "icons.slint";
+import { Icons, Icon, QrIcon, Chevron } from "icons.slint";
 import { Action, IconButton, Label, Surface } from "controls.slint";
 import { I18n, Theme } from "theme.slint";
 
@@ -29,7 +29,11 @@ export component NavItem inherits Action {
         border-radius: 1.5px;
         background: Theme.ink;
     }
-    Icon {
+    if root.icon == Icons.qr: QrIcon {
+        x: (SidebarMetrics.icon-column - self.width) / 2 + root.indent;
+        tint: root.selected || root.hovered || root.focused ? Theme.ink : Theme.secondary;
+    }
+    if root.icon != Icons.qr: Icon {
         x: (SidebarMetrics.icon-column - self.width) / 2 + root.indent;
         width: 17px;
         height: 17px;

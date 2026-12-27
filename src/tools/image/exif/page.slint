@@ -1,0 +1,248 @@
+import { ScrollView } from "std-widgets.slint";
+import { Button, IconButton, Label, Panel, Surface } from "../../../ui/controls.slint";
+import { Icons } from "../../../ui/icons.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct ExifRow {
+    group: string,
+    label: string,
+    value: string,
+    tag: string,
+}
+
+export global ImageExif {
+    in property <bool> loading;
+    in property <bool> busy;
+    in property <bool> saving;
+    in property <bool> has-image;
+    in property <string> file-name;
+    in property <string> file-info;
+    in property <string> file-path;
+    in property <image> preview;
+    in property <[ExifRow]> rows;
+    in property <string> all-text;
+    in property <bool> can-clear;
+    in property <string> message;
+    in property <bool> has-result;
+    in property <string> result-source;
+    in property <string> result-copy;
+    in property <string> result-removed;
+    in property <string> result-path;
+    callback open();
+    callback clear();
+    callback process();
+    callback save();
+    callback copy(string);
+}
+
+export component ExifPage inherits Rectangle {
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.image_exif");
+            Button {
+                text: I18n.t("exif.open");
+                primary: !ImageExif.has-image;
+                enabled: !ImageExif.loading && !ImageExif.busy && !ImageExif.saving;
+                clicked => { ImageExif.open(); }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { ImageExif.clear(); }
+            }
+            Button {
+                text: I18n.t(ImageExif.busy ? "tool.busy" : "exif.process");
+                primary: true;
+                enabled: ImageExif.can-clear && !ImageExif.loading && !ImageExif.busy && !ImageExif.saving;
+                clicked => { ImageExif.process(); }
+            }
+            Button {
+                text: I18n.t(ImageExif.saving ? "tool.busy" : "exif.save");
+                enabled: ImageExif.has-result && !ImageExif.loading && !ImageExif.busy && !ImageExif.saving;
+                clicked => { ImageExif.save(); }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: 8px;
+                Surface {
+                    vertical-stretch: 1;
+                    if ImageExif.has-image: Image {
+                        x: 12px;
+                        y: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height - 24px;
+                        source: ImageExif.preview;
+                        image-fit: contain;
+                        accessible-label: ImageExif.file-name;
+                    }
+                    if !ImageExif.has-image: Label {
+                        width: parent.width;
+                        height: parent.height;
+                        text: ImageExif.loading ? I18n.t("tool.busy") : I18n.t("tool.drop_image");
+                        color: Theme.secondary;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                if ImageExif.has-image: HorizontalLayout {
+                    height: 22px;
+                    spacing: 10px;
+                    Label {
+                        text: ImageExif.file-info;
+                        color: Theme.body;
+                        font-size: Theme.type-caption;
+                    }
+                    Label {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        text: ImageExif.file-path;
+                        color: Theme.muted;
+                        font-size: Theme.type-caption;
+                        horizontal-alignment: right;
+                    }
+                }
+                if ImageExif.has-result: Surface {
+                    height: ImageExif.result-path != "" ? 130px : 108px;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 4px;
+                        Label {
+                            height: 18px;
+                            text: I18n.t("exif.result_title");
+                            color: Theme.ink;
+                            font-weight: Theme.weight-strong;
+                            font-size: Theme.type-caption;
+                        }
+                        Label {
+                            height: 18px;
+                            text: ImageExif.result-source;
+                            color: Theme.body;
+                            font-size: Theme.type-caption;
+                        }
+                        Label {
+                            height: 18px;
+                            text: ImageExif.result-copy;
+                            color: Theme.body;
+                            font-size: Theme.type-caption;
+                        }
+                        Label {
+                            height: 18px;
+                            text: ImageExif.result-removed;
+                            color: Theme.body;
+                            font-size: Theme.type-caption;
+                        }
+                        if ImageExif.result-path != "": Label {
+                            height: 18px;
+                            text: ImageExif.result-path;
+                            color: Theme.muted;
+                            font-size: Theme.type-caption;
+                        }
+                    }
+                }
+            }
+            Panel {
+                width: 420px;
+                title: I18n.t("exif.metadata");
+                HorizontalLayout {
+                    y: -34px;
+                    x: parent.width - self.width - 5px;
+                    height: 30px;
+                    width: self.preferred-width;
+                    Button {
+                        framed: false;
+                        text: I18n.t("common.copy_all");
+                        enabled: ImageExif.all-text != "";
+                        clicked => { ImageExif.copy(ImageExif.all-text); }
+                    }
+                }
+                if ImageExif.rows.length == 0: Label {
+                    width: parent.width;
+                    height: parent.height;
+                    text: ImageExif.loading ? I18n.t("tool.busy") : I18n.t("exif.no_metadata");
+                    color: Theme.secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if ImageExif.rows.length > 0: scroll := ScrollView {
+                    content-width: self.visible-width;
+                    horizontal-scrollbar-policy: always-off;
+                    content-height: max(self.visible-height, list.preferred-height + 12px);
+                    list := VerticalLayout {
+                        x: 12px;
+                        y: 6px;
+                        width: max(0px, scroll.visible-width - 24px);
+                        spacing: 0px;
+                        alignment: start;
+                        for row[index] in ImageExif.rows: VerticalLayout {
+                            spacing: 0px;
+                            if row.group != "": Label {
+                                height: 28px;
+                                text: row.group;
+                                color: Theme.ink;
+                                font-weight: Theme.weight-strong;
+                                font-size: Theme.type-caption;
+                            }
+                            Rectangle {
+                                height: max(34px, row-content.preferred-height + 12px);
+                                row-content := HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    Label {
+                                        width: 108px;
+                                        text: row.label;
+                                        color: Theme.secondary;
+                                        font-size: Theme.type-caption;
+                                        wrap: word-wrap;
+                                    }
+                                    Label {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        text: row.value;
+                                        color: Theme.body;
+                                        font-size: Theme.type-body;
+                                        wrap: word-wrap;
+                                    }
+                                    if row.tag != "": Label {
+                                        text: row.tag;
+                                        color: Theme.muted;
+                                        font-size: Theme.type-caption;
+                                    }
+                                    if row.value != "": IconButton {
+                                        width: 26px;
+                                        height: 26px;
+                                        icon: Icons.copy;
+                                        label: I18n.t("common.copy");
+                                        clicked => { ImageExif.copy(row.value); }
+                                    }
+                                }
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Theme.divider;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ImageExif.message != "": HorizontalLayout {
+            height: 22px;
+            spacing: 12px;
+            Label {
+                horizontal-stretch: 1;
+                text: ImageExif.message;
+                color: Theme.body;
+                font-size: Theme.type-caption;
+                horizontal-alignment: right;
+            }
+        }
+    }
+}

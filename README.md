@@ -48,6 +48,7 @@
 | 文本  | Markdown    | 编辑或打开 Markdown 文本，预览常用语法与可选论坛、ANSI 扩展并导出             |
 | 网络  | 代理检测        | 按行检测 HTTP、HTTPS、SOCKS4、SOCKS5 代理及延迟                  |
 | 网络  | ASN CIDR 获取 | 按 ASN 查询 IPv4／IPv6 网段，或导入、合并和导出手动网段                  |
+| 网络  | 子网计算器       | 自动识别 IPv4／IPv6 地址，计算网络地址、广播、掩码、可用主机范围与精确地址数量     |
 | 网络  | 端口检测        | 查看本机 TCP／UDP 监听端口、关联进程，并可确认后结束进程                     |
 | 网络  | 连接状态        | 查看本机 TCP／UDP 连接及监听端点，并可确认后结束关联进程   |
 | 网络  | API 调试      | 发送 HTTP(S) 请求并查看响应，支持参数、Headers、鉴权、正文和请求保存           |
@@ -55,6 +56,8 @@
 | 系统  | 窗口检视        | 拖选窗口，查看窗口、进程、线程、样式和模块信息，支持复制字段                       |
 | 图片  | 图片压缩        | 批量重新编码图片，比较压缩前后大小并另存结果                               |
 | 图片  | 格式转换        | 批量转换常见图片格式，支持缩放、透明背景和多尺寸 ICO                         |
+| 图片  | 图片 EXIF      | 查看单张图片的 EXIF、XMP、IPTC、ICC 等元数据，并清除后另存副本               |
+| 图片  | 二维码         | 生成 UTF-8 文本二维码并导出 PNG，或从文件与拖入图片识别二维码                  |
 | 图片  | 颜色选择器       | 通过色盘、HEX 和 RGB 双向选择颜色，支持屏幕取色浮层与复制                    |
 
 ### 全局快捷键与屏幕捕获
@@ -383,6 +386,10 @@ CasureaTools/
 │   │   │   │   ├── config.rs       代理配置解析
 │   │   │   │   ├── mod.rs          代理检测任务、凭据列和有效结果统计
 │   │   │   │   └── page.slint      代理检测页面
+│   │   │   ├── subnet/
+│   │   │   │   ├── calc.rs         IPv4／IPv6 子网计算、地址分类与精确数量
+│   │   │   │   ├── mod.rs          子网计算页面逻辑与结果呈现
+│   │   │   │   └── page.slint      子网计算器页面
 │   │   │   ├── confirm.slint       端口检测与连接状态共用的结束进程确认框
 │   │   │   ├── mod.rs              网络工具注册
 │   │   │   ├── results.rs          结果排序、查找、选择与复制导出
@@ -402,6 +409,24 @@ CasureaTools/
 │   │   │   │   └── page.slint      图片压缩页面
 │   │   │   ├── convert/
 │   │   │   │   └── page.slint      图片格式转换页面
+│   │   │   ├── exif/
+│   │   │   │   ├── fixtures.rs     测试用图片与 EXIF 夹具
+│   │   │   │   ├── meta/
+│   │   │   │   │   ├── exif.rs     EXIF 标签解析与字段提取
+│   │   │   │   │   ├── gif.rs      GIF 扩展块扫描
+│   │   │   │   │   ├── ico.rs      ICO 目录与 PNG 图层扫描及移除
+│   │   │   │   │   ├── jpeg.rs     JPEG 段扫描与其他应用段列举
+│   │   │   │   │   ├── mod.rs      元数据模型、发现入口、清除与重编码校验
+│   │   │   │   │   ├── other.rs    BMP、TIFF、TGA、QOI 容器信息与元数据发现
+│   │   │   │   │   ├── png.rs      PNG 块扫描与文本块解析
+│   │   │   │   │   ├── tests.rs    元数据发现、清除与限额回归
+│   │   │   │   │   └── webp.rs     WebP 块扫描与容器层移除
+│   │   │   │   ├── mod.rs          图片 EXIF 页面逻辑、加载、处理与保存
+│   │   │   │   └── page.slint      图片 EXIF 页面
+│   │   │   ├── qr_code/
+│   │   │   │   ├── mod.rs          二维码生成与识别页面逻辑
+│   │   │   │   ├── page.slint      二维码页面
+│   │   │   │   └── qr.rs           二维码编码、PNG 渲染与识别
 │   │   │   ├── codec.rs            静态图片解码、编码、缩放与 ICO 图层
 │   │   │   ├── codec_tests.rs      格式读写、透明度、元数据与边界回归测试
 │   │   │   ├── files.rs            目录展开、队列限制与原子避重保存
@@ -442,14 +467,14 @@ CasureaTools/
 │   │   │   ├── mod.rs              编辑器回调注册与文件导入导出
 │   │   │   └── tests.rs            编辑、查找与行模型回归
 │   │   ├── editor_history.rs       文本与光标选区的替换事务及撤销历史
-│   │   ├── mod.rs                  工具注册、文件读写和拖放分发
+│   │   ├── mod.rs                  工具注册、文件读写、另存对话框和拖放分发
 │   │   └── transform.rs            双栏转换与编解码
 │   ├── ui/
 │   │   ├── app.slint               主窗口和页面切换
 │   │   ├── controls.slint          共用控件
 │   │   ├── editor.slint            文本编辑器、行号和查找栏
 │   │   ├── hotkey.slint            全局快捷键显示与录制入口
-│   │   ├── icons.slint             系统图标字形
+│   │   ├── icons.slint             系统图标字形与二维码路径图标
 │   │   ├── markdown.slint          公共 Markdown 显示模型与只读排版
 │   │   ├── models.slint            界面数据类型
 │   │   ├── search.slint            搜索浮层
@@ -462,18 +487,21 @@ CasureaTools/
 │   │   ├── about.rs                Markdown 内容、滚动与布局检查
 │   │   ├── api.rs                  API 默认 Header、发送、取消、显式保存与布局检查
 │   │   ├── connections.rs          连接状态示例、刷新、多选、右键与列宽检查
+│   │   ├── exif.rs                 图片 EXIF 加载、处理、保存与布局检查
 │   │   ├── file_share.rs           文件共享页面示例状态与清理
 │   │   ├── helpers.rs              离屏窗口、输入事件、截图与等待辅助
 │   │   ├── images.rs               图片批处理、保存重试、ICO 图层和布局检查
 │   │   ├── markdown.rs             Markdown 预览、编辑与右键菜单交互检查
 │   │   ├── mod.rs                  离屏测试入口与主流程
 │   │   ├── network.rs              网络工具页面和结果列表交互检查
+│   │   ├── qr_code.rs              二维码生成、导出、识别与布局检查
 │   │   ├── radix.rs                进制转换交互与复制检查
 │   │   ├── scroll.rs               双栏滚动和行号对齐检查
 │   │   ├── sidebar.rs              侧栏与下拉框箭头动画检查
 │   │   ├── sixth.rs                GZip、假文交互与多主题布局检查
 │   │   ├── ssh.rs                  SSH 生成、私钥遮挡、偏好恢复与布局检查
 │   │   ├── strings.rs              字符串事务、统计与分布交互检查
+│   │   ├── subnet.rs               子网计算输入、切换与复制检查
 │   │   ├── color_picker.rs         颜色选择器、取色浮层与快捷键交互检查
 │   │   ├── tools.rs                工具页渲染与实时工具交互检查
 │   │   └── tray.rs                 托盘菜单主题、子菜单与键盘交互检查
