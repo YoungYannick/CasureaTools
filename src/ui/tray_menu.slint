@@ -1,0 +1,492 @@
+import { Theme } from "theme.slint";
+import { ThemeMode } from "models.slint";
+import { Chevron } from "icons.slint";
+import { Label } from "controls.slint";
+
+export struct TrayMenuPage {
+    id: string,
+    label: string,
+    share: bool,
+}
+
+export struct TrayMenuCategory {
+    label: string,
+    pages: [TrayMenuPage],
+}
+
+component TrayMenuRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> selected;
+    in property <bool> submenu;
+    callback clicked();
+    callback hovered();
+    height: 32px;
+    border-radius: 5px;
+    background: root.selected ? Theme.selected : (area.has-hover && root.enabled ? Theme.hover : transparent);
+    animate background { duration: 120ms; easing: ease-in-out; }
+    Label {
+        x: 10px;
+        width: parent.width - (root.submenu ? 34px : 20px);
+        text: root.label;
+        color: !root.enabled ? Theme.disabled : root.selected || (area.has-hover && root.enabled) ? Theme.ink : Theme.body;
+        font-size: Theme.type-body;
+    }
+    if root.submenu : Chevron {
+        x: parent.width - 22px;
+        y: (parent.height - self.height) / 2;
+        angle: -90deg;
+        color: !root.enabled ? Theme.disabled : root.selected || (area.has-hover && root.enabled) ? Theme.ink : Theme.secondary;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+        changed has-hover => { if (self.has-hover) { root.hovered(); } }
+    }
+}
+
+component TrayMenuSeparator inherits Rectangle {
+    height: 9px;
+    Rectangle {
+        x: 8px;
+        y: 4px;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.divider;
+    }
+}
+
+component TrayMenuPanel inherits Rectangle {
+    background: Theme.card;
+    border-color: Theme.outline;
+    border-width: 1px;
+    clip: true;
+}
+
+export component TrayMenuWindow inherits Window {
+    in-out property <ThemeMode> theme <=> Theme.mode;
+    in-out property <bool> pure-black <=> Theme.pure-black;
+    in-out property <bool> system-dark <=> Theme.system-dark;
+    in property <string> window-title;
+    in property <string> show-label;
+    in property <string> quick-stop-label;
+    in property <bool> quick-stop-visible;
+    in property <bool> quick-stop-enabled;
+    in property <[TrayMenuCategory]> categories;
+    in property <string> share-status;
+    in property <string> share-toggle-label;
+    in property <bool> share-toggle-enabled;
+    in property <string> share-home-label;
+    in property <bool> share-home-enabled;
+    in property <string> settings-label;
+    in property <string> exit-label;
+    in property <bool> submenu-left;
+    callback action(string);
+    callback dismiss();
+    callback layout-changed();
+
+    out property <length> main-width: 236px;
+    out property <length> sub-width: 220px;
+    out property <length> share-width: 220px;
+    private property <length> item-height: 32px;
+    private property <length> separator-height: 9px;
+    private property <length> menu-padding: 6px;
+    private property <length> panel-overlap: 1px;
+    private property <int> active-category: 0;
+    private property <bool> submenu-open: false;
+    private property <bool> share-open: false;
+    private property <int> focus-column: 0;
+    private property <int> focus-index: 0;
+    private property <int> share-page-index: 0;
+    private property <[TrayMenuPage]> active-pages:
+        root.categories.length > 0 && root.active-category >= 0 && root.active-category < root.categories.length
+            ? root.categories[root.active-category].pages : [];
+    private property <length> main-height:
+        root.menu-padding * 2 + root.item-height * (3 + root.categories.length + (root.quick-stop-visible ? 1 : 0)) + root.separator-height * 3;
+    private property <length> category-height:
+        root.menu-padding * 2 + root.item-height * root.active-pages.length;
+    private property <length> share-height:
+        root.menu-padding * 2 + root.item-height * 3;
+    private property <length> computed-width:
+        root.main-width + (root.submenu-open ? root.sub-width - root.panel-overlap : 0px) + (root.share-open ? root.share-width - root.panel-overlap : 0px);
+    private property <length> computed-height:
+        max(root.main-height, max(root.submenu-open ? root.category-y + root.category-height : 0px, root.share-open ? root.share-y + root.share-height : 0px));
+    out property <length> menu-width: root.computed-width;
+    out property <length> menu-height: root.computed-height;
+    private property <length> main-x: root.submenu-left ? root.computed-width - root.main-width : 0px;
+    private property <length> category-x: root.submenu-left ? root.main-x - root.sub-width + root.panel-overlap : root.main-x + root.main-width - root.panel-overlap;
+    private property <length> share-x: root.submenu-left ? root.category-x - root.share-width + root.panel-overlap : root.category-x + root.sub-width - root.panel-overlap;
+    private property <length> category-y:
+        (1 + (root.quick-stop-visible ? 1 : 0) + root.active-category) * root.item-height + root.separator-height;
+    private property <length> share-y: root.category-y + root.share-page-index * root.item-height;
+
+    pure function quick-offset() -> int { return root.quick-stop-visible ? 1 : 0; }
+    pure function category-start() -> int { return 1 + root.quick-offset(); }
+    pure function settings-index() -> int { return root.category-start() + root.categories.length; }
+    pure function exit-index() -> int { return root.settings-index() + 1; }
+    pure function main-count() -> int { return root.exit-index() + 1; }
+    pure function is-category(index: int) -> bool {
+        return index >= root.category-start() && index < root.settings-index();
+    }
+    pure function next-main(index: int, step: int) -> int {
+        let count = root.main-count();
+        let next = mod(index + step + count, count);
+        return root.quick-stop-visible && !root.quick-stop-enabled && next == 1
+            ? mod(next + step + count, count)
+            : next;
+    }
+    pure function first-share-index() -> int {
+        return root.share-toggle-enabled ? 0 : root.share-home-enabled ? 1 : 0;
+    }
+
+    function open-category(index: int) {
+        root.active-category = index;
+        root.submenu-open = true;
+        root.share-open = false;
+    }
+    function close-submenus() {
+        root.submenu-open = false;
+        root.share-open = false;
+    }
+    function open-share() {
+        root.share-open = true;
+    }
+    function activate(action: string) {
+        root.dismiss();
+        root.action(action);
+    }
+    function move-main(step: int) {
+        let next = root.next-main(root.focus-index, step);
+        root.focus-index = next;
+        if root.is-category(next) {
+            if root.submenu-open { root.open-category(next - root.category-start()); }
+        } else {
+            root.close-submenus();
+        }
+    }
+    function move-category(step: int) {
+        let count = root.active-pages.length;
+        if count > 0 {
+            let next = mod(root.focus-index + step + count, count);
+            root.focus-index = next;
+            if !root.active-pages[next].share { root.share-open = false; }
+        }
+    }
+    function move-share() {
+        if root.share-toggle-enabled && root.share-home-enabled {
+            root.focus-index = root.focus-index == 0 ? 1 : 0;
+        } else if root.share-toggle-enabled {
+            root.focus-index = 0;
+        } else if root.share-home-enabled {
+            root.focus-index = 1;
+        }
+    }
+    function move-focus(step: int) {
+        if root.focus-column == 0 {
+            root.move-main(step);
+        } else if root.focus-column == 1 {
+            root.move-category(step);
+        } else {
+            root.move-share();
+        }
+    }
+    function enter-submenu() {
+        if root.focus-column == 0 && root.is-category(root.focus-index) {
+            root.open-category(root.focus-index - root.category-start());
+            root.focus-column = 1;
+            root.focus-index = 0;
+        } else if root.focus-column == 1 && root.active-pages.length > 0 && root.active-pages[root.focus-index].share {
+            root.share-page-index = root.focus-index;
+            root.open-share();
+            root.focus-column = 2;
+            root.focus-index = root.first-share-index();
+        }
+    }
+    function leave-submenu() {
+        if root.focus-column == 2 {
+            root.focus-column = 1;
+            root.focus-index = root.share-page-index;
+            root.share-open = false;
+        } else if root.focus-column == 1 {
+            root.focus-column = 0;
+            root.focus-index = root.category-start() + root.active-category;
+            root.submenu-open = false;
+            root.share-open = false;
+        }
+    }
+    function activate-focus() {
+        if root.focus-column == 0 {
+            if root.focus-index == 0 {
+                root.activate("show");
+            } else if root.focus-index == 1 && root.quick-stop-visible {
+                if root.quick-stop-enabled { root.activate("toggle-share"); }
+            } else if root.is-category(root.focus-index) {
+                root.open-category(root.focus-index - root.category-start());
+                root.focus-column = 1;
+                root.focus-index = 0;
+            } else if root.focus-index == root.settings-index() {
+                root.activate("settings");
+            } else if root.focus-index == root.exit-index() {
+                root.activate("exit");
+            }
+        } else if root.focus-column == 1 {
+            if root.active-pages.length > 0 {
+                let page = root.active-pages[root.focus-index];
+                if page.share {
+                    root.share-page-index = root.focus-index;
+                    root.open-share();
+                    root.focus-column = 2;
+                    root.focus-index = root.first-share-index();
+                } else {
+                    root.activate("nav:" + page.id);
+                }
+            }
+        } else {
+            if root.focus-index == 0 && root.share-toggle-enabled {
+                root.activate("toggle-share");
+            } else if root.focus-index == 1 && root.share-home-enabled {
+                root.activate("open-home");
+            }
+        }
+    }
+    public function reset() {
+        root.submenu-open = false;
+        root.share-open = false;
+        root.active-category = 0;
+        root.focus-column = 0;
+        root.focus-index = 0;
+        root.share-page-index = 0;
+    }
+    public function focus-menu() {
+        keys.focus();
+    }
+
+    changed categories => {
+        if root.active-category >= root.categories.length { root.active-category = 0; }
+    }
+    changed active-pages => {
+        if root.focus-column == 1 && root.focus-index >= root.active-pages.length { root.focus-index = 0; }
+    }
+    changed submenu-open => {
+        if !root.submenu-open { root.share-open = false; }
+    }
+    changed computed-width => { root.layout-changed(); }
+    changed computed-height => { root.layout-changed(); }
+
+    title: root.window-title;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: "Microsoft YaHei UI";
+    default-font-size: Theme.type-body;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismiss();
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.move-focus(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.move-focus(1);
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                root.enter-submenu();
+                return accept;
+            }
+            if (event.text == Key.LeftArrow) {
+                root.leave-submenu();
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.activate-focus();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        TrayMenuPanel {
+            x: root.main-x;
+            y: 0px;
+            width: root.main-width;
+            height: root.main-height;
+            border-top-left-radius: root.submenu-open && root.submenu-left ? 0px : 6px;
+            border-bottom-left-radius: root.submenu-open && root.submenu-left ? 0px : 6px;
+            border-top-right-radius: root.submenu-open && !root.submenu-left ? 0px : 6px;
+            border-bottom-right-radius: root.submenu-open && !root.submenu-left ? 0px : 6px;
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding: root.menu-padding;
+                spacing: 0px;
+                TrayMenuRow {
+                    label: root.show-label;
+                    selected: root.focus-column == 0 && root.focus-index == 0;
+                    clicked => { root.activate("show"); }
+                    hovered => { root.close-submenus(); root.focus-column = 0; root.focus-index = 0; }
+                }
+                TrayMenuSeparator { }
+                if root.quick-stop-visible : TrayMenuRow {
+                    label: root.quick-stop-label;
+                    enabled: root.quick-stop-enabled;
+                    selected: root.focus-column == 0 && root.focus-index == 1;
+                    clicked => { root.activate("toggle-share"); }
+                    hovered => { root.close-submenus(); root.focus-column = 0; root.focus-index = 1; }
+                }
+                for category[index] in root.categories : TrayMenuRow {
+                    label: category.label;
+                    submenu: true;
+                    selected: root.focus-column == 0 && root.focus-index == root.category-start() + index;
+                    clicked => {
+                        root.open-category(index);
+                        root.focus-column = 0;
+                        root.focus-index = root.category-start() + index;
+                    }
+                    hovered => {
+                        root.open-category(index);
+                        root.focus-column = 0;
+                        root.focus-index = root.category-start() + index;
+                    }
+                }
+                TrayMenuSeparator { }
+                TrayMenuRow {
+                    label: root.settings-label;
+                    selected: root.focus-column == 0 && root.focus-index == root.settings-index();
+                    clicked => { root.activate("settings"); }
+                    hovered => { root.close-submenus(); root.focus-column = 0; root.focus-index = root.settings-index(); }
+                }
+                TrayMenuSeparator { }
+                TrayMenuRow {
+                    label: root.exit-label;
+                    selected: root.focus-column == 0 && root.focus-index == root.exit-index();
+                    clicked => { root.activate("exit"); }
+                    hovered => { root.close-submenus(); root.focus-column = 0; root.focus-index = root.exit-index(); }
+                }
+            }
+        }
+
+        TrayMenuPanel {
+            x: root.category-x + (root.submenu-open ? 0px : (root.submenu-left ? 8px : -8px));
+            y: root.category-y;
+            width: root.sub-width;
+            height: root.category-height;
+            visible: root.submenu-open || self.opacity > 0;
+            opacity: root.submenu-open ? 1 : 0;
+            border-top-left-radius: root.submenu-left ? (root.share-open ? 0px : 6px) : 0px;
+            border-bottom-left-radius: root.submenu-left ? (root.share-open ? 0px : 6px) : 0px;
+            border-top-right-radius: root.submenu-left ? 0px : (root.share-open ? 0px : 6px);
+            border-bottom-right-radius: root.submenu-left ? 0px : (root.share-open ? 0px : 6px);
+            animate x, y { duration: 140ms; easing: ease-out; }
+            animate opacity { duration: 140ms; easing: ease-out; }
+            animate height { duration: 140ms; easing: ease-out; }
+            Rectangle {
+                x: root.submenu-left ? parent.width - 1px : 0px;
+                y: 0px;
+                width: 1px;
+                height: parent.height;
+                background: Theme.divider;
+            }
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding: root.menu-padding;
+                spacing: 0px;
+                for page[index] in root.active-pages : TrayMenuRow {
+                    label: page.label;
+                    submenu: page.share;
+                    selected: root.focus-column == 1 && root.focus-index == index;
+                    clicked => {
+                        if page.share {
+                            root.share-page-index = index;
+                            root.open-share();
+                            root.focus-column = 2;
+                            root.focus-index = root.first-share-index();
+                        } else {
+                            root.activate("nav:" + page.id);
+                        }
+                    }
+                    hovered => {
+                        root.focus-column = 1;
+                        root.focus-index = index;
+                        if page.share {
+                            root.share-page-index = index;
+                            root.open-share();
+                        } else {
+                            root.share-open = false;
+                        }
+                    }
+                }
+            }
+        }
+
+        TrayMenuPanel {
+            x: root.share-x + (root.share-open ? 0px : (root.submenu-left ? 8px : -8px));
+            y: root.share-y;
+            width: root.share-width;
+            height: root.share-height;
+            visible: root.share-open || self.opacity > 0;
+            opacity: root.share-open ? 1 : 0;
+            border-top-left-radius: root.submenu-left ? 6px : 0px;
+            border-bottom-left-radius: root.submenu-left ? 6px : 0px;
+            border-top-right-radius: root.submenu-left ? 0px : 6px;
+            border-bottom-right-radius: root.submenu-left ? 0px : 6px;
+            animate x, y { duration: 140ms; easing: ease-out; }
+            animate opacity { duration: 140ms; easing: ease-out; }
+            Rectangle {
+                x: root.submenu-left ? parent.width - 1px : 0px;
+                y: 0px;
+                width: 1px;
+                height: parent.height;
+                background: Theme.divider;
+            }
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding: root.menu-padding;
+                spacing: 0px;
+                Rectangle {
+                    height: root.item-height;
+                    Label {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: root.share-status;
+                        color: Theme.secondary;
+                        font-size: Theme.type-caption;
+                    }
+                }
+                TrayMenuRow {
+                    label: root.share-toggle-label;
+                    enabled: root.share-toggle-enabled;
+                    selected: root.focus-column == 2 && root.focus-index == 0;
+                    clicked => { root.activate("toggle-share"); }
+                    hovered => { root.focus-column = 2; root.focus-index = 0; }
+                }
+                TrayMenuRow {
+                    label: root.share-home-label;
+                    enabled: root.share-home-enabled;
+                    selected: root.focus-column == 2 && root.focus-index == 1;
+                    clicked => { root.activate("open-home"); }
+                    hovered => { root.focus-column = 2; root.focus-index = 1; }
+                }
+            }
+        }
+    }
+}

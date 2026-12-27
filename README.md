@@ -142,7 +142,7 @@ cargo run --locked --no-default-features --bin package -- release 2026.12.14.1
 |---------------------------------------------------------------|-------------------------------------------|
 | [src/main.rs](src/main.rs) 和 [src/lib.rs](src/lib.rs)         | 桌面程序入口与静态、动态便携包共用的程序库                     |
 | [src/app](src/app)                                            | 窗口生命周期、界面回调、后台任务、窗口位置与页面导航                |
-| [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、只读 Markdown 排版、布局和主题             |
+| [src/pages](src/pages) 和 [src/ui](src/ui)                     | 各页面、公共控件、托盘菜单、只读 Markdown 排版、布局和主题     |
 | [src/tools](src/tools)                                        | 工具页面、处理逻辑和公共编辑器                           |
 | [src/services](src/services)                                  | Markdown 解析、配置、语言、搜索、编码、后台任务、日志与单实例管理     |
 | [src/platform](src/platform)                                  | 系统接口、托盘与设备信息采集                            |
@@ -209,7 +209,7 @@ CasureaTools/
 │   ├── platform/
 │   │   ├── mod.rs                  平台模块入口
 │   │   ├── pinyin.rs               系统拼音转换
-│   │   ├── tray.rs                 系统托盘、菜单事件与窗口恢复
+│   │   ├── tray.rs                 系统托盘图标、事件与菜单窗口配置
 │   │   ├── system_info.rs          设备信息汇总与格式化
 │   │   └── windows/
 │   │       ├── mod.rs              Windows 采集入口
@@ -436,7 +436,8 @@ CasureaTools/
 │   │   ├── sidebar.slint           侧边栏
 │   │   ├── theme.slint             主题色、动效时长和翻译绑定
 │   │   ├── toolkit.slint           工具页标题栏、双栏布局和输入延时处理
-│   │   └── transform.slint         双栏转换页面
+│   │   ├── transform.slint         双栏转换页面
+│   │   └── tray_menu.slint         自绘托盘菜单与主题同步
 │   ├── preview/                    离屏界面与交互测试
 │   │   ├── about.rs                Markdown 内容、滚动与布局检查
 │   │   ├── api.rs                  API 默认 Header、发送、取消、显式保存与布局检查
@@ -453,7 +454,8 @@ CasureaTools/
 │   │   ├── sixth.rs                GZip、假文交互与多主题布局检查
 │   │   ├── ssh.rs                  SSH 生成、私钥遮挡、偏好恢复与布局检查
 │   │   ├── strings.rs              字符串事务、统计与分布交互检查
-│   │   └── tools.rs                工具页渲染与实时工具交互检查
+│   │   ├── tools.rs                工具页渲染与实时工具交互检查
+│   │   └── tray.rs                 托盘菜单主题、子菜单与键盘交互检查
 │   ├── product.rs                  产品名称
 │   └── version.rs                  正式版本号校验
 ├── tests/

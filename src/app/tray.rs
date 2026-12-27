@@ -1,12 +1,19 @@
 use super::preferences::save_tool_preferences;
-use super::window::{notify, restore_main_window, save_window, window_is_visible};
+use super::window::{
+    notify, restore_main_window, save_window, window_is_minimized, window_is_visible,
+};
 use super::{Lifecycle, SharedState, navigation};
-use crate::platform::tray::{Tray, TrayError, TrayEvent, TrayLabels, TrayStatus, tray_guid_text};
+use crate::platform::tray::{
+    Tray, TrayError, TrayEvent, TrayLabels, TrayStatus, configure_menu_window, tray_guid_text,
+};
 use crate::services::config::LogLevel;
 use crate::services::locale::Locale;
 use crate::tools::network::file_share::{ServiceStatus, Snapshot};
-use crate::{AppWindow, Confirmation};
+use crate::{AppWindow, Confirmation, TrayMenuCategory, TrayMenuPage, TrayMenuWindow};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, SharedString};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -17,6 +24,30 @@ pub(super) struct TrayRuntime {
     pub(super) healthy: bool,
     failure_reported: bool,
     last_check: Option<Instant>,
+    pub(super) menu: Option<TrayMenuWindow>,
+    menu_state: Rc<RefCell<TrayMenuState>>,
+}
+
+#[derive(Default)]
+struct TrayMenuState {
+    placement: Option<MenuPlacement>,
+    restore_focus: bool,
+    closed_at: Option<Instant>,
+    labels: Option<TrayLabels>,
+    status: Option<TrayStatus>,
+    focused: Rc<Cell<bool>>,
+}
+
+#[derive(Clone, Copy)]
+struct MenuPlacement {
+    monitor_x: f32,
+    monitor_y: f32,
+    monitor_width: f32,
+    monitor_height: f32,
+    scale: f32,
+    main_x: f32,
+    top: f32,
+    submenu_left: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +171,11 @@ pub(super) fn finish_exit(app: &AppWindow, shared: &SharedState, lifecycle: &Lif
     lifecycle.jobs.shutdown();
     {
         let mut runtime = lifecycle.tray.borrow_mut();
+        if let Some(menu) = runtime.menu.take() {
+            let _ = menu.window().hide();
+        }
+        runtime.menu_state.borrow_mut().placement = None;
+        runtime.menu_state.borrow_mut().restore_focus = false;
         if let Some(tray) = runtime.tray.take() {
             shutdown_tray(tray, shared);
         }
@@ -196,6 +232,414 @@ pub(super) fn tray_status(locale: &Locale, snapshot: &Snapshot) -> TrayStatus {
     }
 }
 
+fn apply_tray_menu_data(menu: &TrayMenuWindow, labels: &TrayLabels, status: &TrayStatus) {
+    menu.set_window_title(crate::product::NAME.into());
+    menu.set_show_label(labels.show.clone().into());
+    menu.set_quick_stop_label(status.share_toggle.clone().into());
+    menu.set_quick_stop_visible(status.share_running);
+    menu.set_quick_stop_enabled(status.share_toggle_enabled);
+    menu.set_categories(super::model(
+        labels
+            .categories
+            .iter()
+            .map(|category| TrayMenuCategory {
+                label: category.label.clone().into(),
+                pages: super::model(
+                    category
+                        .pages
+                        .iter()
+                        .map(|page| TrayMenuPage {
+                            id: page.id.clone().into(),
+                            label: page.label.clone().into(),
+                            share: page.id == "file_share",
+                        })
+                        .collect(),
+                ),
+            })
+            .collect(),
+    ));
+    menu.set_share_status(status.status.clone().into());
+    menu.set_share_toggle_label(status.share_toggle.clone().into());
+    menu.set_share_toggle_enabled(status.share_toggle_enabled);
+    menu.set_share_home_label(labels.open_home.clone().into());
+    menu.set_share_home_enabled(status.open_home_enabled);
+    menu.set_settings_label(labels.settings.clone().into());
+    menu.set_exit_label(labels.exit.clone().into());
+}
+
+fn apply_tray_menu_theme(menu: &TrayMenuWindow, app: &AppWindow) {
+    menu.set_theme(app.get_theme());
+    menu.set_pure_black(app.get_pure_black());
+    menu.set_system_dark(app.get_system_dark());
+}
+
+fn focus_main_window(app: &AppWindow) {
+    app.window()
+        .with_winit_window(|window| window.focus_window());
+}
+
+fn monitor_for_cursor(app: &AppWindow, x: i32, y: i32) -> Option<(f32, f32, f32, f32, f32)> {
+    app.window()
+        .with_winit_window(|window| {
+            let monitors: Vec<_> = window.available_monitors().collect();
+            let primary = window.primary_monitor();
+            let monitor = monitors
+                .iter()
+                .find(|monitor| {
+                    let position = monitor.position();
+                    let size = monitor.size();
+                    let left = position.x as f64;
+                    let top = position.y as f64;
+                    let right = left + size.width as f64;
+                    let bottom = top + size.height as f64;
+                    (x as f64) >= left
+                        && (x as f64) < right
+                        && (y as f64) >= top
+                        && (y as f64) < bottom
+                })
+                .or(primary.as_ref())
+                .or_else(|| monitors.first())?;
+            let scale = monitor.scale_factor() as f32;
+            let position = monitor.position();
+            let size = monitor.size();
+            Some((
+                position.x as f32 / scale,
+                position.y as f32 / scale,
+                size.width as f32 / scale,
+                size.height as f32 / scale,
+                scale,
+            ))
+        })
+        .flatten()
+}
+
+fn compute_placement(
+    app: &AppWindow,
+    cursor_x: i32,
+    cursor_y: i32,
+    main_width: f32,
+    main_height: f32,
+    sub_width: f32,
+) -> MenuPlacement {
+    let (monitor_x, monitor_y, monitor_width, monitor_height, scale) =
+        monitor_for_cursor(app, cursor_x, cursor_y).unwrap_or_else(|| {
+            let scale = app.window().scale_factor().max(0.1);
+            let size = app.window().size();
+            (
+                0.0,
+                0.0,
+                size.width as f32 / scale,
+                size.height as f32 / scale,
+                scale,
+            )
+        });
+    placement_for(
+        cursor_x,
+        cursor_y,
+        main_width,
+        main_height,
+        sub_width,
+        monitor_x,
+        monitor_y,
+        monitor_width,
+        monitor_height,
+        scale,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn placement_for(
+    cursor_x: i32,
+    cursor_y: i32,
+    main_width: f32,
+    main_height: f32,
+    sub_width: f32,
+    monitor_x: f32,
+    monitor_y: f32,
+    monitor_width: f32,
+    monitor_height: f32,
+    scale: f32,
+) -> MenuPlacement {
+    let cursor_x = cursor_x as f32 / scale;
+    let cursor_y = cursor_y as f32 / scale;
+    let margin = 8.0;
+    let min_x = monitor_x + margin;
+    let max_x = (monitor_x + monitor_width - margin - main_width).max(min_x);
+    let main_x = (if cursor_x > monitor_x + monitor_width / 2.0 {
+        cursor_x - main_width
+    } else {
+        cursor_x
+    })
+    .clamp(min_x, max_x);
+    let submenu_left = main_x + main_width + sub_width > monitor_x + monitor_width - margin;
+    let min_y = monitor_y + margin;
+    let max_y = (monitor_y + monitor_height - margin - main_height).max(min_y);
+    let top = (cursor_y - main_height).clamp(min_y, max_y);
+    MenuPlacement {
+        monitor_x,
+        monitor_y,
+        monitor_width,
+        monitor_height,
+        scale,
+        main_x,
+        top,
+        submenu_left,
+    }
+}
+
+fn position_menu(menu: &TrayMenuWindow, placement: &MenuPlacement) {
+    let width = menu.get_menu_width();
+    let height = menu.get_menu_height();
+    let margin = 8.0;
+    let mut x = if placement.submenu_left {
+        placement.main_x + menu.get_main_width() - width
+    } else {
+        placement.main_x
+    };
+    let min_x = placement.monitor_x + margin;
+    let max_x = (placement.monitor_x + placement.monitor_width - margin - width).max(min_x);
+    x = x.clamp(min_x, max_x);
+    let min_y = placement.monitor_y + margin;
+    let max_y = (placement.monitor_y + placement.monitor_height - margin - height).max(min_y);
+    let y = placement.top.min(max_y).clamp(min_y, max_y);
+    let px = (x * placement.scale).round() as i32;
+    let py = (y * placement.scale).round() as i32;
+    menu.window()
+        .set_size(slint::LogicalSize::new(width, height));
+    menu.window()
+        .set_position(slint::PhysicalPosition::new(px, py));
+}
+
+fn tray_event_for_action(action: &str) -> Option<TrayEvent> {
+    match action {
+        "show" => Some(TrayEvent::ShowWindow),
+        "toggle-share" => Some(TrayEvent::ToggleShare),
+        "open-home" => Some(TrayEvent::OpenShareHome),
+        "settings" => Some(TrayEvent::OpenSettings),
+        "exit" => Some(TrayEvent::Exit),
+        value => value
+            .strip_prefix("nav:")
+            .map(|id| TrayEvent::Navigate(id.to_owned())),
+    }
+}
+
+fn create_tray_menu(
+    app: &AppWindow,
+    shared: &SharedState,
+    lifecycle: &Lifecycle,
+) -> Result<TrayMenuWindow, slint::PlatformError> {
+    let menu = TrayMenuWindow::new()?;
+    let state = lifecycle.tray.borrow().menu_state.clone();
+    {
+        let weak_menu = menu.as_weak();
+        let state = state.clone();
+        menu.on_layout_changed(move || {
+            let Some(menu) = weak_menu.upgrade() else {
+                return;
+            };
+            let placement = state.borrow().placement;
+            if let Some(placement) = placement {
+                position_menu(&menu, &placement);
+            }
+        });
+    }
+    {
+        let weak_menu = menu.as_weak();
+        let weak_app = app.as_weak();
+        let state = state.clone();
+        menu.on_dismiss(move || {
+            if let Some(menu) = weak_menu.upgrade() {
+                let _ = menu.window().hide();
+            }
+            let restore = state.borrow_mut().restore_focus;
+            if restore {
+                state.borrow_mut().restore_focus = false;
+                if let Some(app) = weak_app.upgrade() {
+                    focus_main_window(&app);
+                }
+            }
+        });
+    }
+    {
+        let weak_menu = menu.as_weak();
+        let weak_app = app.as_weak();
+        let shared = shared.clone();
+        let lifecycle = lifecycle.clone();
+        let state = state.clone();
+        menu.on_action(move |action| {
+            if let Some(menu) = weak_menu.upgrade() {
+                let _ = menu.window().hide();
+            }
+            let restore = state.borrow_mut().restore_focus;
+            if restore {
+                state.borrow_mut().restore_focus = false;
+                if let Some(app) = weak_app.upgrade() {
+                    focus_main_window(&app);
+                }
+            }
+            let action = action.to_string();
+            let weak_app = weak_app.clone();
+            let shared = shared.clone();
+            let lifecycle = lifecycle.clone();
+            slint::Timer::single_shot(Duration::from_millis(0), move || {
+                let Some(app) = weak_app.upgrade() else {
+                    return;
+                };
+                if shared.borrow().closing {
+                    return;
+                }
+                if let Some(event) = tray_event_for_action(&action) {
+                    handle_tray_event(&app, &shared, &lifecycle, event);
+                }
+            });
+        });
+    }
+    {
+        let weak_menu = menu.as_weak();
+        let state = state.clone();
+        let focused = state.borrow().focused.clone();
+        let configured = Cell::new(false);
+        menu.window().on_winit_window_event(move |window, event| {
+            if !configured.replace(true) {
+                configure_menu_window(window);
+                window.with_winit_window(|window| window.focus_window());
+            }
+            match event {
+                winit::event::WindowEvent::Focused(true) => focused.set(true),
+                winit::event::WindowEvent::Focused(false) if focused.get() => {
+                    if let Some(menu) = weak_menu.upgrade()
+                        && menu.window().is_visible()
+                    {
+                        let _ = menu.window().hide();
+                        let mut state = state.borrow_mut();
+                        state.restore_focus = false;
+                        state.closed_at = Some(Instant::now());
+                    }
+                }
+                _ => {}
+            }
+            EventResult::Propagate
+        });
+    }
+    Ok(menu)
+}
+
+fn hide_tray_menu(app: &AppWindow, lifecycle: &Lifecycle, restore_focus: bool) {
+    let (menu, state) = {
+        let runtime = lifecycle.tray.borrow();
+        (
+            runtime.menu.as_ref().map(|menu| menu.clone_strong()),
+            runtime.menu_state.clone(),
+        )
+    };
+    if let Some(menu) = menu {
+        let _ = menu.window().hide();
+    }
+    let restore = {
+        let mut state = state.borrow_mut();
+        let restore = restore_focus && state.restore_focus;
+        state.restore_focus = false;
+        restore
+    };
+    if restore {
+        focus_main_window(app);
+    }
+}
+
+pub(super) fn open_tray_menu(
+    app: &AppWindow,
+    shared: &SharedState,
+    lifecycle: &Lifecycle,
+    x: i32,
+    y: i32,
+) {
+    {
+        let runtime = lifecycle.tray.borrow();
+        let visible = runtime
+            .menu
+            .as_ref()
+            .is_some_and(|menu| menu.window().is_visible());
+        if visible {
+            drop(runtime);
+            hide_tray_menu(app, lifecycle, true);
+            return;
+        }
+        let recently_closed = runtime
+            .menu_state
+            .borrow()
+            .closed_at
+            .is_some_and(|closed| closed.elapsed() < Duration::from_millis(200));
+        if recently_closed {
+            runtime.menu_state.borrow_mut().closed_at = None;
+            return;
+        }
+    }
+    let (labels, status) = {
+        let state = shared.borrow();
+        (
+            tray_labels(&state.locale),
+            tray_status(&state.locale, &lifecycle.share.snapshot()),
+        )
+    };
+    let existing = lifecycle
+        .tray
+        .borrow()
+        .menu
+        .as_ref()
+        .map(|menu| menu.clone_strong());
+    let menu = match existing {
+        Some(menu) => menu,
+        None => match create_tray_menu(app, shared, lifecycle) {
+            Ok(menu) => {
+                lifecycle.tray.borrow_mut().menu = Some(menu.clone_strong());
+                menu
+            }
+            Err(error) => {
+                shared.borrow().log(
+                    LogLevel::Warn,
+                    "application.tray.menu.failed",
+                    &[("reason", &error.to_string())],
+                );
+                return;
+            }
+        },
+    };
+    let state = lifecycle.tray.borrow().menu_state.clone();
+    apply_tray_menu_theme(&menu, app);
+    apply_tray_menu_data(&menu, &labels, &status);
+    menu.invoke_reset();
+    let main_width = menu.get_main_width();
+    let main_height = menu.get_menu_height();
+    let sub_width = menu.get_sub_width();
+    let placement = compute_placement(app, x, y, main_width, main_height, sub_width);
+    menu.set_submenu_left(placement.submenu_left);
+    {
+        let mut state = state.borrow_mut();
+        state.placement = Some(placement);
+        state.restore_focus = window_is_visible(app) && !window_is_minimized(app);
+        state.closed_at = None;
+        state.labels = Some(labels);
+        state.status = Some(status);
+        state.focused.set(false);
+    }
+    position_menu(&menu, &placement);
+    if let Err(error) = menu.show() {
+        shared.borrow().log(
+            LogLevel::Warn,
+            "application.tray.menu.failed",
+            &[("reason", &error.to_string())],
+        );
+        return;
+    }
+    configure_menu_window(menu.window());
+    menu.invoke_focus_menu();
+    menu.window()
+        .with_winit_window(|window| window.focus_window());
+    shared
+        .borrow()
+        .log(LogLevel::Debug, "application.tray.menu.opened", &[]);
+}
+
 pub(super) fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
     let (enabled, labels, status) = {
         let state = shared.borrow();
@@ -204,6 +648,10 @@ pub(super) fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifec
             tray_labels(&state.locale),
             tray_status(&state.locale, &lifecycle.share.snapshot()),
         )
+    };
+    let changed = {
+        let runtime = lifecycle.tray.borrow();
+        runtime.labels.as_ref() != Some(&labels) || runtime.status.as_ref() != Some(&status)
     };
     let mut removed = false;
     let mut active = false;
@@ -215,6 +663,11 @@ pub(super) fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifec
                 shutdown_tray(tray, shared);
                 removed = true;
             }
+            if let Some(menu) = runtime.menu.take() {
+                let _ = menu.window().hide();
+            }
+            runtime.menu_state.borrow_mut().placement = None;
+            runtime.menu_state.borrow_mut().restore_focus = false;
             runtime.labels = None;
             runtime.status = None;
             runtime.healthy = false;
@@ -224,8 +677,6 @@ pub(super) fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifec
             let Some(mut tray) = runtime.tray.take() else {
                 unreachable!()
             };
-            let changed = runtime.labels.as_ref() != Some(&labels)
-                || runtime.status.as_ref() != Some(&status);
             let check_due = runtime
                 .last_check
                 .is_none_or(|checked| checked.elapsed() >= Duration::from_secs(2));
@@ -238,8 +689,8 @@ pub(super) fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifec
                 runtime.last_check = Some(Instant::now());
                 match tray.update(&labels, &status) {
                     Ok(()) => {
-                        runtime.labels = Some(labels);
-                        runtime.status = Some(status);
+                        runtime.labels = Some(labels.clone());
+                        runtime.status = Some(status.clone());
                         runtime.healthy = true;
                         runtime.failure_reported = false;
                     }
@@ -268,8 +719,8 @@ pub(super) fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifec
             match Tray::create(&labels, &status) {
                 Ok(tray) => {
                     runtime.tray = Some(tray);
-                    runtime.labels = Some(labels);
-                    runtime.status = Some(status);
+                    runtime.labels = Some(labels.clone());
+                    runtime.status = Some(status.clone());
                     runtime.healthy = true;
                     runtime.failure_reported = false;
                     active = true;
@@ -293,6 +744,26 @@ pub(super) fn sync_tray(app: &AppWindow, shared: &SharedState, lifecycle: &Lifec
                     }
                 }
             }
+        }
+    }
+    let menu = lifecycle
+        .tray
+        .borrow()
+        .menu
+        .as_ref()
+        .map(|menu| menu.clone_strong());
+    if let Some(menu) = menu {
+        apply_tray_menu_theme(&menu, app);
+        let state = lifecycle.tray.borrow().menu_state.clone();
+        let needs_data = {
+            let state = state.borrow();
+            state.labels.as_ref() != Some(&labels) || state.status.as_ref() != Some(&status)
+        };
+        if needs_data {
+            apply_tray_menu_data(&menu, &labels, &status);
+            let mut state = state.borrow_mut();
+            state.labels = Some(labels.clone());
+            state.status = Some(status.clone());
         }
     }
     let was_active = app.get_tray_active();
@@ -380,6 +851,7 @@ fn handle_tray_event(
     );
     match event {
         TrayEvent::ShowWindow => restore_main_window(app, None),
+        TrayEvent::OpenMenu { x, y } => open_tray_menu(app, shared, lifecycle, x, y),
         TrayEvent::ToggleShare => {
             let snapshot = lifecycle.share.snapshot();
             match snapshot.status {
@@ -406,5 +878,76 @@ fn handle_tray_event(
     }
     if !shared.borrow().closing {
         sync_tray(app, shared, lifecycle);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_keeps_menu_inside_monitor() {
+        let right = placement_for(
+            1900, 1060, 236.0, 391.0, 220.0, 0.0, 0.0, 1920.0, 1080.0, 1.0,
+        );
+        assert!(right.submenu_left);
+        assert_eq!(right.main_x, 1664.0);
+        assert_eq!(right.top, 669.0);
+        assert_eq!(right.top + 391.0, 1060.0);
+        assert!(right.main_x >= 8.0);
+        assert!(right.main_x + 236.0 <= 1912.0);
+
+        let left = placement_for(20, 20, 236.0, 391.0, 220.0, 0.0, 0.0, 1920.0, 1080.0, 1.0);
+        assert!(!left.submenu_left);
+        assert_eq!(left.main_x, 20.0);
+        assert_eq!(left.top, 8.0);
+        assert_eq!(left.top + 391.0, 399.0);
+
+        let middle = placement_for(
+            1200, 1000, 236.0, 391.0, 220.0, 0.0, 0.0, 1920.0, 1080.0, 1.0,
+        );
+        assert!(!middle.submenu_left);
+        assert_eq!(middle.main_x, 964.0);
+        assert!(middle.main_x + 236.0 + 220.0 <= 1912.0);
+
+        let tray_right = placement_for(
+            1535, 958, 236.0, 359.0, 220.0, 0.0, 0.0, 1920.0, 1080.0, 1.0,
+        );
+        assert!(!tray_right.submenu_left);
+        assert_eq!(tray_right.main_x, 1299.0);
+        assert!(tray_right.main_x + 236.0 + 220.0 <= 1912.0);
+
+        let scaled = placement_for(
+            2800, 1500, 236.0, 391.0, 220.0, 0.0, 0.0, 1920.0, 1080.0, 1.5,
+        );
+        assert!(scaled.submenu_left);
+        assert!(scaled.main_x >= 8.0);
+        assert!(scaled.main_x + 236.0 <= 1912.0);
+        assert_eq!(scaled.top, 609.0);
+        assert_eq!(scaled.top + 391.0, 1000.0);
+        assert!(scaled.top + 391.0 <= 1072.0);
+    }
+
+    #[test]
+    fn action_mapping_covers_menu_entries() {
+        assert_eq!(tray_event_for_action("show"), Some(TrayEvent::ShowWindow));
+        assert_eq!(
+            tray_event_for_action("toggle-share"),
+            Some(TrayEvent::ToggleShare)
+        );
+        assert_eq!(
+            tray_event_for_action("open-home"),
+            Some(TrayEvent::OpenShareHome)
+        );
+        assert_eq!(
+            tray_event_for_action("settings"),
+            Some(TrayEvent::OpenSettings)
+        );
+        assert_eq!(tray_event_for_action("exit"), Some(TrayEvent::Exit));
+        assert_eq!(
+            tray_event_for_action("nav:file_share"),
+            Some(TrayEvent::Navigate("file_share".into()))
+        );
+        assert_eq!(tray_event_for_action("unknown"), None);
     }
 }

@@ -9,7 +9,9 @@ mod window;
 mod tests;
 
 #[cfg(test)]
-pub(crate) use tests::{verify_logging_preferences, verify_tool_installation_callbacks};
+pub(crate) use tests::{
+    verify_logging_preferences, verify_tool_installation_callbacks, verify_tray_menu_open,
+};
 
 use crate::platform::system_info::{HardwareSnapshot, collect, uptime_seconds};
 use crate::services::config::{Config, ConfigWarning, LogLevel, Window as WindowConfig};

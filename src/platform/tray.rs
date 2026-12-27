@@ -42,6 +42,7 @@ pub(crate) struct TrayStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TrayEvent {
     ShowWindow,
+    OpenMenu { x: i32, y: i32 },
     ToggleShare,
     OpenShareHome,
     Navigate(String),
@@ -87,183 +88,98 @@ impl fmt::Display for TrayError {
 }
 
 #[cfg(windows)]
+pub(crate) fn configure_menu_window(window: &slint::Window) {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::platform::windows::WindowExtWindows;
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+
+    window.with_winit_window(|window| {
+        window.set_skip_taskbar(true);
+        window.set_undecorated_shadow(false);
+        let Ok(handle) = window.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else {
+            return;
+        };
+        let hwnd = HWND(raw.hwnd.get() as _);
+        // SAFETY: 句柄来自当前窗口，读写扩展样式只影响该窗口
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let next = (style & !(WS_EX_APPWINDOW.0 as isize)) | (WS_EX_TOOLWINDOW.0 as isize);
+            if next != style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub(crate) fn configure_menu_window(_: &slint::Window) {}
+
+#[cfg(windows)]
 mod backend {
-    use super::{TRAY_GUID, TrayCategory, TrayError, TrayEvent, TrayLabels, TrayStatus};
+    use super::{TRAY_GUID, TrayError, TrayEvent, TrayLabels, TrayStatus};
     use std::fmt;
     use tray_icon::{
         Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-        menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
     };
-
-    const ID_SHOW: &str = "tray.show";
-    const ID_QUICK_STOP: &str = "tray.share.quick_stop";
-    const ID_SHARE_MENU: &str = "tray.nav.file_share";
-    const ID_STATUS: &str = "tray.share.status";
-    const ID_TOGGLE: &str = "tray.share.toggle";
-    const ID_HOME: &str = "tray.share.home";
-    const ID_SETTINGS: &str = "tray.settings";
-    const ID_EXIT: &str = "tray.exit";
-    const NAV_PREFIX: &str = "tray.nav.";
-
-    struct CategoryMenu {
-        submenu: Submenu,
-        pages: Vec<CategoryPage>,
-    }
-
-    enum CategoryPage {
-        Navigate { id: String, item: MenuItem },
-        Share,
-    }
 
     pub(crate) struct Tray {
         icon: TrayIcon,
-        menu: Menu,
-        show: MenuItem,
-        quick_stop: MenuItem,
-        quick_stop_visible: bool,
-        categories: Vec<CategoryMenu>,
-        share: Submenu,
-        status: MenuItem,
-        toggle: MenuItem,
-        home: MenuItem,
-        settings: MenuItem,
-        exit: MenuItem,
+        structure: Vec<Vec<String>>,
     }
 
     impl Tray {
         pub(crate) fn create(labels: &TrayLabels, status: &TrayStatus) -> Result<Self, TrayError> {
-            let menu = Menu::new();
-            let show = MenuItem::with_id(ID_SHOW, &labels.show, true, None);
-            let quick_stop = MenuItem::with_id(
-                ID_QUICK_STOP,
-                &status.share_toggle,
-                status.share_toggle_enabled,
-                None,
-            );
-            let status_item = MenuItem::with_id(ID_STATUS, &status.status, false, None);
-            let toggle = MenuItem::with_id(
-                ID_TOGGLE,
-                &status.share_toggle,
-                status.share_toggle_enabled,
-                None,
-            );
-            let home =
-                MenuItem::with_id(ID_HOME, &labels.open_home, status.open_home_enabled, None);
-            let share = Submenu::with_id_and_items(
-                ID_SHARE_MENU,
-                &labels.share,
-                true,
-                &[&status_item, &toggle, &home],
-            )
-            .map_err(failure)?;
-            let mut categories = Vec::with_capacity(labels.categories.len());
-            let mut share_found = false;
-            for (index, category) in labels.categories.iter().enumerate() {
-                let pages = category_pages(category, &mut share_found);
-                let items: Vec<&dyn IsMenuItem> = pages
-                    .iter()
-                    .map(|entry| match entry {
-                        CategoryPage::Navigate { item, .. } => item as &dyn IsMenuItem,
-                        CategoryPage::Share => &share as &dyn IsMenuItem,
-                    })
-                    .collect();
-                let submenu = Submenu::with_id_and_items(
-                    format!("tray.category.{index}"),
-                    &category.label,
-                    true,
-                    &items,
-                )
-                .map_err(failure)?;
-                categories.push(CategoryMenu { submenu, pages });
-            }
-            if !share_found {
-                return Err(TrayError::MissingFileShare);
-            }
-            let settings = MenuItem::with_id(ID_SETTINGS, &labels.settings, true, None);
-            let exit = MenuItem::with_id(ID_EXIT, &labels.exit, true, None);
-            let separator_after_show = PredefinedMenuItem::separator();
-            let separator_before_settings = PredefinedMenuItem::separator();
-            let separator_before_exit = PredefinedMenuItem::separator();
-            let quick_stop_visible = status.share_running;
+            if !labels
+                .categories
+                .iter()
+                .any(|category| category.pages.iter().any(|page| page.id == "file_share"))
             {
-                let mut items: Vec<&dyn IsMenuItem> = vec![&show, &separator_after_show];
-                if quick_stop_visible {
-                    items.push(&quick_stop);
-                }
-                items.extend(
-                    categories
-                        .iter()
-                        .map(|category| &category.submenu as &dyn IsMenuItem),
-                );
-                items.push(&separator_before_settings);
-                items.push(&settings);
-                items.push(&separator_before_exit);
-                items.push(&exit);
-                menu.append_items(&items).map_err(failure)?;
+                return Err(TrayError::MissingFileShare);
             }
             let icon = TrayIconBuilder::new()
                 .with_id("casurea-tools")
                 .with_guid(TRAY_GUID)
-                .with_menu(Box::new(menu.clone()))
                 .with_icon(load_icon()?)
                 .with_tooltip(&status.tooltip)
                 .with_menu_on_left_click(false)
-                .with_menu_on_right_click(true)
+                .with_menu_on_right_click(false)
                 .build()
                 .map_err(failure)?;
             // 提示文本在构建时已随 NIF_GUID 一并注册，此后不再调用 set_tooltip
             // tray-icon 0.28 的 Windows 实现发 NIM_MODIFY 时不携带 NIF_GUID，会以 E_FAIL 失败
             Ok(Self {
                 icon,
-                menu,
-                show,
-                quick_stop,
-                quick_stop_visible,
-                categories,
-                share,
-                status: status_item,
-                toggle,
-                home,
-                settings,
-                exit,
+                structure: structure(labels),
             })
         }
 
         pub(crate) fn update(
             &mut self,
             labels: &TrayLabels,
-            status: &TrayStatus,
+            _status: &TrayStatus,
         ) -> Result<(), TrayError> {
-            if !self.compatible(labels) {
+            let next = structure(labels);
+            if next != self.structure {
                 return Err(TrayError::IncompatibleMenu);
             }
-            self.show.set_text(&labels.show);
-            self.share.set_text(&labels.share);
-            for (menu, category) in self.categories.iter().zip(&labels.categories) {
-                menu.submenu.set_text(&category.label);
-                for (entry, page) in menu.pages.iter().zip(&category.pages) {
-                    if let CategoryPage::Navigate { item, .. } = entry {
-                        item.set_text(&page.label);
-                    }
-                }
-            }
-            self.status.set_text(&status.status);
-            self.toggle.set_text(&status.share_toggle);
-            self.toggle.set_enabled(status.share_toggle_enabled);
-            self.home.set_text(&labels.open_home);
-            self.home.set_enabled(status.open_home_enabled);
-            self.quick_stop.set_text(&status.share_toggle);
-            self.quick_stop.set_enabled(status.share_toggle_enabled);
-            if status.share_running != self.quick_stop_visible {
-                if status.share_running {
-                    self.menu.insert(&self.quick_stop, 2).map_err(failure)?;
-                } else {
-                    self.menu.remove(&self.quick_stop).map_err(failure)?;
-                }
-                self.quick_stop_visible = status.share_running;
-            }
-            self.settings.set_text(&labels.settings);
-            self.exit.set_text(&labels.exit);
+            self.structure = next;
             Ok(())
         }
 
@@ -283,44 +199,19 @@ mod backend {
                         button: MouseButton::Left,
                         ..
                     } => events.push(TrayEvent::ShowWindow),
+                    TrayIconEvent::Click {
+                        button: MouseButton::Right,
+                        button_state: MouseButtonState::Up,
+                        position,
+                        ..
+                    } => events.push(TrayEvent::OpenMenu {
+                        x: position.x.round() as i32,
+                        y: position.y.round() as i32,
+                    }),
                     _ => {}
                 }
             }
-            while let Ok(event) = MenuEvent::receiver().try_recv() {
-                let id = event.id();
-                let parsed = match id.as_ref() {
-                    ID_SHOW => TrayEvent::ShowWindow,
-                    ID_QUICK_STOP | ID_TOGGLE => TrayEvent::ToggleShare,
-                    ID_HOME => TrayEvent::OpenShareHome,
-                    ID_SETTINGS => TrayEvent::OpenSettings,
-                    ID_EXIT => TrayEvent::Exit,
-                    value => {
-                        let Some(page) = value.strip_prefix(NAV_PREFIX) else {
-                            continue;
-                        };
-                        TrayEvent::Navigate(page.to_owned())
-                    }
-                };
-                events.push(parsed);
-            }
             events
-        }
-
-        fn compatible(&self, labels: &TrayLabels) -> bool {
-            self.categories.len() == labels.categories.len()
-                && self
-                    .categories
-                    .iter()
-                    .zip(&labels.categories)
-                    .all(|(menu, category)| {
-                        menu.pages.len() == category.pages.len()
-                            && menu.pages.iter().zip(&category.pages).all(|(entry, page)| {
-                                match entry {
-                                    CategoryPage::Navigate { id, .. } => id == &page.id,
-                                    CategoryPage::Share => page.id == "file_share",
-                                }
-                            })
-                    })
         }
 
         pub(crate) fn shutdown(self) {
@@ -329,26 +220,11 @@ mod backend {
         }
     }
 
-    fn category_pages(category: &TrayCategory, share_found: &mut bool) -> Vec<CategoryPage> {
-        category
-            .pages
+    fn structure(labels: &TrayLabels) -> Vec<Vec<String>> {
+        labels
+            .categories
             .iter()
-            .map(|page| {
-                if page.id == "file_share" {
-                    *share_found = true;
-                    CategoryPage::Share
-                } else {
-                    CategoryPage::Navigate {
-                        id: page.id.clone(),
-                        item: MenuItem::with_id(
-                            format!("{NAV_PREFIX}{}", page.id),
-                            &page.label,
-                            true,
-                            None,
-                        ),
-                    }
-                }
-            })
+            .map(|category| category.pages.iter().map(|page| page.id.clone()).collect())
             .collect()
     }
 

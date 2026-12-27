@@ -19,6 +19,7 @@ mod sixth;
 mod ssh;
 mod strings;
 mod tools;
+mod tray;
 
 use helpers::*;
 use markdown::markdown_preview_editing;
@@ -365,6 +366,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     ssh::check(&app, &jobs);
     strings::check(&app, &jobs);
     markdown_preview_editing(&app, &jobs);
+    tray::check();
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));
 }

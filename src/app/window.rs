@@ -58,6 +58,12 @@ pub(super) fn window_is_visible(app: &AppWindow) -> bool {
         .unwrap_or(false)
 }
 
+pub(super) fn window_is_minimized(app: &AppWindow) -> bool {
+    app.window()
+        .with_winit_window(|window| window.is_minimized().unwrap_or(false))
+        .unwrap_or(false)
+}
+
 pub(super) fn restore_main_window(app: &AppWindow, page: Option<&str>) {
     if let Some(page) = page {
         navigation::navigate(app, page);

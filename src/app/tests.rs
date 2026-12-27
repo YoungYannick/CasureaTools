@@ -71,6 +71,55 @@ pub(crate) fn verify_logging_preferences() {
     assert!(!log.contains(paths.root.to_str().unwrap()));
 }
 
+pub(crate) fn verify_tray_menu_open() {
+    use crate::services::path_service::fixture;
+
+    let (_dir, paths) = fixture();
+    let logger = Logger::new(paths.clone(), LogLevel::Debug);
+    let state = Rc::new(RefCell::new(State {
+        instance: Instance::acquire(&paths).unwrap().unwrap(),
+        paths: paths.clone(),
+        logger: logger.clone(),
+        config: Config::default(),
+        locale: Locale::builtins(),
+        snapshot: None,
+        generation: 0,
+        collector_in_flight: false,
+        busy: false,
+        closing: false,
+        notice_until: None,
+        geometry_changed: None,
+        tool_settings_changed: None,
+        last_geometry: None,
+    }));
+    let app = AppWindow::new().unwrap();
+    initialize_window(&app, &state);
+    let runtime = Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let jobs = Jobs::new(&app, runtime.handle().clone()).with_logger(logger);
+    let lifecycle = test_lifecycle(&app, jobs.clone(), &paths);
+    super::tray::open_tray_menu(&app, &state, &lifecycle, 1535, 958);
+    assert!(
+        lifecycle.tray.borrow().menu.is_some(),
+        "首次打开托盘菜单应创建菜单窗口"
+    );
+    let log =
+        std::fs::read_to_string(paths.logs.join(concat!(env!("CARGO_PKG_NAME"), ".log"))).unwrap();
+    assert!(
+        log.contains("application.tray.menu.opened"),
+        "托盘菜单打开后应记录日志"
+    );
+    if let Some(menu) = lifecycle.tray.borrow_mut().menu.take() {
+        let _ = menu.window().hide();
+    }
+    lifecycle.api.shutdown().unwrap();
+    jobs.shutdown();
+    app.window().hide().unwrap();
+}
+
 pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
     use crate::services::path_service::fixture;
 

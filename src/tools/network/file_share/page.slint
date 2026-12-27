@@ -17,6 +17,10 @@ export component FileSharePage inherits Rectangle {
     private property <[float]> log-column-widths:
         root.log-manual-widths.length > 0 ? root.log-manual-widths
         : root.default-log-column-widths(log-list.visible-width / 1px);
+    private property <[float]> transfer-manual-widths;
+    private property <[float]> transfer-column-widths:
+        root.transfer-manual-widths.length > 0 ? root.transfer-manual-widths
+        : root.default-transfer-column-widths(transfers.visible-width / 1px);
     private property <string> action-text:
         root.showing-stop ? I18n.t("share.stop") : I18n.t("share.start");
     pure function default-log-column-widths(available: float) -> [float] {
@@ -24,6 +28,13 @@ export component FileSharePage inherits Rectangle {
     }
     pure function log-column-width(column: int) -> length {
         return max(52px, root.log-column-widths[column] * 1px);
+    }
+    pure function default-transfer-column-widths(available: float) -> [float] {
+        let share = max(0, available - 420) / 2;
+        return [200, max(160, share), max(120, share), 72, 82];
+    }
+    pure function transfer-column-width(column: int) -> length {
+        return max(52px, root.transfer-column-widths[column] * 1px);
     }
     changed visible => { if (self.visible) { FileShare.action("refresh"); } }
     Timer {
@@ -214,16 +225,60 @@ export component FileSharePage inherits Rectangle {
                     Label { text: "" + FileShare.active-downloads; color: Theme.ink; font-weight: Theme.weight-strong; }
                 }
                 Rectangle { height: 1px; background: Theme.divider; }
-                HorizontalLayout {
+                Rectangle {
                     height: 28px;
-                    padding-left: 14px;
-                    padding-right: 12px;
-                    spacing: 10px;
-                    Label { width: 200px; text: I18n.t("share.file"); color: Theme.secondary; font-size: Theme.type-caption; }
-                    Label { min-width: 160px; preferred-width: 160px; horizontal-stretch: 2; text: I18n.t("share.source"); color: Theme.secondary; font-size: Theme.type-caption; }
-                    Label { min-width: 120px; horizontal-stretch: 2; text: I18n.t("share.progress"); color: Theme.secondary; font-size: Theme.type-caption; }
-                    Label { width: 72px; text: I18n.t("share.speed"); color: Theme.secondary; font-size: Theme.type-caption; }
-                    Label { width: 82px; text: I18n.t("share.state"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    clip: true;
+                    transfer-headings := HorizontalLayout {
+                        x: 14px + transfers.content-x;
+                        width: self.preferred-width;
+                        spacing: 10px;
+                        for title[column] in [
+                            I18n.t("share.file"),
+                            I18n.t("share.source"),
+                            I18n.t("share.progress"),
+                            I18n.t("share.speed"),
+                            I18n.t("share.state"),
+                        ] : transfer-heading := Rectangle {
+                            width: root.transfer-column-width(column);
+                            Label {
+                                x: 0px;
+                                width: parent.width - 10px;
+                                text: title;
+                                color: Theme.secondary;
+                                font-size: Theme.type-caption;
+                            }
+                            Rectangle {
+                                x: parent.width - 3px;
+                                width: 1px;
+                                height: 14px;
+                                background: transfer-grip.has-hover || transfer-grip.pressed ? Theme.ink : Theme.outline;
+                            }
+                            transfer-grip := TouchArea {
+                                x: parent.width - self.width;
+                                width: 8px;
+                                mouse-cursor: ew-resize;
+                                private property <length> start-scroll;
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.down {
+                                        self.start-scroll = transfers.content-x;
+                                    }
+                                }
+                                moved => {
+                                    if self.pressed {
+                                        if root.transfer-manual-widths.length == 0 {
+                                            root.transfer-manual-widths = root.transfer-column-widths;
+                                        }
+                                        root.transfer-manual-widths[column] = clamp(
+                                            (transfer-heading.width + self.mouse-x - self.pressed-x
+                                                + transfers.content-x - self.start-scroll) / 1px,
+                                            52,
+                                            1200
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 if FileShare.transfers.length == 0 : Rectangle {
                     Rectangle {
@@ -231,55 +286,54 @@ export component FileSharePage inherits Rectangle {
                         Label { text: I18n.t("share.no_transfers"); color: Theme.muted; }
                     }
                 }
-                if FileShare.transfers.length > 0 : transfers := ListView {
-                        vertical-stretch: 1;
-                        content-width: self.visible-width;
-                        horizontal-scrollbar-policy: always-off;
-                        for transfer in FileShare.transfers: Rectangle {
-                            width: transfers.visible-width;
-                            height: 52px;
-                            HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 12px;
-                                spacing: 10px;
-                                cross-axis-alignment: center;
-                                VerticalLayout {
-                                    width: 200px;
-                                    HoverText {
-                                        horizontal-stretch: 1;
-                                        text: transfer.file;
-                                        color: Theme.ink;
-                                        tip: transfer.file;
-                                        tip-enabled: transfer.file != "";
-                                    }
-                                    if transfer.kind != "": Label { horizontal-stretch: 1; text: transfer.kind; color: Theme.secondary; font-size: Theme.type-caption; }
-                                }
+                transfers := ListView {
+                    visible: FileShare.transfers.length > 0;
+                    vertical-stretch: 1;
+                    content-width: max(self.visible-width, transfer-headings.width + 26px);
+                    private property <length> left-limit: self.visible-width - self.content-width;
+                    changed left-limit => { if self.content-x < self.left-limit { self.content-x = self.left-limit; } }
+                    for transfer in FileShare.transfers: Rectangle {
+                        width: transfers.content-width;
+                        height: 52px;
+                        HorizontalLayout {
+                            x: 14px;
+                            width: transfer-headings.width;
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                width: root.transfer-column-width(0);
                                 HoverText {
-                                    min-width: 160px;
-                                    preferred-width: 160px;
-                                    horizontal-stretch: 2;
-                                    text: transfer.source;
-                                    color: Theme.secondary;
-                                    font-size: Theme.type-caption;
-                                    tip: transfer.source;
-                                    tip-enabled: transfer.source != "";
+                                    horizontal-stretch: 1;
+                                    text: transfer.file;
+                                    color: Theme.ink;
+                                    tip: transfer.file;
+                                    tip-enabled: transfer.file != "";
                                 }
-                                Rectangle {
-                                    min-width: 120px;
-                                    horizontal-stretch: 2;
-                                    height: 30px;
-                                    Label { y: 0px; text: transfer.sent + " / " + transfer.total; color: Theme.body; font-size: Theme.type-caption; }
-                                    Rectangle {
-                                        x: 0px; y: 21px; height: 3px; width: parent.width;
-                                        border-radius: 2px; background: Theme.divider;
-                                        Rectangle { x: 0px; width: parent.width * clamp(transfer.progress, 0, 1); height: 3px; border-radius: 2px; background: transfer.active ? Theme.ink : Theme.control; }
-                                    }
-                                }
-                                Label { width: 72px; text: transfer.speed; color: Theme.secondary; font-size: Theme.type-caption; }
-                                Label { width: 82px; text: transfer.state; color: transfer.active ? Theme.ink : Theme.secondary; font-size: Theme.type-caption; }
+                                if transfer.kind != "": Label { horizontal-stretch: 1; text: transfer.kind; color: Theme.secondary; font-size: Theme.type-caption; }
                             }
-                            Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: Theme.divider; }
+                            HoverText {
+                                width: root.transfer-column-width(1);
+                                text: transfer.source;
+                                color: Theme.secondary;
+                                font-size: Theme.type-caption;
+                                tip: transfer.source;
+                                tip-enabled: transfer.source != "";
+                            }
+                            Rectangle {
+                                width: root.transfer-column-width(2);
+                                height: 30px;
+                                Label { y: 0px; width: parent.width; text: transfer.sent + " / " + transfer.total; color: Theme.body; font-size: Theme.type-caption; }
+                                Rectangle {
+                                    x: 0px; y: 21px; height: 3px; width: parent.width;
+                                    border-radius: 2px; background: Theme.divider;
+                                    Rectangle { x: 0px; width: parent.width * clamp(transfer.progress, 0, 1); height: 3px; border-radius: 2px; background: transfer.active ? Theme.ink : Theme.control; }
+                                }
+                            }
+                            Label { width: root.transfer-column-width(3); text: transfer.speed; color: Theme.secondary; font-size: Theme.type-caption; }
+                            Label { width: root.transfer-column-width(4); text: transfer.state; color: transfer.active ? Theme.ink : Theme.secondary; font-size: Theme.type-caption; }
                         }
+                        Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: Theme.divider; }
+                    }
                 }
             }
         }

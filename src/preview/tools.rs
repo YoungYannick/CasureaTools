@@ -353,6 +353,21 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                     app.window()
                         .dispatch_event(WindowEvent::PointerMoved { position: neutral });
                     slint::platform::update_timers_and_animations();
+                    let before_transfer = app.window().take_snapshot().unwrap();
+                    drag(app, (462., 356.), (522., 356.));
+                    app.window()
+                        .dispatch_event(WindowEvent::PointerMoved { position: neutral });
+                    app.window().request_redraw();
+                    let after_transfer = app.window().take_snapshot().unwrap();
+                    capture(app, "file_share-transfer-resized-zh-light");
+                    assert!(
+                        changed_pixels(&before_transfer, &after_transfer, 460, 342, 620, 370) > 20,
+                        "拖动传输列表列宽后表头应同步变宽"
+                    );
+                    assert!(
+                        changed_pixels(&before_transfer, &after_transfer, 460, 370, 620, 422) > 20,
+                        "拖动传输列表列宽后传输行应与表头同步"
+                    );
                     state.set_status(2);
                     state.set_active_downloads(2);
 
