@@ -1,42 +1,62 @@
 use super::{
     Issue, Jobs, TEXT_LIMIT,
     codec::{base64_text, html, url},
-    convert::json_yaml,
-    model,
+    convert::structured_data::{self, Action, Format},
+    model, tr,
 };
 use crate::{AppWindow, Tools, Transform, TransformAction, TransformOptions, TransformResult};
 use slint::{ComponentHandle, Model};
 
-const PAGES: [&str; 4] = ["json_yaml", "html", "url", "base64_text"];
+const PAGES: [&str; 4] = ["structured_data", "html", "url", "base64_text"];
 
-fn process(id: &str, input: &str, options: TransformOptions) -> Result<String, Issue> {
+fn process(
+    id: &str,
+    input: &str,
+    options: TransformOptions,
+) -> Result<(String, Option<Format>), Issue> {
     if input.len() > TEXT_LIMIT {
         return Err(Issue::new("tool.limit"));
     }
-    let result = match id {
-        "json_yaml" => json_yaml::process(
-            input,
-            options.reverse,
-            options.action == TransformAction::Format,
-            options.indent as usize,
-            options.compact,
-        )?,
-        "html" => html::process(input, options.reverse),
-        "url" => url::process(input, options.reverse, options.encoding, options.mode)?,
-        "base64_text" => base64_text::process(
-            input,
-            options.reverse,
-            options.encoding,
-            options.mode == 1,
-            options.padding,
-            options.columns as usize,
-        )?,
+    let (result, detected) = match id {
+        "structured_data" => {
+            let output_format = Format::from_index(options.output_format)
+                .ok_or_else(|| Issue::new("tool.invalid"))?;
+            let action = match options.action {
+                TransformAction::Validate => Action::Validate,
+                TransformAction::Format => Action::Format,
+                _ => Action::Convert,
+            };
+            let outcome = structured_data::process(
+                input,
+                output_format,
+                action,
+                options.indent as usize,
+                options.compact,
+            )?;
+            (outcome.output, Some(outcome.detected))
+        }
+        "html" => (html::process(input, options.reverse), None),
+        "url" => (
+            url::process(input, options.reverse, options.encoding, options.mode)?,
+            None,
+        ),
+        "base64_text" => (
+            base64_text::process(
+                input,
+                options.reverse,
+                options.encoding,
+                options.mode == 1,
+                options.padding,
+                options.columns as usize,
+            )?,
+            None,
+        ),
         _ => return Err(Issue::new("tool.invalid")),
     };
     if result.len() > TEXT_LIMIT {
         Err(Issue::new("tool.limit"))
     } else {
-        Ok(result)
+        Ok((result, detected))
     }
 }
 
@@ -47,6 +67,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
             .iter()
             .map(|&id| TransformResult {
                 id: id.into(),
+                detected_format: -1,
                 ..Default::default()
             })
             .collect(),
@@ -66,6 +87,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                 index,
                 TransformResult {
                     id: id.into(),
+                    detected_format: -1,
                     ..Default::default()
                 },
             );
@@ -89,15 +111,32 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
             move |app, result| {
                 let mut item = TransformResult {
                     id: id.into(),
+                    checked: action == TransformAction::Validate,
+                    detected_format: -1,
                     ..Default::default()
                 };
                 match result {
-                    Ok(output) => {
+                    Ok((output, detected)) => {
                         item.output = output.into();
                         item.valid = action == TransformAction::Validate;
                         item.formatted = action == TransformAction::Format;
+                        item.converted = action == TransformAction::Convert;
+                        item.detected_format = detected.map(Format::index).unwrap_or(-1);
+                        item.status = if action == TransformAction::Validate {
+                            tr(app, "codec.valid")
+                        } else if action == TransformAction::Format {
+                            tr(app, "document.formatted")
+                                .to_string()
+                                .replace("{source}", detected.map(Format::name).unwrap_or_default())
+                                .into()
+                        } else {
+                            Default::default()
+                        };
                     }
-                    Err(issue) => item.error = issue.text(app),
+                    Err(issue) => {
+                        item.error = issue.text(app);
+                        item.error_line = issue.line();
+                    }
                 }
                 app.global::<Transform>()
                     .get_items()

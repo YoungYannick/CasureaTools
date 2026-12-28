@@ -203,6 +203,10 @@ mod tests {
             ("TCP", "connections"),
             ("颜色", "color_picker"),
             ("HEX", "color_picker"),
+            ("正则", "regex"),
+            ("JWT", "jwt"),
+            ("单位", "units"),
+            ("TOML", "structured_data"),
         ] {
             assert_eq!(index.search(query)[0].id, expected, "{query}");
         }

@@ -18,7 +18,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
             frame
                 .as_slice()
                 .chunks(frame.width() as usize)
-                .skip(110)
+                .skip(150)
                 .take(120)
                 .flat_map(|row| &row[gutter..gutter + 30])
                 .copied()
@@ -26,10 +26,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         };
         let before = numbers();
         let button = PointerEventButton::Left;
-        let position = slint::LogicalPosition::new(x, 130.);
+        let position = slint::LogicalPosition::new(x, 170.);
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
-        let position = slint::LogicalPosition::new(x, 400.);
+        let position = slint::LogicalPosition::new(x, 440.);
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
         assert!(before != numbers(), "高亮结果的滚动条应可拖动，x={x}");
@@ -55,7 +55,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     ctrl("v");
     settle(jobs);
     let rows = app.global::<crate::Transform>().get_items();
-    let result = rows.iter().find(|row| row.id == "json_yaml").unwrap();
+    let result = rows.iter().find(|row| row.id == "structured_data").unwrap();
     assert!(result.output.contains("entry99:"));
     drag(&right);
 }

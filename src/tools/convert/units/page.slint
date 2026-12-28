@@ -1,0 +1,254 @@
+import { ScrollView } from "std-widgets.slint";
+import { Action, Button, Field, HoverText, Label, Panel, Select, Surface } from "../../../ui/controls.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
+
+export struct UnitRow {
+    unit: string,
+    result: string,
+    relation: string,
+}
+
+export global Units {
+    in-out property <int> group: 0;
+    in-out property <string> value;
+    in-out property <int> unit: 0;
+    in-out property <string> root-size: "16";
+    in-out property <string> parent-size: "16";
+    in property <[string]> units;
+    in property <string> error;
+    in property <bool> has-result;
+    in property <string> summary;
+    in property <[UnitRow]> rows;
+    in property <string> copy-text;
+    callback changed();
+    callback clear();
+    callback copy(string);
+}
+
+export component UnitsPage inherits Rectangle {
+    private property <length> row-height: 30px;
+    private property <int> first: max(0, floor(-scroll.content-y / root.row-height));
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.units");
+            Surface {
+                width: 264px;
+                height: 32px;
+                border-color: Theme.control;
+                HorizontalLayout {
+                    padding: 2px;
+                    spacing: 1px;
+                    for option in [
+                        {group: 0, key: "units.storage"},
+                        {group: 1, key: "units.transfer"},
+                        {group: 2, key: "units.css"},
+                    ]: Action {
+                        label: I18n.t(option.key);
+                        tip: self.label;
+                        primary: Units.group == option.group;
+                        clicked => {
+                            if (Units.group != option.group) {
+                                Units.group = option.group;
+                                Units.unit = 0;
+                                Units.changed();
+                                Tools.settings();
+                            }
+                        }
+                        Label {
+                            width: parent.width - 6px;
+                            text: parent.label;
+                            color: parent.foreground;
+                            font-weight: parent.primary ? Theme.weight-strong : 400;
+                            font-size: Theme.type-body;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+            }
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { Units.clear(); }
+            }
+        }
+        Panel {
+            title: I18n.t("units.input");
+            height: Units.group == 2
+                ? (Units.error != "" ? 180px : 156px)
+                : (Units.error != "" ? 120px : 92px);
+            HorizontalLayout {
+                x: 16px;
+                y: 12px;
+                width: parent.width - 32px;
+                height: 32px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Field {
+                    horizontal-stretch: 1;
+                    text <=> Units.value;
+                    placeholder: I18n.t("units.value_placeholder");
+                    edited(_) => { Units.changed(); }
+                    accepted(_) => { Units.changed(); }
+                }
+                Select {
+                    width: 112px;
+                    label: I18n.t("units.unit");
+                    model: Units.units;
+                    current-index: Units.unit;
+                    selected(index) => { Units.unit = index; Units.changed(); Tools.settings(); }
+                }
+                Button {
+                    text: I18n.t("units.copy_all");
+                    primary: Units.has-result;
+                    enabled: Units.has-result;
+                    clicked => { Units.copy(Units.copy-text); }
+                }
+            }
+            if Units.error != "": Label {
+                x: 16px;
+                y: 50px;
+                width: parent.width - 32px;
+                height: 24px;
+                text: Units.error;
+                color: Theme.danger;
+                font-size: Theme.type-caption;
+            }
+            if Units.group == 2: HorizontalLayout {
+                x: 16px;
+                y: Units.error != "" ? 82px : 58px;
+                width: parent.width - 32px;
+                height: 50px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Label {
+                        height: 18px;
+                        text: I18n.t("units.root");
+                        color: Theme.secondary;
+                        font-size: Theme.type-caption;
+                    }
+                    Field {
+                        text <=> Units.root-size;
+                        placeholder: "16";
+                        edited(_) => { Units.changed(); Tools.settings(); }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Label {
+                        height: 18px;
+                        text: I18n.t("units.parent");
+                        color: Theme.secondary;
+                        font-size: Theme.type-caption;
+                    }
+                    Field {
+                        text <=> Units.parent-size;
+                        placeholder: "16";
+                        edited(_) => { Units.changed(); Tools.settings(); }
+                    }
+                }
+            }
+        }
+        Panel {
+            vertical-stretch: 1;
+            title: Units.has-result
+                ? I18n.t("units.result") + " · " + Units.summary
+                : I18n.t("units.result");
+            if !Units.has-result: Label {
+                width: parent.width;
+                height: parent.height;
+                text: I18n.t("units.empty");
+                color: Theme.secondary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if Units.has-result: HorizontalLayout {
+                y: 1px;
+                height: 28px;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 12px;
+                cross-axis-alignment: center;
+                Label {
+                    width: 96px;
+                    text: I18n.t("units.unit_col");
+                    color: Theme.secondary;
+                    font-size: Theme.type-caption;
+                }
+                Label {
+                    horizontal-stretch: 1;
+                    text: I18n.t("units.result_col");
+                    color: Theme.secondary;
+                    font-size: Theme.type-caption;
+                }
+                Label {
+                    horizontal-stretch: 1;
+                    text: I18n.t("units.relation_col");
+                    color: Theme.secondary;
+                    font-size: Theme.type-caption;
+                }
+            }
+            if Units.has-result: Rectangle {
+                y: 29px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.divider;
+            }
+            scroll := ScrollView {
+                visible: Units.has-result;
+                y: 30px;
+                width: parent.width;
+                height: max(0px, parent.height - 30px);
+                content-width: self.visible-width;
+                horizontal-scrollbar-policy: always-off;
+                content-height: max(self.visible-height, Units.rows.length * root.row-height);
+                for i in max(0, min(Units.rows.length - root.first, ceil(scroll.visible-height / root.row-height) + 1)): row := Action {
+                    private property <int> index: root.first + i;
+                    private property <UnitRow> item: Units.rows[self.index];
+                    y: self.index * root.row-height;
+                    width: scroll.visible-width;
+                    height: root.row-height;
+                    label: self.item.unit + " " + self.item.result + " " + self.item.relation;
+                    tip: self.item.unit + " " + self.item.result + " " + self.item.relation;
+                    clicked => { Units.copy(self.item.result + " " + self.item.unit); }
+                    HorizontalLayout {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+                        Label {
+                            width: 96px;
+                            text: row.item.unit;
+                            color: Theme.body;
+                        }
+                        Label {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: row.item.result;
+                            color: Theme.ink;
+                            font-family: "Consolas";
+                            font-size: Theme.type-value;
+                        }
+                        HoverText {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: row.item.relation;
+                            tip: row.item.relation;
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.divider;
+                    }
+                }
+            }
+        }
+    }
+}

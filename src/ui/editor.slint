@@ -88,6 +88,7 @@ export component Editor inherits Surface {
     in property <bool> markdown-forum;
     in property <bool> markdown-ansi;
     in property <int> encoding;
+    in property <int> error-line: 0;
     out property <bool> composing: input.preedit-text != "";
     in-out property <string> text;
     in-out property <length> scroll-y <=> scroll.content-y;
@@ -694,6 +695,12 @@ export component Editor inherits Surface {
                         font-size: Theme.type-value;
                         wrap: word-wrap;
                     }
+                    if root.error-line == i + 1: Rectangle {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        background: Theme.danger.transparentize(0.88);
+                    }
                     Text {
                         x: 0; y: 0;
                         width: root.gutter - 9px;
@@ -715,6 +722,12 @@ export component Editor inherits Surface {
                 for i in min(max(0, root.lines.length - root.first), ceil(scroll.visible-height / root.line-height) + 1): Rectangle {
                     y: scroll.content-y + (root.first + i) * root.line-height;
                     height: root.line-height;
+                    if root.error-line == root.first + i + 1: Rectangle {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: root.line-height;
+                        background: Theme.danger.transparentize(0.88);
+                    }
                     Text {
                         x: 0; y: 0;
                         width: root.gutter - 9px;

@@ -327,7 +327,8 @@ export component ResultTable inherits Surface {
                         Rectangle {
                             height: ceil(root.headers.length / 3) * 32px;
                             for heading[i] in root.headers: Check {
-                                x: mod(i, 3) * 152px; y: floor(i / 3) * 32px; width: 150px;
+                                x: mod(i, 3) * 152px; y: floor(i / 3) * 32px;
+                                width: min(150px, self.preferred-width);
                                 text: heading;
                                 checked: !Results.includes(root.excluded, i);
                                 toggled(_) => { root.excluded = Results.toggle(root.excluded, i); }

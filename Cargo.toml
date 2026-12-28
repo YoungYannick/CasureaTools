@@ -1,6 +1,6 @@
 [package]
 name = "CasureaTools"
-version = "0.0.16"
+version = "0.0.17"
 edition = "2024"
 rust-version = "1.100.1"
 default-run = "CasureaTools"
@@ -25,13 +25,13 @@ desktop = [
     "dep:libloading", "dep:windows", "dep:wmi", "dep:slint-build", "dep:winres",
     "dep:httparse", "dep:percent-encoding", "dep:reqwest", "dep:rustls", "dep:rustls-platform-verifier", "dep:socket2", "dep:tokio-rustls",
     "dep:unicode-segmentation", "dep:ssh-key", "dep:zeroize", "dep:tray-icon",
-    "dep:qrcode", "dep:rqrr", "dep:kamadak-exif",
+    "dep:qrcode", "dep:rqrr", "dep:kamadak-exif", "dep:regex", "dep:regex-syntax",
 ]
 
 [dependencies]
 crc32fast = "1"
 flate2 = "1"
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = { version = "1", features = ["raw_value", "preserve_order"] }
 sha2 = "0.10"
 tempfile = "3"
 
@@ -58,6 +58,8 @@ percent-encoding = { version = "2", optional = true }
 pulldown-cmark = { version = "0.13", optional = true, default-features = false }
 qrcode = { version = "0.15", optional = true, default-features = false, features = ["std"] }
 rand = { version = "0.8", optional = true }
+regex = { version = "1", optional = true }
+regex-syntax = { version = "0.8", optional = true }
 reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["rustls-no-provider", "http2", "stream"] }
 socket2 = { version = "0.6", optional = true }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring"] }
@@ -72,7 +74,7 @@ sysinfo = { version = "0.40.5", optional = true, default-features = false, featu
 tiff = { version = "0.11.3", optional = true, default-features = false }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "process", "io-util", "fs"] }
 tokio-rustls = { version = "0.26", optional = true, default-features = false }
-toml = { version = "1", optional = true }
+toml = { version = "1", optional = true, features = ["preserve_order"] }
 uuid = { version = "1", optional = true, features = ["v4", "v5", "v7"] }
 unicode-segmentation = { version = "=1.14.0", optional = true }
 ssh-key = { version = "=0.6.7", optional = true, features = ["crypto", "encryption"] }

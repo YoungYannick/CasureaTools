@@ -262,7 +262,7 @@ impl Jobs {
 fn completion_level(id: &str) -> LogLevel {
     if matches!(
         id,
-        "json_yaml"
+        "structured_data"
             | "html"
             | "url"
             | "base64_text"

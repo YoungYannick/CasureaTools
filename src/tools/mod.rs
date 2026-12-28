@@ -12,7 +12,7 @@ mod transform;
 use crate::services::capture::CaptureService;
 use crate::services::config::{
     Base64Alphabet, FileShareSettings, HashOutput, PortProtocol, SshAlgorithm, TextEncoding,
-    TimestampZone, ToolPreferences, UrlMode, UuidVersion,
+    TimestampZone, ToolPreferences, UrlMode, UuidVersion, valid_baseline,
 };
 use crate::services::locale::LanguageCatalog;
 use crate::services::path_service::Paths;
@@ -22,8 +22,8 @@ pub use crate::services::{
 };
 use crate::{
     AppWindow, AsnCidr, Connections, Cron, Diff, Gzip, HashTool, I18n, ImageCodec, Lorem, OpenPort,
-    Password, ProxyCheck, QrCode, Radix, SshKey, Strings, Subnet, Timestamp, TimestampAction,
-    Tools, Transform, UuidTool, WindowInspector,
+    Password, ProxyCheck, QrCode, Radix, Regex, SshKey, Strings, Subnet, Timestamp,
+    TimestampAction, Tools, Transform, Units, UuidTool, WindowInspector,
 };
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::{
@@ -57,6 +57,19 @@ impl Issue {
             s = s.replace(&format!("{{{name}}}"), value);
         }
         s.into()
+    }
+    pub fn line(&self) -> i32 {
+        self.args
+            .iter()
+            .find(|(name, _)| *name == "line")
+            .and_then(|(_, value)| value.parse().ok())
+            .unwrap_or(0)
+    }
+    pub(crate) fn arg(&self, name: &str) -> Option<&str> {
+        self.args
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value.as_str())
     }
     fn show(self, app: &AppWindow) {
         app.global::<Tools>().invoke_issue(self.key.into());
@@ -232,6 +245,7 @@ pub fn install(
     convert::timestamp::install(app, jobs);
     convert::radix::install(app, jobs);
     convert::cron::install(app, jobs);
+    convert::units::install(app, jobs);
     generate::hash::install(app, jobs);
     generate::password::install(app, jobs);
     generate::uuid::install(app, jobs);
@@ -239,9 +253,11 @@ pub fn install(
     generate::ssh_key::install(app, jobs);
     codec::gzip::install(app, jobs);
     codec::base64_image::install(app, jobs);
+    codec::jwt::install(app, jobs);
     text::diff::install(app, jobs);
     text::strings::install(app, jobs);
     text::markdown::install(app, jobs, &preferences.markdown);
+    text::regex::install(app, jobs);
     let file_share = network::install(app, jobs, share_settings, paths, language);
     system::install(app, jobs);
     image::install(app, jobs);
@@ -264,6 +280,11 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
     strings.set_ignore_case(preferences.strings.ignore_case);
     strings.set_encoding(preferences.strings.encoding.index());
     strings.set_distribution_case(preferences.strings.distribution_case);
+    let regex = app.global::<Regex>();
+    regex.set_case_insensitive(preferences.regex.case_insensitive);
+    regex.set_multi_line(preferences.regex.multi_line);
+    regex.set_dot_newline(preferences.regex.dot_newline);
+    regex.set_ignore_whitespace(preferences.regex.ignore_whitespace);
     let gzip = app.global::<Gzip>();
     gzip.set_encoding(preferences.gzip.encoding.index());
     gzip.set_level(preferences.gzip.level as i32);
@@ -280,12 +301,13 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
         _ => 1,
     });
     let transform = app.global::<Transform>();
-    transform.set_document_indent(match preferences.json_yaml.indent {
+    transform.set_document_indent(match preferences.structured_data.indent {
         4 => 1,
         8 => 2,
         _ => 0,
     });
-    transform.set_document_compact(preferences.json_yaml.compact);
+    transform.set_document_compact(preferences.structured_data.compact);
+    transform.set_document_output(preferences.structured_data.output as i32);
     transform.set_url_mode(preferences.url.mode.index());
     transform.set_url_encoding(preferences.url.encoding.index());
     transform.set_base64_mode(preferences.base64_text.alphabet.index());
@@ -296,6 +318,12 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
         76 => 2,
         _ => 0,
     });
+    let units = app.global::<Units>();
+    units.set_group(preferences.units.group as i32);
+    units.set_unit(preferences.units.unit as i32);
+    units.set_root_size(preferences.units.root_size.as_str().into());
+    units.set_parent_size(preferences.units.parent_size.as_str().into());
+    units.invoke_changed();
 
     let timestamp = app.global::<Timestamp>();
     timestamp.set_zone(preferences.timestamp.zone.index());
@@ -394,6 +422,11 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
     }
     preferences.strings.ignore_case = strings.get_ignore_case();
     preferences.strings.distribution_case = strings.get_distribution_case();
+    let regex = app.global::<Regex>();
+    preferences.regex.case_insensitive = regex.get_case_insensitive();
+    preferences.regex.multi_line = regex.get_multi_line();
+    preferences.regex.dot_newline = regex.get_dot_newline();
+    preferences.regex.ignore_whitespace = regex.get_ignore_whitespace();
     if let Some(encoding) = TextEncoding::from_index(strings.get_encoding()) {
         preferences.strings.encoding = encoding;
     }
@@ -435,12 +468,15 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
         preferences.ssh_key.bits = *bits;
     }
     let transform = app.global::<Transform>();
-    preferences.json_yaml.indent = match transform.get_document_indent() {
+    preferences.structured_data.indent = match transform.get_document_indent() {
         1 => 4,
         2 => 8,
         _ => 2,
     };
-    preferences.json_yaml.compact = transform.get_document_compact();
+    preferences.structured_data.compact = transform.get_document_compact();
+    if (0..=2).contains(&transform.get_document_output()) {
+        preferences.structured_data.output = transform.get_document_output() as u8;
+    }
     if let Some(mode) = UrlMode::from_index(transform.get_url_mode()) {
         preferences.url.mode = mode;
     }
@@ -459,6 +495,27 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
         2 => 76,
         _ => 0,
     };
+    let units = app.global::<Units>();
+    if (0..=2).contains(&units.get_group()) {
+        preferences.units.group = units.get_group() as u8;
+    }
+    let unit_count = match preferences.units.group {
+        0 => 13,
+        1 => 14,
+        _ => 3,
+    };
+    let unit = units.get_unit();
+    if (0..unit_count).contains(&unit) {
+        preferences.units.unit = unit as u8;
+    } else if i32::from(preferences.units.unit) >= unit_count {
+        preferences.units.unit = 0;
+    }
+    if valid_baseline(&units.get_root_size()) {
+        preferences.units.root_size = units.get_root_size().to_string();
+    }
+    if valid_baseline(&units.get_parent_size()) {
+        preferences.units.parent_size = units.get_parent_size().to_string();
+    }
 
     let timestamp = app.global::<Timestamp>();
     if let Some(zone) = TimestampZone::from_index(timestamp.get_zone()) {
@@ -626,6 +683,7 @@ impl Drops {
                     "strings" if !right => "strings.source",
                     "diff" if right => "diff-right",
                     "diff" => "diff-left",
+                    "regex" => "regex-text",
                     "base64_image"
                         if right
                             && files.iter().all(|p| {

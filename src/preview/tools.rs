@@ -27,12 +27,12 @@ pub(super) fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
             .find(|row| row.id == id)
             .unwrap()
     };
-    go(app, "json_yaml");
-    edit("json_yaml", r#"{"ready":true}"#);
-    assert!(result("json_yaml").output.contains("ready: true"));
+    go(app, "structured_data");
+    edit("structured_data", r#"{"ready":true}"#);
+    assert!(result("structured_data").output.contains("ready: true"));
     let yaml = (0..100).map(|i| format!("entry{i}:\n  title: 第 {i} 项\n  address: https://example.org/long/path/that/wraps/across/the/editor/viewport/{i}\n")).collect::<String>();
-    edit("json_yaml-result", &yaml);
-    assert!(result("json_yaml").output.contains("\"entry99\""));
+    edit("structured_data-result", &yaml);
+    assert!(result("structured_data").output.contains("\"entry99\""));
     snapshot(app, "json-yaml-live");
     scroll::check(app, jobs);
     go(app, "base64_text");

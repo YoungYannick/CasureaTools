@@ -147,7 +147,7 @@ component ApiFields inherits Rectangle {
                 edited(value) => { root.edit(item.key, value); }
             }
             if item.kind == 2: Check {
-                x: 0px; y: 4px; width: parent.width;
+                x: 0px; y: 4px; width: min(parent.width, self.preferred-width);
                 checked: item.value == "true";
                 text: item.label;
                 enabled: !ApiWorkbench.read-only;

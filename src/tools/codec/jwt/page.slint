@@ -1,0 +1,190 @@
+import { Button, Field, HoverText, IconButton, Label, Panel } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+import { Icons } from "../../../ui/icons.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { ToolHeader } from "../../../ui/toolkit.slint";
+
+export global Jwt {
+    in-out property <string> token;
+    in-out property <string> header;
+    in-out property <string> payload;
+    in property <string> raw-header;
+    in property <string> raw-payload;
+    in property <string> raw-signature;
+    in property <string> iat;
+    in property <string> nbf;
+    in property <string> exp;
+    in property <string> error;
+    in property <bool> decoded;
+    callback decode();
+    callback reencode();
+    callback clear();
+    callback edited();
+    callback token-edited();
+    callback copy(string);
+}
+
+export component JwtPage inherits Rectangle {
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.jwt");
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => { Jwt.clear(); }
+            }
+            if !Jwt.decoded: Button {
+                text: I18n.t("jwt.decode");
+                primary: Jwt.token != "";
+                enabled: Jwt.token != "";
+                clicked => { Jwt.decode(); }
+            }
+            if Jwt.decoded: Button {
+                text: I18n.t("jwt.reencode");
+                primary: true;
+                enabled: Jwt.decoded;
+                clicked => { Jwt.reencode(); }
+            }
+        }
+        Panel {
+            title: I18n.t("jwt.token");
+            height: 84px;
+            HorizontalLayout {
+                x: 16px;
+                y: 10px;
+                width: parent.width - 32px;
+                height: 32px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Field {
+                    horizontal-stretch: 1;
+                    text <=> Jwt.token;
+                    placeholder: I18n.t("jwt.token_placeholder");
+                    edited(_) => { Jwt.token-edited(); }
+                    accepted(_) => { Jwt.decode(); }
+                }
+                IconButton {
+                    width: 32px;
+                    height: 32px;
+                    icon: Icons.copy;
+                    label: I18n.t("common.copy");
+                    enabled: Jwt.token != "";
+                    clicked => { Jwt.copy(Jwt.token); }
+                }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            Editor {
+                width: (parent.width - 12px) / 2;
+                title: I18n.t("jwt.header") + " · JSON";
+                slot-id: "jwt-header";
+                allow-files: false;
+                syntax: true;
+                text <=> Jwt.header;
+                edited(_) => { Jwt.edited(); }
+            }
+            Editor {
+                width: (parent.width - 12px) / 2;
+                title: I18n.t("jwt.payload") + " · JSON";
+                slot-id: "jwt-payload";
+                allow-files: false;
+                syntax: true;
+                text <=> Jwt.payload;
+                edited(_) => { Jwt.edited(); }
+            }
+        }
+        HorizontalLayout {
+            height: 150px;
+            spacing: 12px;
+            Panel {
+                horizontal-stretch: 1;
+                title: I18n.t("jwt.claims");
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    alignment: center;
+                    spacing: 0px;
+                    for item in [
+                        {label: "jwt.iat", value: Jwt.iat},
+                        {label: "jwt.nbf", value: Jwt.nbf},
+                        {label: "jwt.exp", value: Jwt.exp},
+                    ]: HorizontalLayout {
+                        height: 34px;
+                        spacing: 10px;
+                        cross-axis-alignment: center;
+                        Label {
+                            width: 112px;
+                            text: I18n.t(item.label);
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                        }
+                        HoverText {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: item.value;
+                            tip: item.value;
+                            color: Theme.ink;
+                            font-family: "Consolas";
+                            font-size: Theme.type-body;
+                        }
+                    }
+                }
+            }
+            Panel {
+                width: 380px;
+                title: I18n.t("jwt.raw");
+                VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 8px;
+                    alignment: center;
+                    spacing: 0px;
+                    for item in [
+                        {label: "jwt.header", value: Jwt.raw-header},
+                        {label: "jwt.payload", value: Jwt.raw-payload},
+                        {label: "jwt.signature", value: Jwt.raw-signature},
+                    ]: HorizontalLayout {
+                        height: 34px;
+                        spacing: 6px;
+                        cross-axis-alignment: center;
+                        Label {
+                            width: 64px;
+                            text: I18n.t(item.label);
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                        }
+                        HoverText {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: item.value;
+                            tip: item.value;
+                            color: Theme.body;
+                            font-family: "Consolas";
+                            font-size: Theme.type-caption;
+                        }
+                        IconButton {
+                            width: 28px;
+                            height: 28px;
+                            icon: Icons.copy;
+                            label: I18n.t("common.copy");
+                            enabled: item.value != "";
+                            clicked => { Jwt.copy(item.value); }
+                        }
+                    }
+                }
+            }
+        }
+        if Jwt.error != "": HorizontalLayout {
+            height: 24px;
+            HoverText {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: Jwt.error;
+                tip: Jwt.error;
+                color: Theme.danger;
+                font-size: Theme.type-caption;
+            }
+        }
+    }
+}

@@ -1,20 +1,23 @@
 import { I18n, Theme } from "theme.slint";
 import { BusyDelay, Debounce, ToolHeader, Tools } from "toolkit.slint";
-import { Button, Label, Select, Check } from "controls.slint";
+import { Button, HoverText, Label, Select, Check } from "controls.slint";
 import { Editor } from "editor.slint";
 
 export enum TransformAction { reset, pending, convert, validate, format }
 export struct TransformOptions {
     action: TransformAction, reverse: bool, mode: int, encoding: int,
     indent: int, compact: bool, padding: bool, columns: int,
+    output-format: int,
 }
 export struct TransformResult {
     id: string, output: string, error: string, valid: bool, busy: bool, formatted: bool,
+    converted: bool, checked: bool, error-line: int, status: string, detected-format: int,
 }
 export global Transform {
     in property <[TransformResult]> items;
     in-out property <int> document-indent;
     in-out property <bool> document-compact;
+    in-out property <int> document-output: 1;
     in-out property <int> url-mode;
     in-out property <int> url-encoding;
     in-out property <int> base64-mode;
@@ -28,23 +31,41 @@ export component TransformPage inherits Rectangle {
     in property <int> index;
     in property <TransformResult> result;
     private property <string> id: result.id;
-    private property <bool> document: id == "json_yaml";
+    private property <bool> document: id == "structured_data";
     private property <bool> base64: id == "base64_text";
     private property <bool> url: id == "url";
     private property <bool> reverse;
     private property <int> mode: root.base64 ? Transform.base64-mode : Transform.url-mode;
     private property <int> encoding: root.base64 ? Transform.base64-encoding : Transform.url-encoding;
-    private property <string> left-title: document ? "JSON" : I18n.t("codec.plain");
-    private property <string> right-title: document ? "YAML" : base64 ? "Base64" : url ? "URL" : I18n.t("codec.entities");
+    private property <int> detected: root.document ? root.result.detected-format : -1;
+    private property <[string]> formats: ["JSON", "YAML", "TOML"];
+    private property <[string]> output-options: root.detected == 0 ? ["YAML", "TOML"]
+        : root.detected == 1 ? ["JSON", "TOML"]
+        : root.detected == 2 ? ["JSON", "YAML"]
+        : ["JSON", "YAML", "TOML"];
+    private property <string> input-name: root.detected >= 0 ? root.formats[root.detected] : I18n.t("document.input");
+    private property <string> output-name: root.formats[Transform.document-output];
+    private property <string> left-title: document ? (reverse ? output-name : input-name) : I18n.t("codec.plain");
+    private property <string> right-title: document ? (reverse ? input-name : output-name) : base64 ? "Base64" : url ? "URL" : I18n.t("codec.entities");
     private property <string> source: reverse ? right.text : left.text;
-    private property <string> status: result.valid ? I18n.t("codec.valid") : result.error;
+    private property <string> status: result.error != "" ? result.error : result.status;
     wait := BusyDelay { busy: root.result.busy && !delay.scheduled; }
+    function output-position(format: int) -> int {
+        if root.detected < 0 || format < root.detected { return format; }
+        if format == root.detected { return 0; }
+        return format - 1;
+    }
+    function output-format(index: int) -> int {
+        if root.detected < 0 || index < root.detected { return index; }
+        return index + 1;
+    }
     function run(action: TransformAction) {
         delay.cancel();
         Transform.run(root.index, root.source, {
             action: action, reverse: root.reverse, encoding: root.encoding, mode: root.mode,
             padding: Transform.base64-padding, columns: [0,64,76][Transform.base64-columns],
             indent: [2,4,8][Transform.document-indent], compact: Transform.document-compact,
+            output-format: Transform.document-output,
         });
     }
     function refresh() {
@@ -60,13 +81,20 @@ export component TransformPage inherits Rectangle {
         triggered => { root.run(TransformAction.convert); }
     }
     changed result => {
+        if root.document && root.result.detected-format >= 0 && root.result.detected-format == Transform.document-output {
+            Transform.document-output = root.result.detected-format == 0 ? 1 : 0;
+            root.run(TransformAction.convert);
+            return;
+        }
         // 只有用户编辑或导入文件会触发 edited，写回结果不会反向覆盖原文
         if root.result.busy { return; }
         if root.result.formatted {
             if root.reverse { right.text = root.result.output; }
             else { left.text = root.result.output; }
             root.run(TransformAction.convert);
-        } else {
+        } else if root.result.checked {
+            // 校验只更新状态，不改写两侧内容
+        } else if root.result.converted || root.result.error != "" {
             if root.reverse { left.text = root.result.output; }
             else { right.text = root.result.output; }
         }
@@ -75,17 +103,17 @@ export component TransformPage inherits Rectangle {
         spacing: 8px;
         ToolHeader {
             title: I18n.t("nav." + root.id);
-            if root.document: Select {
-                width: 88px;
-                label: I18n.t("codec.indent");
-                model: ["2 " + I18n.t("codec.spaces"), "4 " + I18n.t("codec.spaces"), "8 " + I18n.t("codec.spaces")];
-                current-index: Transform.document-indent;
-                selected(i) => { Transform.document-indent = i; root.refresh(); }
+            if root.document: Label {
+                text: I18n.t("document.output");
+                color: Theme.secondary;
+                font-size: Theme.type-caption;
             }
-            if root.document: Check {
-                checked <=> Transform.document-compact;
-                text: I18n.t("codec.compact");
-                toggled(_) => { root.refresh(); }
+            if root.document: Select {
+                width: 92px;
+                label: I18n.t("document.output");
+                model: root.output-options;
+                current-index: root.output-position(Transform.document-output);
+                selected(i) => { Transform.document-output = root.output-format(i); root.refresh(); }
             }
             if root.base64 || root.url: Select {
                 label: I18n.t("codec.mode");
@@ -123,7 +151,12 @@ export component TransformPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
-                clicked => { left.text = ""; right.text = ""; root.run(TransformAction.reset); }
+                clicked => { root.reverse = false; left.text = ""; right.text = ""; root.run(TransformAction.reset); }
+            }
+            if root.document && (root.detected < 0 || root.detected <= 1): Button {
+                text: I18n.t("document.format");
+                enabled: root.source != "";
+                clicked => { root.run(TransformAction.format); }
             }
             if root.document: Button {
                 text: I18n.t("codec.validate");
@@ -135,6 +168,23 @@ export component TransformPage inherits Rectangle {
                 clicked => { root.run(TransformAction.reset); }
             }
         }
+        if root.document: HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Select {
+                width: 104px;
+                label: I18n.t("codec.indent");
+                model: ["2 " + I18n.t("codec.spaces"), "4 " + I18n.t("codec.spaces"), "8 " + I18n.t("codec.spaces")];
+                current-index: Transform.document-indent;
+                selected(i) => { Transform.document-indent = i; root.refresh(); }
+            }
+            Check {
+                checked <=> Transform.document-compact;
+                text: I18n.t("codec.compact");
+                toggled(_) => { root.refresh(); }
+            }
+        }
         HorizontalLayout {
             spacing: Tools.pane-gap;
             left := Editor {
@@ -144,6 +194,7 @@ export component TransformPage inherits Rectangle {
                 pending: root.reverse && root.result.busy;
                 syntax: root.document;
                 encoding: root.reverse ? 0 : root.encoding;
+                error-line: root.reverse ? 0 : root.result.error-line;
                 edited(_) => { root.reverse = false; root.refresh(); }
             }
             right := Editor {
@@ -153,9 +204,16 @@ export component TransformPage inherits Rectangle {
                 pending: !root.reverse && root.result.busy;
                 syntax: root.document;
                 encoding: root.reverse ? root.encoding : 0;
+                error-line: root.reverse ? root.result.error-line : 0;
                 edited(_) => { root.reverse = true; root.refresh(); }
             }
         }
-        if root.status != "": Label { height: 30px; text: root.status; color: Theme.secondary; }
+        if root.status != "": HoverText {
+            height: 30px;
+            text: root.status;
+            tip: root.status;
+            color: root.result.error != "" ? Theme.danger : Theme.secondary;
+            font-size: Theme.type-caption;
+        }
     }
 }

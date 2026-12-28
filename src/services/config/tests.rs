@@ -19,6 +19,15 @@ fn first_launch_and_preferences_round_trip() {
     config.sidebar.collapsed = true;
     config.sidebar.pinned = false;
     config.tools.password.length = 24;
+    config.tools.structured_data.output = 2;
+    config.tools.regex.case_insensitive = true;
+    config.tools.regex.multi_line = true;
+    config.tools.regex.dot_newline = true;
+    config.tools.regex.ignore_whitespace = true;
+    config.tools.units.group = 2;
+    config.tools.units.unit = 2;
+    config.tools.units.root_size = "18".into();
+    config.tools.units.parent_size = "24".into();
     config.tools.url.mode = UrlMode::Form;
     config.tools.uuid.version = UuidVersion::V5;
     config.tools.window_info.top_only = true;
@@ -53,6 +62,62 @@ fn first_launch_and_preferences_round_trip() {
 }
 
 #[test]
+fn legacy_json_yaml_preferences_migrate_to_structured_data() {
+    let (_dir, paths) = fixture();
+    fs::write(
+        &paths.config,
+        "[tools.json_yaml]\nindent = 4\ncompact = true\n",
+    )
+    .unwrap();
+    let (config, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(config.tools.structured_data.indent, 4);
+    assert!(config.tools.structured_data.compact);
+    config.save(&paths).unwrap();
+    let saved: toml::Table = fs::read_to_string(&paths.config).unwrap().parse().unwrap();
+    let tools = saved["tools"].as_table().unwrap();
+    assert!(tools.contains_key("structured_data"));
+    assert!(!tools.contains_key("json_yaml"));
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(loaded, config);
+}
+
+#[test]
+fn regex_and_units_preferences_recover_invalid_values() {
+    let (_dir, paths) = fixture();
+    fs::write(
+        &paths.config,
+        "[tools.regex]
+case_insensitive = 'yes'
+multi_line = true
+dot_newline = false
+ignore_whitespace = true
+[tools.units]
+group = 3
+unit = 99
+root_size = '0'
+parent_size = 'abc'
+",
+    )
+    .unwrap();
+    let (loaded, warning) = Config::load(&paths).unwrap();
+    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    assert!(!loaded.tools.regex.case_insensitive);
+    assert!(loaded.tools.regex.multi_line);
+    assert!(!loaded.tools.regex.dot_newline);
+    assert!(loaded.tools.regex.ignore_whitespace);
+    assert_eq!(loaded.tools.units.group, 0);
+    assert_eq!(loaded.tools.units.unit, 0);
+    assert_eq!(loaded.tools.units.root_size, "16");
+    assert_eq!(loaded.tools.units.parent_size, "16");
+    loaded.save(&paths).unwrap();
+    let (restored, warning) = Config::load(&paths).unwrap();
+    assert!(warning.is_none());
+    assert_eq!(restored, loaded);
+}
+
+#[test]
 fn config_lives_under_data_and_does_not_migrate_root_file() {
     let (_dir, paths) = fixture();
     let legacy = paths.root.join("config.toml");
@@ -68,7 +133,7 @@ fn config_lives_under_data_and_does_not_migrate_root_file() {
 #[test]
 fn invalid_fields_are_localized() {
     let (_dir, paths) = fixture();
-    fs::write(&paths.config, "theme = 'other'\npure_black = false\nlocale = 'en-US'\n[window]\nwidth = 1\nheight = 880\nx = -30\n[sidebar]\npinned = 1\ncollapsed = true\n[tools.json_yaml]\nindent = 3\n[tools.timestamp]\nzone = 'custom'\noffset = '24:00'\n[tools.radix]\nfrom_base = 1\nto_base = 37\n[tools.password]\nlength = 0\ncount = 10001\n[tools.uuid]\nversion = 'v6'\ncount = 0\n[tools.proxy]\nconcurrency = 300\ntimeout_seconds = 0").unwrap();
+    fs::write(&paths.config, "theme = 'other'\npure_black = false\nlocale = 'en-US'\n[window]\nwidth = 1\nheight = 880\nx = -30\n[sidebar]\npinned = 1\ncollapsed = true\n[tools.structured_data]\nindent = 3\noutput = 9\n[tools.timestamp]\nzone = 'custom'\noffset = '24:00'\n[tools.radix]\nfrom_base = 1\nto_base = 37\n[tools.password]\nlength = 0\ncount = 10001\n[tools.uuid]\nversion = 'v6'\ncount = 0\n[tools.proxy]\nconcurrency = 300\ntimeout_seconds = 0").unwrap();
     let (loaded, warning) = Config::load(&paths).unwrap();
     assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
     assert_eq!(loaded.theme, Theme::System);
@@ -77,7 +142,8 @@ fn invalid_fields_are_localized() {
     assert_eq!((loaded.window.width, loaded.window.height), (1280, 880));
     assert!(loaded.window.x.is_none());
     assert!(loaded.sidebar.pinned && loaded.sidebar.collapsed);
-    assert_eq!(loaded.tools.json_yaml.indent, 2);
+    assert_eq!(loaded.tools.structured_data.indent, 2);
+    assert_eq!(loaded.tools.structured_data.output, 1);
     assert_eq!(loaded.tools.timestamp.zone, TimestampZone::Local);
     assert_eq!(loaded.tools.radix.from_base, 10);
     assert_eq!(loaded.tools.radix.to_base, 36);

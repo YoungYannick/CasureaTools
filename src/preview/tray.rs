@@ -107,7 +107,7 @@ pub(super) fn check() {
         category(
             "转换",
             vec![
-                page("json_yaml", "JSON / YAML", false),
+                page("structured_data", "结构化数据", false),
                 page("timestamp", "Unix 时间戳", false),
             ],
         ),
@@ -271,7 +271,7 @@ pub(super) fn check() {
     key(&menu, Key::Return);
     assert_eq!(
         events.borrow().as_slice(),
-        ["dismiss", "action:nav:json_yaml"],
+        ["dismiss", "action:nav:structured_data"],
         "回车应打开当前选中的工具"
     );
     events.borrow_mut().clear();
@@ -285,7 +285,7 @@ pub(super) fn check() {
     key(&menu, Key::Return);
     assert_eq!(
         events.borrow().as_slice(),
-        ["dismiss", "action:nav:json_yaml"],
+        ["dismiss", "action:nav:structured_data"],
         "禁用的一级菜单项应被方向键跳过"
     );
     events.borrow_mut().clear();

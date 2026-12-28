@@ -1,0 +1,238 @@
+import { ScrollView } from "std-widgets.slint";
+import { Action, Button, Check, Field, HoverText, Label, Panel } from "../../../ui/controls.slint";
+import { Editor } from "../../../ui/editor.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { BusyDelay, Debounce, ToolHeader, Tools } from "../../../ui/toolkit.slint";
+
+export struct RegexMatch {
+    index: string,
+    display: string,
+    raw: string,
+    groups: string,
+    start: string,
+    end: string,
+    position: string,
+}
+
+export global Regex {
+    in-out property <string> pattern;
+    in-out property <bool> case-insensitive;
+    in-out property <bool> multi-line;
+    in-out property <bool> dot-newline;
+    in-out property <bool> ignore-whitespace;
+    in-out property <string> text;
+    in property <[RegexMatch]> matches;
+    in property <string> error;
+    in property <bool> truncated;
+    in property <bool> busy;
+    in property <string> copy-text;
+    callback run();
+    callback cancel();
+    callback clear();
+    callback copy(string);
+}
+
+export component RegexPage inherits Rectangle {
+    private property <length> row-height: 30px;
+    private property <int> first: max(0, floor(-scroll.content-y / root.row-height));
+    function refresh() {
+        delay.schedule();
+    }
+    wait := BusyDelay { busy: Regex.busy; }
+    delay := Debounce { triggered => { Regex.run(); } }
+    VerticalLayout {
+        spacing: 8px;
+        ToolHeader {
+            title: I18n.t("nav.regex");
+            Button {
+                text: I18n.t("tool.clear");
+                clicked => {
+                    delay.cancel();
+                    Regex.clear();
+                }
+            }
+            if wait.show: Button {
+                text: I18n.t("tool.stop");
+                clicked => {
+                    delay.cancel();
+                    Regex.cancel();
+                }
+            }
+            Button {
+                text: I18n.t("regex.copy_matches");
+                primary: Regex.matches.length > 0;
+                enabled: Regex.matches.length > 0;
+                clicked => { Regex.copy(Regex.copy-text); }
+            }
+        }
+        Panel {
+            title: I18n.t("regex.expression");
+            height: 96px;
+            HorizontalLayout {
+                x: 16px;
+                y: 12px;
+                width: parent.width - 32px;
+                height: 32px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Field {
+                    horizontal-stretch: 1;
+                    min-width: 140px;
+                    text <=> Regex.pattern;
+                    placeholder: I18n.t("regex.pattern_placeholder");
+                    edited(_) => { root.refresh(); }
+                    accepted(_) => { root.refresh(); }
+                }
+                Check {
+                    text: I18n.t("regex.flag_i");
+                    checked <=> Regex.case-insensitive;
+                    toggled(_) => { Tools.settings(); root.refresh(); }
+                }
+                Check {
+                    text: I18n.t("regex.flag_m");
+                    checked <=> Regex.multi-line;
+                    toggled(_) => { Tools.settings(); root.refresh(); }
+                }
+                Check {
+                    text: I18n.t("regex.flag_s");
+                    checked <=> Regex.dot-newline;
+                    toggled(_) => { Tools.settings(); root.refresh(); }
+                }
+                Check {
+                    text: I18n.t("regex.flag_x");
+                    checked <=> Regex.ignore-whitespace;
+                    toggled(_) => { Tools.settings(); root.refresh(); }
+                }
+            }
+        }
+        Editor {
+            height: 200px;
+            title: I18n.t("regex.test_text");
+            slot-id: "regex-text";
+            byte-limit: 1048576;
+            text <=> Regex.text;
+            edited(_) => { root.refresh(); }
+        }
+        Panel {
+            vertical-stretch: 1;
+            title: Regex.matches.length > 0
+                ? I18n.t("regex.matches") + " · " + Regex.matches.length
+                : I18n.t("regex.matches");
+            if Regex.matches.length == 0: Label {
+                width: parent.width;
+                height: parent.height;
+                text: Regex.pattern == "" ? I18n.t("regex.empty") : I18n.t("regex.no_match");
+                color: Theme.secondary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if Regex.matches.length > 0: HorizontalLayout {
+                y: 1px;
+                height: 28px;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                Label { width: 44px; text: I18n.t("regex.col_index"); color: Theme.secondary; font-size: Theme.type-caption; }
+                Label { horizontal-stretch: 1; text: I18n.t("regex.col_value"); color: Theme.secondary; font-size: Theme.type-caption; }
+                Label { horizontal-stretch: 1; text: I18n.t("regex.col_groups"); color: Theme.secondary; font-size: Theme.type-caption; }
+                Label { width: 72px; text: I18n.t("regex.col_start"); color: Theme.secondary; font-size: Theme.type-caption; }
+                Label { width: 72px; text: I18n.t("regex.col_end"); color: Theme.secondary; font-size: Theme.type-caption; }
+                Label { width: 96px; text: I18n.t("regex.col_position"); color: Theme.secondary; font-size: Theme.type-caption; }
+            }
+            if Regex.matches.length > 0: Rectangle {
+                y: 29px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.divider;
+            }
+            scroll := ScrollView {
+                visible: Regex.matches.length > 0;
+                y: 30px;
+                width: parent.width;
+                height: max(0px, parent.height - 30px);
+                content-width: self.visible-width;
+                horizontal-scrollbar-policy: always-off;
+                content-height: max(self.visible-height, Regex.matches.length * root.row-height);
+                for i in max(0, min(Regex.matches.length - root.first, ceil(scroll.visible-height / root.row-height) + 1)): row := Action {
+                    private property <int> index: root.first + i;
+                    private property <RegexMatch> item: Regex.matches[self.index];
+                    y: self.index * root.row-height;
+                    width: scroll.visible-width;
+                    height: root.row-height;
+                    label: self.item.index + " " + self.item.display + " " + self.item.groups;
+                    tip: self.item.display;
+                    clicked => { Regex.copy(self.item.raw); }
+                    HorizontalLayout {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        spacing: 10px;
+                        cross-axis-alignment: center;
+                        Label {
+                            width: 44px;
+                            text: row.item.index;
+                            color: Theme.secondary;
+                            font-family: "Consolas";
+                            font-size: Theme.type-body;
+                        }
+                        HoverText {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: row.item.display;
+                            tip: row.item.display;
+                            color: Theme.ink;
+                            font-family: "Consolas";
+                            font-size: Theme.type-value;
+                        }
+                        HoverText {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: row.item.groups;
+                            tip: row.item.groups;
+                            color: Theme.body;
+                            font-size: Theme.type-caption;
+                        }
+                        Label {
+                            width: 72px;
+                            text: row.item.start;
+                            color: Theme.body;
+                            font-family: "Consolas";
+                            font-size: Theme.type-body;
+                        }
+                        Label {
+                            width: 72px;
+                            text: row.item.end;
+                            color: Theme.body;
+                            font-family: "Consolas";
+                            font-size: Theme.type-body;
+                        }
+                        Label {
+                            width: 96px;
+                            text: row.item.position;
+                            color: Theme.body;
+                            font-family: "Consolas";
+                            font-size: Theme.type-body;
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.divider;
+                    }
+                }
+            }
+        }
+        if Regex.error != "" || Regex.truncated: HorizontalLayout {
+            height: 24px;
+            HoverText {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: Regex.error != "" ? Regex.error : I18n.t("regex.truncated");
+                tip: Regex.error != "" ? Regex.error : I18n.t("regex.truncated");
+                color: Regex.error != "" ? Theme.danger : Theme.secondary;
+                font-size: Theme.type-caption;
+            }
+        }
+    }
+}

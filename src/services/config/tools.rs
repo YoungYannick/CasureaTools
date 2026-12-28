@@ -1,14 +1,16 @@
 use serde::{Deserialize, Serialize};
 
-use super::valid_offset;
+use super::{valid_baseline, valid_offset};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ToolPreferences {
     pub strings: StringsSettings,
+    pub regex: RegexSettings,
     pub gzip: GzipSettings,
     pub lorem: LoremSettings,
     pub ssh_key: SshKeySettings,
-    pub json_yaml: JsonYamlSettings,
+    pub structured_data: StructuredDataSettings,
+    pub units: UnitsSettings,
     pub timestamp: TimestampSettings,
     pub radix: RadixSettings,
     pub cron: CronSettings,
@@ -39,6 +41,14 @@ pub struct StringsSettings {
     pub ignore_case: bool,
     pub encoding: TextEncoding,
     pub distribution_case: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RegexSettings {
+    pub case_insensitive: bool,
+    pub multi_line: bool,
+    pub dot_newline: bool,
+    pub ignore_whitespace: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -90,9 +100,18 @@ impl SshAlgorithm {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct JsonYamlSettings {
+pub struct StructuredDataSettings {
     pub indent: u8,
     pub compact: bool,
+    pub output: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UnitsSettings {
+    pub group: u8,
+    pub unit: u8,
+    pub root_size: String,
+    pub parent_size: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -530,6 +549,12 @@ impl Default for ToolPreferences {
                 encoding: TextEncoding::Utf8,
                 distribution_case: false,
             },
+            regex: RegexSettings {
+                case_insensitive: false,
+                multi_line: false,
+                dot_newline: false,
+                ignore_whitespace: false,
+            },
             gzip: GzipSettings {
                 encoding: TextEncoding::Utf8,
                 level: 6,
@@ -544,9 +569,16 @@ impl Default for ToolPreferences {
                 curve: 0,
                 bits: 3072,
             },
-            json_yaml: JsonYamlSettings {
+            structured_data: StructuredDataSettings {
                 indent: 2,
                 compact: false,
+                output: 1,
+            },
+            units: UnitsSettings {
+                group: 0,
+                unit: 0,
+                root_size: "16".into(),
+                parent_size: "16".into(),
             },
             timestamp: TimestampSettings {
                 zone: TimestampZone::Local,
@@ -684,8 +716,33 @@ impl ToolPreferences {
             self.ssh_key.bits = defaults.ssh_key.bits;
             invalid = true;
         }
-        if !matches!(self.json_yaml.indent, 2 | 4 | 8) {
-            self.json_yaml.indent = defaults.json_yaml.indent;
+        if !matches!(self.structured_data.indent, 2 | 4 | 8) {
+            self.structured_data.indent = defaults.structured_data.indent;
+            invalid = true;
+        }
+        if self.structured_data.output > 2 {
+            self.structured_data.output = defaults.structured_data.output;
+            invalid = true;
+        }
+        if self.units.group > 2 {
+            self.units.group = defaults.units.group;
+            invalid = true;
+        }
+        let unit_count = match self.units.group {
+            0 => 13,
+            1 => 14,
+            _ => 3,
+        };
+        if self.units.unit >= unit_count {
+            self.units.unit = defaults.units.unit;
+            invalid = true;
+        }
+        if !valid_baseline(&self.units.root_size) {
+            self.units.root_size = defaults.units.root_size.clone();
+            invalid = true;
+        }
+        if !valid_baseline(&self.units.parent_size) {
+            self.units.parent_size = defaults.units.parent_size.clone();
             invalid = true;
         }
         if self.timestamp.zone == TimestampZone::Custom && !valid_offset(&self.timestamp.offset) {

@@ -141,7 +141,9 @@ export component Action inherits Rectangle {
     in property <bool> framed;
     in property <bool> primary;
     in property <bool> keyboard: true;
+    in property <length> hit-width: 0px;
     out property <bool> hovered: area.has-hover;
+    out property <bool> down: area.pressed;
     out property <bool> focused: keys.has-focus;
     out property <float> pointer-x;
     out property <float> pointer-y;
@@ -168,6 +170,10 @@ export component Action inherits Rectangle {
     @children
 
     area := TipArea {
+        x: 0px;
+        y: 0px;
+        width: root.hit-width > 0px ? root.hit-width : parent.width;
+        height: parent.height;
         enabled: root.enabled;
         mouse-cursor: pointer;
         tip: root.tip;
@@ -521,7 +527,23 @@ export component Check inherits Action {
     height: 30px;
     preferred-width: caption.preferred-width + 32px;
     horizontal-stretch: 0;
+    hit-width: min(root.width, root.preferred-width);
+    background: transparent;
+    border-width: 0px;
     clicked => { self.checked = !self.checked; self.toggled(self.checked); }
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.hit-width;
+        height: parent.height;
+        border-radius: 5px;
+        border-width: root.focused ? 1px : 0px;
+        border-color: Theme.ring;
+        background: !root.enabled ? transparent
+            : root.down ? Theme.selected : root.hovered ? Theme.hover : transparent;
+        animate background { duration: 120ms; easing: ease-in-out; }
+        animate border-color { duration: 120ms; easing: ease-in-out; }
+    }
     Rectangle {
         x: 4px;
         width: 15px;

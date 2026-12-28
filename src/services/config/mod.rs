@@ -171,6 +171,57 @@ impl Default for Config {
     }
 }
 
+pub(crate) fn valid_baseline(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.len() > 128 {
+        return false;
+    }
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    let mut negative = false;
+    if matches!(bytes[0], b'+' | b'-') {
+        negative = bytes[0] == b'-';
+        index = 1;
+    }
+    let mut digits = 0usize;
+    let mut nonzero = false;
+    while index < bytes.len() && bytes[index].is_ascii_digit() {
+        digits += 1;
+        nonzero |= bytes[index] != b'0';
+        index += 1;
+    }
+    if index < bytes.len() && bytes[index] == b'.' {
+        index += 1;
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            digits += 1;
+            nonzero |= bytes[index] != b'0';
+            index += 1;
+        }
+    }
+    if digits == 0 || digits > 64 || !nonzero || negative {
+        return false;
+    }
+    if index < bytes.len() && matches!(bytes[index], b'e' | b'E') {
+        index += 1;
+        if index < bytes.len() && matches!(bytes[index], b'+' | b'-') {
+            index += 1;
+        }
+        let start = index;
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            index += 1;
+        }
+        let exponent = &text[start..index];
+        if exponent.is_empty() || exponent.len() > 4 {
+            return false;
+        }
+        match exponent.parse::<i32>() {
+            Ok(value) if value <= 999 => {}
+            _ => return false,
+        }
+    }
+    index == bytes.len()
+}
+
 fn valid_offset(text: &str) -> bool {
     let [sign @ (b'+' | b'-'), h, hh, b':', m, mm] = *text.as_bytes() else {
         return false;
@@ -268,10 +319,27 @@ impl Config {
                 if let Some(tools) = table.get("tools") {
                     if let Some(tools) = tools.as_table() {
                         read_tool!(tools, strings => category, operation, scope, ignore_case, encoding, distribution_case);
+                        read_tool!(tools, regex => case_insensitive, multi_line, dot_newline, ignore_whitespace);
                         read_tool!(tools, gzip => encoding, level);
                         read_tool!(tools, lorem => kind, count, prefix);
                         read_tool!(tools, ssh_key => algorithm, curve, bits);
-                        read_tool!(tools, json_yaml => indent, compact);
+                        let structured = tools
+                            .get("structured_data")
+                            .or_else(|| tools.get("json_yaml"));
+                        if let Some(section) = structured {
+                            if let Some(section) = section.as_table() {
+                                read!(
+                                    section,
+                                    config.tools.structured_data,
+                                    indent,
+                                    compact,
+                                    output
+                                );
+                            } else {
+                                invalid = true;
+                            }
+                        }
+                        read_tool!(tools, units => group, unit, root_size, parent_size);
                         read_tool!(tools, timestamp => zone, offset, millis);
                         read_tool!(tools, radix => from_base, to_base, upper);
                         read_tool!(tools, cron => dialect);

@@ -81,6 +81,13 @@ pub(super) fn drag(app: &AppWindow, from: (f32, f32), to: (f32, f32)) {
     slint::platform::update_timers_and_animations();
 }
 
+pub(super) fn move_away(app: &AppWindow) {
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(1270.0, 710.0),
+    });
+    slint::platform::update_timers_and_animations();
+}
+
 pub(super) fn hover(app: &AppWindow, x: f32, y: f32) {
     let position = slint::LogicalPosition::new(x, y);
     app.window()

@@ -15,6 +15,9 @@ import { Transform, TransformPage, TransformAction, TransformOptions, TransformR
 import { Timestamp, TimestampAction, TimestampPage } from "../tools/convert/timestamp/page.slint";
 import { Radix, RadixPage } from "../tools/convert/radix/page.slint";
 import { Cron, CronOccurrence, CronPage } from "../tools/convert/cron/page.slint";
+import { Units, UnitRow, UnitsPage } from "../tools/convert/units/page.slint";
+import { Jwt, JwtPage } from "../tools/codec/jwt/page.slint";
+import { Regex, RegexMatch, RegexPage } from "../tools/text/regex/page.slint";
 import { ImageCodec, ImageCodecPage } from "../tools/codec/base64_image/page.slint";
 import { HashTool, DigestRow, HashPage } from "../tools/generate/hash/page.slint";
 import { Password, PasswordPage } from "../tools/generate/password/page.slint";
@@ -52,7 +55,7 @@ export { Gzip, Lorem }
 export { SshKey }
 export { Results, NetworkRow, OpenPort, Connections, ProxyCheck, AsnCidr, Subnet, SubnetField }
 export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, EditorSnapshot, EditorWindow, Transform, TransformAction, TransformOptions, TransformResult }
-export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
+export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, Units, UnitRow, Jwt, Regex, RegexMatch, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { WindowInspector, WindowInfoRow }
 export { ImageBatch, ImageSession, ImageOptions, PictureRow }
 export { ColorPicker, ColorOverlay, ColorOverlayWindow, QrCode, ImageExif, ExifRow }
@@ -223,6 +226,9 @@ export component AppWindow inherits Window {
             TimestampPage { visible: root.page.id == "timestamp"; }
             RadixPage { visible: root.page.id == "radix"; }
             CronPage { visible: root.page.id == "cron"; }
+            UnitsPage { visible: root.page.id == "units"; }
+            JwtPage { visible: root.page.id == "jwt"; }
+            RegexPage { visible: root.page.id == "regex"; }
             ImageCodecPage { visible: root.page.id == "base64_image"; }
             HashPage { visible: root.page.id == "hash"; }
             PasswordPage { visible: root.page.id == "password"; }
