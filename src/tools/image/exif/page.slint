@@ -37,14 +37,16 @@ export global ImageExif {
 }
 
 export component ExifPage inherits Rectangle {
+    private property <bool> idle: !ImageExif.loading && !ImageExif.busy && !ImageExif.saving;
+    private property <bool> can-process: root.idle && ImageExif.can-clear;
     VerticalLayout {
         spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.image_exif");
             Button {
                 text: I18n.t("exif.open");
-                primary: !ImageExif.has-image;
-                enabled: !ImageExif.loading && !ImageExif.busy && !ImageExif.saving;
+                primary: !ImageExif.has-image && root.idle;
+                enabled: root.idle;
                 clicked => { ImageExif.open(); }
             }
             Button {
@@ -52,15 +54,15 @@ export component ExifPage inherits Rectangle {
                 clicked => { ImageExif.clear(); }
             }
             Button {
-                text: I18n.t(ImageExif.busy ? "tool.busy" : "exif.process");
-                primary: true;
-                enabled: ImageExif.can-clear && !ImageExif.loading && !ImageExif.busy && !ImageExif.saving;
-                clicked => { ImageExif.process(); }
+                text: I18n.t(ImageExif.saving ? "tool.busy" : "exif.save");
+                enabled: ImageExif.has-result && root.idle;
+                clicked => { ImageExif.save(); }
             }
             Button {
-                text: I18n.t(ImageExif.saving ? "tool.busy" : "exif.save");
-                enabled: ImageExif.has-result && !ImageExif.loading && !ImageExif.busy && !ImageExif.saving;
-                clicked => { ImageExif.save(); }
+                text: I18n.t(ImageExif.busy ? "tool.busy" : "exif.process");
+                primary: root.can-process;
+                enabled: root.can-process;
+                clicked => { ImageExif.process(); }
             }
         }
         HorizontalLayout {

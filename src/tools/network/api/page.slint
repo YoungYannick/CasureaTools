@@ -255,8 +255,8 @@ export component ApiPage inherits Rectangle {
         ToolHeader {
             title: I18n.t("nav.api");
             Label { min-width: 0px; horizontal-stretch: 1; text: ApiWorkbench.save-state; color: Theme.secondary; font-size: Theme.type-caption; }
-            IconButton { width: 30px; height: 30px; icon: "\u{e74e}"; label: I18n.t("api.save_request"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("save-request"); } }
-            IconButton { width: 30px; height: 30px; icon: "\u{e710}"; label: I18n.t("api.new_tab"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-tab"); } }
+            Button { text: I18n.t("api.save_request"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("save-request"); } }
+            Button { text: I18n.t("api.new_tab"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-tab"); } }
         }
         HorizontalLayout {
             spacing: root.tree-shown ? 10px : 0px;

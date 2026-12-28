@@ -160,11 +160,12 @@ export component MarkdownPage inherits Rectangle {
                     }
                 }
             }
-            Button {
-                text: I18n.t("markdown.export");
-                primary: true;
-                enabled: !wait.show && MarkdownTool.text != "";
-                clicked => { MarkdownTool.export(); }
+            Select {
+                width: 106px;
+                label: I18n.t("markdown.encoding");
+                model: Tools.encodings;
+                current-index: MarkdownTool.encoding;
+                selected(index) => { MarkdownTool.encoding = index; }
             }
             Button {
                 text: I18n.t("tool.clear");
@@ -174,12 +175,11 @@ export component MarkdownPage inherits Rectangle {
                     MarkdownTool.reset-session();
                 }
             }
-            Select {
-                width: 106px;
-                label: I18n.t("markdown.encoding");
-                model: Tools.encodings;
-                current-index: MarkdownTool.encoding;
-                selected(index) => { MarkdownTool.encoding = index; }
+            Button {
+                text: I18n.t("markdown.export");
+                primary: true;
+                enabled: !wait.show && MarkdownTool.text != "";
+                clicked => { MarkdownTool.export(); }
             }
         }
         HorizontalLayout {

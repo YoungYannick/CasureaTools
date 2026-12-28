@@ -49,14 +49,14 @@ export component PortPage inherits Rectangle {
                 selected(i) => { if !OpenPort.busy { OpenPort.protocol = i; root.run(); } }
             }
             Button {
-                primary: true; enabled: !OpenPort.closing;
-                text: I18n.t(OpenPort.busy ? (OpenPort.closing ? "tool.busy" : "tool.stop") : root.dirty || OpenPort.message == "" ? "port.scan" : "common.refresh");
-                clicked => { root.run(); }
-            }
-            Button {
                 text: I18n.t(OpenPort.busy ? "common.cancel" : "tool.clear");
                 enabled: (OpenPort.busy && !OpenPort.closing) || OpenPort.rows.length > 0 || OpenPort.message != "";
                 clicked => { root.clear(); }
+            }
+            Button {
+                primary: true; enabled: !OpenPort.closing;
+                text: I18n.t(OpenPort.busy ? (OpenPort.closing ? "tool.busy" : "tool.stop") : root.dirty || OpenPort.message == "" ? "port.scan" : "common.refresh");
+                clicked => { root.run(); }
             }
         }
         HorizontalLayout {

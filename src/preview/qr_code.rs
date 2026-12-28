@@ -218,7 +218,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(ui.get_message(), crate::tools::tr(app, "qr.single_file"));
     assert!(ui.get_has_result());
 
-    click(app, 1023.0, 24.0);
+    click(app, 937.0, 24.0);
     assert_eq!(ui.get_mode(), 0);
     move_away(app);
     app.set_theme(ThemeMode::Dark);

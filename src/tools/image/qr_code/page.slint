@@ -79,12 +79,6 @@ export component QrCodePage inherits Rectangle {
         spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.qr_code");
-            if QrCode.mode == 1: Button {
-                text: I18n.t("qr.choose_image");
-                primary: !QrCode.has-source;
-                enabled: !QrCode.recognizing;
-                clicked => { QrCode.choose(); }
-            }
             Surface {
                 width: 156px;
                 height: 32px;
@@ -117,9 +111,15 @@ export component QrCodePage inherits Rectangle {
             }
             if QrCode.mode == 0: Button {
                 text: I18n.t(QrCode.exporting ? "tool.busy" : "qr.export");
-                primary: true;
+                primary: QrCode.can-export && !QrCode.exporting;
                 enabled: QrCode.can-export && !QrCode.exporting;
                 clicked => { QrCode.export(); }
+            }
+            if QrCode.mode == 1: Button {
+                text: I18n.t("qr.choose_image");
+                primary: !QrCode.has-source && !QrCode.recognizing;
+                enabled: !QrCode.recognizing;
+                clicked => { QrCode.choose(); }
             }
             if QrCode.mode == 1: Button {
                 text: I18n.t("tool.clear");
@@ -127,7 +127,7 @@ export component QrCodePage inherits Rectangle {
             }
             if QrCode.mode == 1: Button {
                 text: I18n.t("common.copy");
-                primary: true;
+                primary: QrCode.has-result;
                 enabled: QrCode.has-result;
                 clicked => { QrCode.copy(QrCode.result-text); }
             }

@@ -377,16 +377,16 @@ export component ImageBatchPage inherits Rectangle {
         spacing: 0px;
         ToolHeader {
             title: I18n.t(root.page-index == 0 ? "nav.image_compress" : "nav.image_convert");
-            IconButton {
-                width: 32px; height: 32px; icon: "\u{e8e5}"; label: I18n.t("image.add_files"); enabled: !root.locked;
+            Button {
+                text: I18n.t("image.add_files"); enabled: !root.locked;
                 clicked => { ImageBatch.open(root.page-index); }
             }
-            IconButton {
-                width: 32px; height: 32px; icon: "\u{e8b7}"; label: I18n.t("image.add_folder"); enabled: !root.locked;
+            Button {
+                text: I18n.t("image.add_folder"); enabled: !root.locked;
                 clicked => { ImageBatch.folder(root.page-index); }
             }
-            IconButton {
-                width: 32px; height: 32px; icon: "\u{e74d}"; label: I18n.t("tool.clear"); enabled: !root.locked && root.session.rows.length > 0;
+            Button {
+                text: I18n.t("tool.clear"); enabled: !root.locked && root.session.rows.length > 0;
                 clicked => { ImageBatch.clear(root.page-index); }
             }
             Button {
