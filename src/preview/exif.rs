@@ -63,7 +63,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert!(!ui.get_has_result());
     assert_eq!(ui.get_rows().row_count(), 0);
 
-    click(app, 1113.0, 24.0);
+    click(app, 1047.0, 24.0);
     assert!(!ui.get_has_image());
     assert!(!ui.get_has_result());
     assert_eq!(ui.get_rows().row_count(), 0);
@@ -92,7 +92,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(copied.borrow().as_str(), ui.get_all_text().as_str());
 
     let source_bytes = fs::read(&jpeg).unwrap();
-    click(app, 1175.0, 24.0);
+    click(app, 1129.0, 24.0);
     settle(jobs);
     assert!(ui.get_has_result());
     assert_eq!(ui.get_message(), "");
@@ -105,7 +105,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
 
     let copy = dir.path().join("fixture_cleaned.jpg");
     crate::tools::set_test_save_path(Some(copy.clone()));
-    click(app, 1237.0, 24.0);
+    click(app, 1223.0, 24.0);
     settle(jobs);
     assert!(copy.exists());
     assert_eq!(fs::read(&jpeg).unwrap(), source_bytes, "源文件不应被修改");
@@ -122,14 +122,14 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "exif-result-light");
 
     crate::tools::set_test_save_path(Some(jpeg.clone()));
-    click(app, 1237.0, 24.0);
+    click(app, 1223.0, 24.0);
     settle(jobs);
     assert_eq!(ui.get_message(), crate::tools::tr(app, "exif.same_file"));
     assert_eq!(fs::read(&jpeg).unwrap(), source_bytes, "源文件不应被修改");
     assert!(ui.get_result_path().contains("fixture_cleaned.jpg"));
 
     crate::tools::set_test_save_path(None);
-    click(app, 1237.0, 24.0);
+    click(app, 1223.0, 24.0);
     settle(jobs);
     assert_eq!(ui.get_message(), "");
     assert!(ui.get_result_path().contains("fixture_cleaned.jpg"));
@@ -165,13 +165,13 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     assert!(ui.get_file_info().contains("48 × 64"));
     assert!(ui.get_all_text().contains("6 · 顺时针 90°"));
-    click(app, 1175.0, 24.0);
+    click(app, 1129.0, 24.0);
     settle(jobs);
     assert!(ui.get_has_result());
     assert!(ui.get_result_copy().contains("48 × 64"));
     let oriented_copy = dir.path().join("oriented_cleaned.jpg");
     crate::tools::set_test_save_path(Some(oriented_copy.clone()));
-    click(app, 1237.0, 24.0);
+    click(app, 1223.0, 24.0);
     settle(jobs);
     assert!(oriented_copy.exists());
     let rotated = codec::decode(&fs::read(&oriented_copy).unwrap()).unwrap();
@@ -196,7 +196,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
             "{path:?}: {}",
             ui.get_all_text()
         );
-        click(app, 1175.0, 24.0);
+        click(app, 1129.0, 24.0);
         settle(jobs);
         assert!(ui.get_has_result(), "{path:?}");
         let target = dir.path().join(format!(
@@ -206,7 +206,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         ));
         let source = fs::read(path).unwrap();
         crate::tools::set_test_save_path(Some(target.clone()));
-        click(app, 1237.0, 24.0);
+        click(app, 1223.0, 24.0);
         settle(jobs);
         assert!(target.exists(), "{path:?}");
         assert_eq!(fs::read(path).unwrap(), source, "{path:?}");
@@ -230,10 +230,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     let custom = dir.path().join("custom-name.jpg");
     let before = fs::read(&jpeg).unwrap();
-    click(app, 1175.0, 24.0);
+    click(app, 1129.0, 24.0);
     settle(jobs);
     crate::tools::set_test_save_path(Some(custom.clone()));
-    click(app, 1237.0, 24.0);
+    click(app, 1223.0, 24.0);
     settle(jobs);
     assert!(custom.exists());
     assert_eq!(fs::read(&jpeg).unwrap(), before);
@@ -257,7 +257,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(ui.get_file_name(), "fixture.jpg");
     assert!(ui.get_has_image());
 
-    click(app, 1113.0, 24.0);
+    click(app, 1047.0, 24.0);
     assert!(!ui.get_has_image());
     assert!(!ui.get_has_result());
     assert_eq!(ui.get_rows().row_count(), 0);

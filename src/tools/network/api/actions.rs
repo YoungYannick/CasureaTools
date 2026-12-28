@@ -1,5 +1,5 @@
 use super::{Session, State, assemble, edit, model::*, transport, view, workspace};
-use crate::tools::{Issue, Jobs};
+use crate::tools::{Issue, Jobs, tr};
 use crate::{ApiWorkbench, AppWindow};
 use slint::ComponentHandle;
 use std::{
@@ -313,7 +313,10 @@ fn confirm_dialog(app: &AppWindow, session: &Session) {
 }
 
 fn choose_file(app: &AppWindow, session: &Session, target: &str, row: i32) {
-    let Some(path) = rfd::FileDialog::new().pick_file() else {
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(tr(app, "api.choose_file").as_str())
+        .pick_file()
+    else {
         return;
     };
     edit::set_file(

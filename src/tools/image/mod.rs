@@ -9,7 +9,7 @@ pub mod qr_code;
 
 use crate::services::jobs::Jobs;
 use crate::services::lock_unpoisoned;
-use crate::tools::{Issue, model};
+use crate::tools::{Issue, model, tr};
 use crate::{AppWindow, ImageBatch, ImageSession};
 use image::RgbaImage;
 use sha2::{Digest, Sha256};
@@ -28,6 +28,9 @@ const IDS: [&str; 2] = ["image_compress", "image_convert"];
 const QUEUE_LIMIT: usize = 128;
 const RESULT_LIMIT: usize = 256 * 1024 * 1024;
 const THUMB: u32 = 320;
+const OPEN_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "webp", "bmp", "ico", "gif", "tif", "tiff", "tga", "qoi",
+];
 type Shared = Arc<Mutex<Batch>>;
 
 #[derive(Clone)]
@@ -200,20 +203,30 @@ fn add(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, paths: Vec<Pa
     );
 }
 
-fn choose_files(_app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, folder: bool) {
+fn choose_files(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, folder: bool) {
     if lock_unpoisoned(&shared).busy {
         return;
     }
+    let title = tr(
+        app,
+        if folder {
+            "image.add_folder"
+        } else {
+            "image.add_files"
+        },
+    )
+    .to_string();
+    let filter = tr(app, "image.image_filter").to_string();
     let state = shared.clone();
     let handle = jobs.clone();
     jobs.run(
         &job(index, "dialog"),
         move |_| {
-            let dialog = rfd::FileDialog::new();
+            let dialog = rfd::FileDialog::new().set_title(title);
             Ok(if folder {
                 dialog.pick_folder().map(|p| vec![p])
             } else {
-                dialog.pick_files()
+                dialog.add_filter(filter, OPEN_EXTENSIONS).pick_files()
             })
         },
         move |app, result| match result {
@@ -229,9 +242,10 @@ fn choose_files(_app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, fol
 }
 
 fn choose_directory(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) {
+    let title = tr(app, "image.directory").to_string();
     jobs.run(
         &job(index, "directory"),
-        move |_| Ok(rfd::FileDialog::new().pick_folder()),
+        move |_| Ok(rfd::FileDialog::new().set_title(title).pick_folder()),
         move |app, result| {
             let mut s = lock_unpoisoned(&shared);
             match result {
@@ -245,7 +259,6 @@ fn choose_directory(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared) 
             present(app, index, &s);
         },
     );
-    let _ = app;
 }
 
 pub fn install(app: &AppWindow, jobs: &Jobs) {

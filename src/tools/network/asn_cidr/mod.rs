@@ -177,6 +177,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             return;
         }
         let Some(path) = rfd::FileDialog::new()
+            .set_title(tr(&app, "asn.export").as_str())
             .set_file_name(name)
             .add_filter("TXT", &["txt"])
             .save_file()

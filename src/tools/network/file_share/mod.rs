@@ -756,8 +756,12 @@ fn add_path(app: &AppWindow, controller: &Controller, kind: SharedPathKind) {
         return;
     }
     let chosen = match kind {
-        SharedPathKind::Directory => rfd::FileDialog::new().pick_folder(),
-        SharedPathKind::File => rfd::FileDialog::new().pick_file(),
+        SharedPathKind::Directory => rfd::FileDialog::new()
+            .set_title(tr(app, "share.add_directory").as_str())
+            .pick_folder(),
+        SharedPathKind::File => rfd::FileDialog::new()
+            .set_title(tr(app, "share.add_file").as_str())
+            .pick_file(),
     };
     let Some(chosen) = chosen else {
         return;
@@ -832,8 +836,12 @@ fn choose_edit_path(app: &AppWindow, controller: &Controller) {
         return;
     }
     let chosen = match editor.kind {
-        SharedPathKind::Directory => rfd::FileDialog::new().pick_folder(),
-        SharedPathKind::File => rfd::FileDialog::new().pick_file(),
+        SharedPathKind::Directory => rfd::FileDialog::new()
+            .set_title(tr(app, "share.replace_path").as_str())
+            .pick_folder(),
+        SharedPathKind::File => rfd::FileDialog::new()
+            .set_title(tr(app, "share.replace_path").as_str())
+            .pick_file(),
     };
     let Some(chosen) = chosen else {
         return;

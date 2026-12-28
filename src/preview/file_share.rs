@@ -31,7 +31,7 @@ pub(super) fn populate_file_share_preview(app: &AppWindow, english: bool) {
             id: "docs".into(),
             name: "项目资料".into(),
             path: r"D:\Workspace\Shared\项目资料".into(),
-            kind: label("目录", "Folder").into(),
+            kind: label("文件夹", "Folder").into(),
             kind_code: 0,
             available: true,
             status: label("可用", "Available").into(),

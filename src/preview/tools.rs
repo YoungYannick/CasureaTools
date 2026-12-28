@@ -373,7 +373,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
 
                     state.set_edit_name("项目资料".into());
                     state.set_edit_path(r"D:\Workspace\Shared\项目资料".into());
-                    state.set_edit_kind("目录".into());
+                    state.set_edit_kind("文件夹".into());
                     state.set_edit_error("".into());
                     state.set_edit_can_upload(true);
                     state.set_edit_upload_enabled(true);

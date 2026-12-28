@@ -5,7 +5,7 @@ mod files;
 use self::core::{Algorithm, KeyPair};
 use crate::services::config::LogLevel;
 use crate::services::lock_unpoisoned;
-use crate::tools::{Issue, Jobs};
+use crate::tools::{Issue, Jobs, tr};
 use crate::{AppWindow, SshKey, Tools};
 use slint::ComponentHandle;
 use std::sync::{
@@ -63,7 +63,15 @@ fn export(app: &AppWindow, jobs: &Jobs, session: &Session, kind: ExportKind) {
         let public = (kind == ExportKind::Archive).then(|| pair.public_key.clone());
         (pair.algorithm, contents, public)
     };
+    let title = tr(
+        app,
+        match kind {
+            ExportKind::Archive => "ssh.export_archive",
+            ExportKind::Public | ExportKind::Private => "ssh.export_key",
+        },
+    );
     let Some(path) = rfd::FileDialog::new()
+        .set_title(title.as_str())
         .set_file_name(kind.filename(algorithm))
         .add_filter(kind.extension().to_uppercase(), &[kind.extension()])
         .save_file()

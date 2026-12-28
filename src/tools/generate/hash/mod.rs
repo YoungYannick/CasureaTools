@@ -156,7 +156,9 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     let weak = app.as_weak();
     ui.on_pick(move || {
         if let Some(app) = weak.upgrade()
-            && let Some(files) = rfd::FileDialog::new().pick_files()
+            && let Some(files) = rfd::FileDialog::new()
+                .set_title(tr(&app, "tool.open").as_str())
+                .pick_files()
         {
             set_files(&app, &pick_jobs, &selected, files);
         }

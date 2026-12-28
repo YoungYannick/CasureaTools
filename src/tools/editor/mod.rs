@@ -207,16 +207,25 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let reads = jobs.clone();
     bus.on_open(move |slot, encoding| {
         if let Some(app) = weak.upgrade()
-            && let Some(path) = rfd::FileDialog::new().pick_file()
+            && let Some(path) = rfd::FileDialog::new()
+                .set_title(super::tr(&app, "tool.open").as_str())
+                .pick_file()
         {
             app.global::<EditorBus>()
                 .invoke_invalidate(slot.clone(), encoding);
             drop_file(&app, &reads, &slot, path);
         }
     });
+    let weak = app.as_weak();
     let writes = jobs.clone();
     bus.on_save(move |slot, text, encoding| {
-        let Some(path) = rfd::FileDialog::new().save_file() else {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .set_title(super::tr(&app, "tool.save").as_str())
+            .save_file()
+        else {
             return;
         };
         let text = text.to_string();

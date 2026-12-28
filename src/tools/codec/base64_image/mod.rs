@@ -26,6 +26,18 @@ const FORMATS: [ImageFormat; 6] = [
     ImageFormat::Ico,
 ];
 
+fn format_label(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Png => "PNG",
+        ImageFormat::Jpeg => "JPEG",
+        ImageFormat::WebP => "WebP",
+        ImageFormat::Bmp => "BMP",
+        ImageFormat::Gif => "GIF",
+        ImageFormat::Ico => "ICO",
+        _ => "Image",
+    }
+}
+
 // 预览图按窗口需求缩小，编码和保存始终使用校验过的原文件字节
 struct Picture {
     bytes: Vec<u8>,
@@ -352,7 +364,8 @@ fn export(app: &AppWindow, jobs: &Jobs, current: Current) {
     let extensions = source.format.extensions_str();
     let name = Path::new(&source.name).with_extension(extensions[0]);
     let Some(path) = rfd::FileDialog::new()
-        .add_filter(source.format.to_mime_type(), extensions)
+        .set_title(tr(app, "picture.save").as_str())
+        .add_filter(format_label(source.format), extensions)
         .set_file_name(name.to_string_lossy())
         .save_file()
     else {
@@ -454,7 +467,8 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
             .flat_map(|f| f.extensions_str().iter().copied())
             .collect::<Vec<_>>();
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter(tr(&app, "picture.open").as_str(), &extensions)
+            .set_title(tr(&app, "picture.open").as_str())
+            .add_filter(tr(&app, "picture.image_filter").as_str(), &extensions)
             .pick_file()
         {
             load(&app, &opener, state.clone(), Some(path));

@@ -1171,7 +1171,7 @@ async fn directory_search_filters_the_current_folder_and_keeps_sort_and_paging_s
 
     let data = page(port, "/view/shared/?q=MISSING").await;
     let content = page_content(&data);
-    assert!(content.contains("当前目录没有匹配项"));
+    assert!(content.contains("当前文件夹没有匹配项"));
     assert!(content.contains("value=\"MISSING\""));
     assert!(content.contains("search-clear"));
     assert!(!content.contains(">beta.txt</a>"));

@@ -62,6 +62,7 @@ pub(super) fn open_path(app: &AppWindow, jobs: &Jobs, session: &SharedSession, p
 pub(super) fn export(app: &AppWindow, jobs: &Jobs) {
     let tool = app.global::<MarkdownTool>();
     let Some(mut path) = rfd::FileDialog::new()
+        .set_title(tr(app, "markdown.export").as_str())
         .set_file_name("document.md")
         .add_filter(tr(app, "markdown.filter"), &["md", "markdown"])
         .save_file()
