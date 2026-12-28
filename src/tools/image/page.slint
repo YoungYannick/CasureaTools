@@ -410,7 +410,7 @@ export component ImageBatchPage inherits Rectangle {
                         selected(index) => { ImageBatch.layer(root.page-index, index); }
                     }
                     if root.session.source-format == 4 && root.session.layers.length > 0: IconButton {
-                        width: 30px; height: 30px; icon: "\u{e74e}"; label: I18n.t("image.extract"); enabled: !root.locked;
+                        width: 28px; height: 28px; icon: "\u{e74e}"; label: I18n.t("image.extract"); enabled: !root.locked;
                         clicked => { ImageBatch.extract(root.page-index); }
                     }
                 }

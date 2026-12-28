@@ -509,12 +509,12 @@ export component Editor inherits Surface {
                 cross-axis-alignment: center;
                 Label { text: root.title; font-weight: Theme.weight-strong; horizontal-stretch: 1; min-width: 0px; }
                 if !root.read-only && root.allow-files: EditorButton {
-                    icon: "\u{e8e5}";
+                    icon: Icons.open;
                     label: I18n.t("tool.open");
                     clicked => { EditorBus.open(root.slot-id, root.encoding); }
                 }
                 if !root.read-only: EditorButton {
-                    icon: "\u{e77f}";
+                    icon: Icons.paste;
                     label: I18n.t("tool.paste");
                     clicked => { if root.can-use-content() { input.focus(); root.paste(); } }
                 }
@@ -531,7 +531,7 @@ export component Editor inherits Surface {
                     clicked => { if root.can-use-content() { Tools.copy(root.text); } }
                 }
                 if !root.sensitive && root.allow-files: EditorButton {
-                    icon: "\u{e792}";
+                    icon: Icons.save;
                     label: I18n.t("tool.save");
                     clicked => { if root.can-use-content() { EditorBus.save(root.slot-id, root.text, root.encoding); } }
                 }
@@ -552,8 +552,8 @@ export component Editor inherits Surface {
                 edited(_) => { root.missing = false; }
             }
             if root.missing: Label { text: I18n.t("editor.missing"); font-size: Theme.type-body; }
-            EditorButton { icon: "\u{e74a}"; label: I18n.t("editor.previous"); clicked => { root.find(true); } }
-            EditorButton { icon: "\u{e74b}"; label: I18n.t("editor.next"); clicked => { root.find(false); } }
+            EditorButton { icon: Icons.up; label: I18n.t("editor.previous"); clicked => { root.find(true); } }
+            EditorButton { icon: Icons.down; label: I18n.t("editor.next"); clicked => { root.find(false); } }
             EditorButton { icon: Icons.close; label: I18n.t("search.close"); clicked => { root.searching = false; input.focus(); } }
         }
         scroll := ScrollView {
@@ -754,11 +754,11 @@ export component Editor inherits Surface {
                 min-width: 0px;
             }
             if !root.read-only: EditorButton {
-                icon: "\u{e7a7}"; label: I18n.t("editor.undo") + "  Ctrl+Z";
+                icon: Icons.undo; label: I18n.t("editor.undo") + "  Ctrl+Z";
                 clicked => { if root.can-use-content() { input.focus(); root.travel(false); } }
             }
             if !root.read-only: EditorButton {
-                icon: "\u{e7a6}"; label: I18n.t("editor.redo") + "  Ctrl+Y";
+                icon: Icons.redo; label: I18n.t("editor.redo") + "  Ctrl+Y";
                 clicked => { if root.can-use-content() { input.focus(); root.travel(true); } }
             }
             if root.can-wrap: Check {

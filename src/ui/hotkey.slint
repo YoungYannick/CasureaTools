@@ -17,7 +17,7 @@ export component HotkeyField inherits Rectangle {
     area := Action {
         x: 0px;
         y: 0px;
-        width: parent.width - (root.has-clear ? 30px : 0px);
+        width: parent.width - (root.has-clear ? 32px : 0px);
         height: parent.height;
         label: root.label;
         tip: root.error != "" ? I18n.t(root.error)
@@ -41,10 +41,10 @@ export component HotkeyField inherits Rectangle {
         }
     }
     if root.has-clear: IconButton {
-        x: parent.width - 28px;
-        y: 2px;
-        width: 28px;
-        height: 28px;
+        x: parent.width - 32px;
+        y: 0px;
+        width: 32px;
+        height: 32px;
         icon: Icons.close;
         label: I18n.t("hotkey.clear");
         clicked => { root.clear(); }
