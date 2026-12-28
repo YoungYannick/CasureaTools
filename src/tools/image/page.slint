@@ -198,7 +198,9 @@ component FileQueue inherits Rectangle {
         }
     }
     if root.session.rows.length == 0: Label {
-        width: max(0px, parent.width - 28px);
+        y: 29px;
+        width: parent.width;
+        height: parent.height - 29px;
         text: root.session.importing ? I18n.t("tool.busy") : I18n.t("image.empty");
         color: Theme.secondary;
         font-size: Theme.type-body;
@@ -448,7 +450,7 @@ export component ImageBatchPage inherits Rectangle {
                 }
             }
             Button {
-                icon: Icons.save; text: I18n.t(root.session.saving ? "tool.busy" : "image.save");
+                text: I18n.t(root.session.saving ? "tool.busy" : "image.save");
                 enabled: root.session.can-save && !root.locked;
                 clicked => { ImageBatch.save(root.page-index); }
             }

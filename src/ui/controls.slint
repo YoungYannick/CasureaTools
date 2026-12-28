@@ -246,24 +246,14 @@ export component ValueCell inherits Rectangle {
 
 export component Button inherits Action {
     in property <string> text;
-    in property <string> icon;
     label: self.text;
     framed: true;
-    preferred-width: caption.preferred-width + (root.icon == "" ? 28px : 50px);
-    min-width: root.icon == "" ? 0px : 108px;
+    preferred-width: caption.preferred-width + 28px;
     height: 30px;
     horizontal-stretch: 0;
-    if root.icon != "": Icon {
-        x: 13px;
-        y: (parent.height - self.height) / 2;
-        width: 15px;
-        height: 15px;
-        color: root.foreground;
-        text: root.icon;
-    }
     caption := Label {
-        x: root.icon == "" ? 6px : 34px;
-        width: parent.width - self.x - 6px;
+        x: 6px;
+        width: parent.width - 12px;
         color: root.foreground;
         text: root.text;
         font-size: Theme.type-body;

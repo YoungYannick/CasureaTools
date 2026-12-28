@@ -125,12 +125,10 @@ export component FileSharePage inherits Rectangle {
                     Label { width: 72px; text: I18n.t("share.status"); color: Theme.secondary; font-size: Theme.type-caption; }
                 }
                 if FileShare.shares.length == 0 : Rectangle {
-                    Rectangle {
-                        vertical-stretch: 1;
-                        Label {
-                            text: I18n.t("share.empty");
-                            color: Theme.muted;
-                        }
+                    vertical-stretch: 1;
+                    Label {
+                        text: I18n.t("share.empty");
+                        color: Theme.muted;
                     }
                 }
                 if FileShare.shares.length > 0 : list := ListView {
@@ -279,12 +277,6 @@ export component FileSharePage inherits Rectangle {
                         }
                     }
                 }
-                if FileShare.transfers.length == 0 : Rectangle {
-                    Rectangle {
-                        vertical-stretch: 1;
-                        Label { text: I18n.t("share.no_transfers"); color: Theme.muted; }
-                    }
-                }
                 transfers := ListView {
                     visible: FileShare.transfers.length > 0;
                     vertical-stretch: 1;
@@ -334,6 +326,14 @@ export component FileSharePage inherits Rectangle {
                         Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: Theme.divider; }
                     }
                 }
+            }
+            if FileShare.transfers.length == 0: Label {
+                y: 65px;
+                width: parent.width;
+                height: parent.height - 65px;
+                text: I18n.t("share.no_transfers");
+                color: Theme.muted;
+                horizontal-alignment: center;
             }
         }
         Surface {
@@ -480,12 +480,6 @@ export component FileSharePage inherits Rectangle {
                         }
                     }
                 }
-                if FileShare.request-logs.length == 0 : Rectangle {
-                    Rectangle {
-                        vertical-stretch: 1;
-                        Label { text: I18n.t("share.log_empty"); color: Theme.muted; }
-                    }
-                }
                 log-list := ListView {
                     visible: FileShare.request-logs.length > 0;
                     vertical-stretch: 1;
@@ -538,6 +532,14 @@ export component FileSharePage inherits Rectangle {
                         Rectangle { x: 12px; y: parent.height - 1px; width: parent.width - 24px; height: 1px; background: Theme.divider; }
                     }
                 }
+            }
+            if FileShare.request-logs.length == 0: Label {
+                y: 96px;
+                width: parent.width;
+                height: parent.height - 96px;
+                text: I18n.t("share.log_empty");
+                color: Theme.muted;
+                horizontal-alignment: center;
             }
         }
         Label {
