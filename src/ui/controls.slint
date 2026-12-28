@@ -52,7 +52,7 @@ export component TipBubble inherits Rectangle {
     hint := Text {
         text: root.text;
         color: Theme.ink;
-        font-size: 13px;
+        font-size: Theme.type-body;
         wrap: word-wrap;
         width: max(0px, parent.width - 20px);
     }
@@ -547,7 +547,7 @@ export component Check inherits Action {
         x: 26px;
         width: max(0px, parent.width - 28px);
         text: root.text;
-        font-size: 13px;
+        font-size: Theme.type-body;
         color: root.foreground;
     }
 }

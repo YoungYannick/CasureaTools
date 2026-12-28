@@ -62,7 +62,7 @@ export component LoremPage inherits Rectangle {
         if Lorem.error != "" || Lorem.stale: Text {
             text: Lorem.error != "" ? Lorem.error + (Lorem.stale ? " · " + I18n.t("lorem.stale") : "") : I18n.t("lorem.stale");
             color: Theme.secondary;
-            font-size: 13px;
+            font-size: Theme.type-body;
             wrap: word-wrap;
         }
     }

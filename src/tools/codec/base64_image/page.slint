@@ -94,14 +94,14 @@ component PicturePanel inherits Panel {
             }
             Label {
                 text: ImageCodec.details;
-                font-size: 13px;
+                font-size: Theme.type-body;
                 horizontal-stretch: 0;
                 color: Theme.secondary;
             }
         }
         if ImageCodec.name != "" || ImageCodec.message != "" || ImageCodec.saving: Text {
             color: ImageCodec.message == "" ? Theme.secondary : Theme.ink;
-            font-size: 13px;
+            font-size: Theme.type-body;
             wrap: word-wrap;
             text: ImageCodec.saving || root.show-busy ? I18n.t("tool.busy") : ImageCodec.message != "" ? ImageCodec.message : I18n.t("picture.replace");
         }

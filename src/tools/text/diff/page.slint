@@ -47,7 +47,7 @@ component AlignedLine inherits Rectangle {
         width: 46px;
         horizontal-alignment: right;
         color: Theme.secondary;
-        font-size: 13px;
+        font-size: Theme.type-body;
         font-family: "Consolas";
         text: root.side.number;
     }
@@ -56,7 +56,7 @@ component AlignedLine inherits Rectangle {
         width: 22px;
         horizontal-alignment: center;
         text: root.right-side ? "+" : "−";
-        font-weight: 600;
+        font-weight: Theme.weight-strong;
         color: Theme.ink;
     }
     HorizontalLayout {
@@ -73,7 +73,7 @@ component AlignedLine inherits Rectangle {
             part := Text {
                 text: piece.text;
                 font-family: "Consolas";
-                font-size: 14px;
+                font-size: Theme.type-value;
                 color: Theme.ink;
             }
         }
@@ -229,7 +229,7 @@ export component DiffPage inherits Rectangle {
                 width: parent.width - 24px;
                 color: Theme.secondary;
                 text: wait.show ? I18n.t("tool.busy") : Diff.issue;
-                font-size: 13px;
+                font-size: Theme.type-body;
             }
             if Diff.ready: HorizontalLayout {
                 padding-left: 12px;
@@ -242,7 +242,7 @@ export component DiffPage inherits Rectangle {
                         : I18n.t("diff.modified") + " " + Diff.modified + "   "
                         + I18n.t("diff.added") + " " + Diff.added + "   "
                         + I18n.t("diff.removed") + " " + Diff.removed;
-                    font-size: 13px;
+                    font-size: Theme.type-body;
                 }
                 if root.total > 0: Check {
                     text: I18n.t("diff.only");
@@ -260,7 +260,7 @@ export component DiffPage inherits Rectangle {
                         }
                     }
                 }
-                if root.total > 0: Label { text: (Diff.current + 1) + " / " + root.total; font-size: 13px; }
+                if root.total > 0: Label { text: (Diff.current + 1) + " / " + root.total; font-size: Theme.type-body; }
                 if root.total > 0: Button {
                     text: I18n.t("diff.previous"); framed: false;
                     clicked => { root.locate(-1); }

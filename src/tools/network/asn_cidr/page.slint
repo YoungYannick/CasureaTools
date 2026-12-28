@@ -72,7 +72,7 @@ component Output inherits Panel {
             read-only: true;
             single-line: false;
             font-family: "Consolas";
-            font-size: 14px;
+            font-size: Theme.type-value;
             color: Theme.ink;
             page-height: scroll.visible-height;
             selection-background-color: Theme.ink;
@@ -82,7 +82,7 @@ component Output inherits Panel {
 }
 
 component Count inherits Label {
-    font-size: 13px;
+    font-size: Theme.type-body;
     color: Theme.secondary;
     horizontal-stretch: 0;
 }
@@ -131,7 +131,7 @@ export component AsnPage inherits Rectangle {
             Label {
                 text: AsnCidr.status;
                 color: Theme.secondary;
-                font-size: 13px;
+                font-size: Theme.type-body;
                 min-width: 0px;
                 horizontal-stretch: 1;
             }
@@ -165,7 +165,7 @@ export component AsnPage inherits Rectangle {
                     Label {
                         text: AsnCidr.description;
                         width: parent.width - 4px;
-                        font-size: 13px;
+                        font-size: Theme.type-body;
                     }
                     clicked => { Tools.copy(AsnCidr.description); }
                 }

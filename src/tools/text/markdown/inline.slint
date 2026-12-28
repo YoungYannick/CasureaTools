@@ -33,7 +33,7 @@ export component AnsiRun inherits Rectangle {
         text: root.run.text;
         color: root.run.hidden ? transparent : root.foreground;
         font-family: "Consolas";
-        font-size: 14px;
+        font-size: Theme.type-value;
         font-weight: root.run.bold ? 700 : 400;
         font-italic: root.run.italic;
         opacity: root.run.dim ? 0.62 : 1;

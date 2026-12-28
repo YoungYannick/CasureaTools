@@ -13,7 +13,7 @@ export component Amount inherits VerticalLayout {
     HorizontalLayout {
         height: 22px;
         Label { text: root.label; horizontal-stretch: 1; }
-        Label { text: "1–" + root.maximum; font-size: 13px; color: Theme.secondary; }
+        Label { text: "1–" + root.maximum; font-size: Theme.type-body; color: Theme.secondary; }
     }
     Field { text <=> root.value; placeholder: root.label; edited(_) => { root.edited(); } }
 }
@@ -106,7 +106,7 @@ export component Generator inherits VerticalLayout {
                             horizontal-alignment: right;
                             text: index + 1;
                             color: Theme.secondary;
-                            font-size: 13px;
+                            font-size: Theme.type-body;
                         }
                         Rectangle {
                             clip: true;

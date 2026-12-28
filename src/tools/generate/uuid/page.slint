@@ -50,7 +50,7 @@ export component UuidPage inherits Rectangle {
                 text: I18n.t("uuid.bad_namespace");
                 wrap: word-wrap;
                 color: Theme.ink;
-                font-size: 13px;
+                font-size: Theme.type-body;
             }
             Label { height: 22px; text: I18n.t("uuid.name"); }
             Field { text <=> UuidTool.name; edited(_) => { UuidTool.reset(); } }

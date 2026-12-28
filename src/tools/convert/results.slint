@@ -36,7 +36,7 @@ export component ResultLine inherits Rectangle {
                 height: parent.height;
                 text: root.pending ? "" : root.value;
                 font-family: "Consolas";
-                font-size: 15px;
+                font-size: Theme.type-value;
                 color: Theme.ink;
                 horizontal-alignment: left;
                 overflow: TextOverflow.elide;
@@ -50,7 +50,7 @@ export component ResultLine inherits Rectangle {
                 accessible-label: root.label;
                 vertical-alignment: center;
                 font-family: "Consolas";
-                font-size: 15px;
+                font-size: Theme.type-value;
                 color: Theme.ink;
                 text: root.value;
                 selection-background-color: Theme.ink;

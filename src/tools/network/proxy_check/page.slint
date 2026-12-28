@@ -30,7 +30,7 @@ export component ProxyPage inherits Rectangle {
         x: 0px; y: 0px;
         ToolHeader {
             title: I18n.t("nav.proxy_check");
-            Label { text: I18n.t("proxy.concurrency"); font-size: 13px; color: Theme.secondary; }
+            Label { text: I18n.t("proxy.concurrency"); font-size: Theme.type-body; color: Theme.secondary; }
             Field {
                 width: 62px;
                 placeholder: "1–256";
@@ -38,7 +38,7 @@ export component ProxyPage inherits Rectangle {
                 text <=> ProxyCheck.concurrency;
                 edited(_) => { Tools.settings(); }
             }
-            Label { text: I18n.t("proxy.timeout_seconds"); font-size: 13px; color: Theme.secondary; }
+            Label { text: I18n.t("proxy.timeout_seconds"); font-size: Theme.type-body; color: Theme.secondary; }
             Field {
                 width: 62px;
                 placeholder: "1–120";
@@ -86,16 +86,16 @@ export component ProxyPage inherits Rectangle {
                 min-width: 0px;
                 horizontal-stretch: 1;
                 color: Theme.secondary;
-                font-size: 13px;
+                font-size: Theme.type-body;
             }
             if ProxyCheck.total > 0: Label {
                 text: ProxyCheck.completed + " / " + ProxyCheck.total;
-                font-size: 13px;
+                font-size: Theme.type-body;
             }
             if ProxyCheck.rows.length > 0: Label {
                 text: I18n.t("proxy.ok") + "  " + ProxyCheck.ok + "    " + I18n.t("proxy.failed") + "  " + ProxyCheck.failed
                     + "    " + I18n.t("proxy.invalid") + "  " + ProxyCheck.invalid;
-                font-size: 13px;
+                font-size: Theme.type-body;
             }
         }
         table := ResultTable {

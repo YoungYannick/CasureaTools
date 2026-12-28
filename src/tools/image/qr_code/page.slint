@@ -104,8 +104,8 @@ export component QrCodePage inherits Rectangle {
                             width: parent.width - 6px;
                             text: parent.label;
                             color: parent.foreground;
-                            font-weight: parent.primary ? 600 : 400;
-                            font-size: 13px;
+                            font-weight: parent.primary ? Theme.weight-strong : 400;
+                            font-size: Theme.type-body;
                             horizontal-alignment: center;
                         }
                     }

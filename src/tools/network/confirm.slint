@@ -31,7 +31,7 @@ export component ProcessConfirmation inherits Rectangle {
                     height: 258px;
                     VerticalLayout {
                         padding: 18px; spacing: 10px;
-                        Label { text: I18n.t("port.confirm"); font-weight: 600; font-size: 16px; }
+                        Label { text: I18n.t("port.confirm"); font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
                         HorizontalLayout {
                             height: 22px; spacing: 12px;
                             HoverText { text: root.name; tip: root.name; min-width: 0; horizontal-stretch: 1; }

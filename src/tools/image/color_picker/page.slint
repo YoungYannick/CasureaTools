@@ -53,7 +53,7 @@ component CopyRow inherits HorizontalLayout {
         min-width: 0px;
         text: root.value;
         font-family: "Consolas";
-        font-size: Theme.type-body;
+        font-size: Theme.type-value;
         color: Theme.body;
     }
     IconButton {
@@ -238,8 +238,8 @@ export component ColorPickerPage inherits Rectangle {
                             width: parent.width - 20px;
                             text: ColorPicker.hex-value;
                             color: ColorPicker.preview-ink;
-                            font-size: 18px;
-                            font-weight: 600;
+                            font-size: Theme.type-h3;
+                            font-weight: Theme.weight-strong;
                             font-family: "Consolas";
                         }
                         Label {

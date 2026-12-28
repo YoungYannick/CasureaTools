@@ -153,8 +153,8 @@ export component MarkdownPage inherits Rectangle {
                             width: parent.width - 6px;
                             text: parent.label;
                             color: parent.foreground;
-                            font-weight: parent.primary ? 600 : 400;
-                            font-size: 13px;
+                            font-weight: parent.primary ? Theme.weight-strong : 400;
+                            font-size: Theme.type-body;
                             horizontal-alignment: center;
                         }
                     }
@@ -502,8 +502,8 @@ export component MarkdownPage inherits Rectangle {
                             spacing: 10px;
                             Label {
                                 text: I18n.t("markdown.insert_table");
-                                font-size: 16px;
-                                font-weight: 600;
+                                font-size: Theme.type-heading;
+                                font-weight: Theme.weight-strong;
                             }
                             HorizontalLayout {
                                 height: 32px;

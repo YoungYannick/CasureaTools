@@ -83,7 +83,7 @@ component RuleEditor inherits Rectangle {
         }
         if root.field == "cron.weekday": Label {
             height: 26px;
-            font-size: 13px;
+            font-size: Theme.type-body;
             color: Theme.secondary;
             text: I18n.t("cron.sun") + " = " + (Cron.dialect >= 2 ? "1" : "0, 7");
         }
@@ -178,7 +178,7 @@ export component CronPage inherits Rectangle {
                             tip: Cron.parts.length > index ? Cron.parts[index] : "";
                             enabled: Cron.parts.length > index;
                             selected: Cron.selected == index;
-                            Label { x: 8px; width: 65px; text: I18n.t(field); font-weight: Cron.selected == index ? 600 : 400; }
+                            Label { x: 8px; width: 65px; text: I18n.t(field); font-weight: Cron.selected == index ? Theme.weight-strong : 400; }
                             Label {
                                 x: 76px; width: parent.width - 82px;
                                 text: Cron.parts.length > index ? Cron.parts[index] : "—";

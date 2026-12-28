@@ -166,10 +166,10 @@ component Verify inherits Panel {
         Label {
             width: 178px;
             wrap: word-wrap;
-            font-size: 13px;
+            font-size: Theme.type-body;
             text: root.status != "" ? I18n.t(root.status) : "";
             horizontal-alignment: center;
-            font-weight: 600;
+            font-weight: Theme.weight-strong;
         }
     }
 }

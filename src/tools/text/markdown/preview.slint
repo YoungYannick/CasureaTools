@@ -16,7 +16,7 @@ export component MarkdownMenuItem inherits Action {
         width: parent.width - 20px;
         text: root.label;
         color: root.foreground;
-        font-size: 13px;
+        font-size: Theme.type-body;
     }
 }
 
@@ -180,7 +180,7 @@ export component PreviewBlock inherits Rectangle {
         width: max(1px, root.width - 18px);
         text: root.draft;
         font-family: "Consolas";
-        font-size: 14px;
+        font-size: Theme.type-value;
         wrap: word-wrap;
     }
     private property <length> edit-height: max(34px, edit-measure.preferred-height + 14px);
@@ -202,7 +202,7 @@ export component PreviewBlock inherits Rectangle {
         Text {
             text: root.block.kind == 2 ? root.block.text : "";
             font-family: "Consolas";
-            font-size: Theme.type-body;
+            font-size: Theme.type-value;
         }
     }
     table-measure := VerticalLayout {
@@ -363,7 +363,7 @@ export component PreviewBlock inherits Rectangle {
                     text: root.block.text;
                     color: Theme.body;
                     font-family: "Consolas";
-                    font-size: Theme.type-body;
+                    font-size: Theme.type-value;
                     width: code-scroll.content-width;
                     height: self.preferred-height;
                 }
@@ -508,7 +508,7 @@ export component PreviewBlock inherits Rectangle {
                     vertical-alignment: center;
                     text: tab-action.item.title;
                     color: tab-action.item.selected ? Theme.ink : Theme.secondary;
-                    font-weight: tab-action.item.selected ? 600 : 400;
+                    font-weight: tab-action.item.selected ? Theme.weight-strong : 400;
                 }
                 clicked => { MarkdownTool.select-tab(root.block.control, tab-action.item.index); }
             }
@@ -553,8 +553,8 @@ export component PreviewBlock inherits Rectangle {
         VerticalLayout {
             padding: 10px;
             spacing: 5px;
-            Label { text: I18n.t("markdown.image_remote_blocked"); font-weight: 600; }
-            Label { text: root.block.source; color: Theme.secondary; font-size: 12px; }
+            Label { text: I18n.t("markdown.image_remote_blocked"); font-weight: Theme.weight-strong; }
+            Label { text: root.block.source; color: Theme.secondary; font-size: Theme.type-caption; }
             Button {
                 text: I18n.t("markdown.allow_remote");
                 clicked => { MarkdownTool.allow-image(root.block.source); }
@@ -577,8 +577,8 @@ export component PreviewBlock inherits Rectangle {
         VerticalLayout {
             padding: 9px;
             spacing: 4px;
-            Label { text: I18n.t(root.block.text); font-weight: 600; }
-            Label { text: root.block.source; color: Theme.secondary; font-size: 12px; }
+            Label { text: I18n.t(root.block.text); font-weight: Theme.weight-strong; }
+            Label { text: root.block.source; color: Theme.secondary; font-size: Theme.type-caption; }
         }
     }
     if root.block.kind == 11: Label {
@@ -733,7 +733,7 @@ export component PreviewBlock inherits Rectangle {
             wrap: word-wrap;
             color: Theme.ink;
             font-family: "Consolas";
-            font-size: 14px;
+            font-size: Theme.type-value;
             vertical-alignment: top;
             selection-background-color: Theme.ink;
             selection-foreground-color: Theme.canvas;

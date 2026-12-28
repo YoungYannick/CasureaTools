@@ -32,7 +32,7 @@ component InfoRow inherits Rectangle {
         width: 144px;
         text: I18n.t(root.item.key);
         color: Theme.secondary;
-        font-size: 13px;
+        font-size: Theme.type-body;
     }
     HoverText {
         x: 166px;
@@ -114,7 +114,7 @@ export component WindowInspectorPage inherits Rectangle {
             height: 24px;
             text: root.status;
             color: Theme.secondary;
-            font-size: 13px;
+            font-size: Theme.type-body;
         }
         HorizontalLayout {
             spacing: 12px;

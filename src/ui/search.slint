@@ -76,7 +76,7 @@ export component SearchOverlay inherits Rectangle {
                 text: I18n.t("nav.search");
                 color: Theme.secondary;
                 visible: editor.text == "";
-                font-size: 16px;
+                font-size: Theme.type-heading;
             }
             editor := TextInput {
                 width: parent.width;
@@ -85,7 +85,7 @@ export component SearchOverlay inherits Rectangle {
                 selection-background-color: Theme.ink;
                 selection-foreground-color: Theme.canvas;
                 accessible-label: I18n.t("nav.search");
-                font-size: 16px;
+                font-size: Theme.type-heading;
                 single-line: true;
                 vertical-alignment: center;
                 edited => { root.current = 0; matches.content-y = 0px; root.query(self.text); }
@@ -145,12 +145,12 @@ export component SearchOverlay inherits Rectangle {
                     width: key-label.preferred-width + 14px;
                     background: Theme.hover;
                     border-radius: 3px;
-                    key-label := Label { font-size: 12px; text: ["↑ ↓", "Enter", "Esc"][idx]; }
+                    key-label := Label { font-size: Theme.type-caption; text: ["↑ ↓", "Enter", "Esc"][idx]; }
                 }
                 Label {
                     text: I18n.t(["search.select", "search.open", "search.close"][idx]);
                     color: Theme.secondary;
-                    font-size: 12px;
+                    font-size: Theme.type-caption;
                 }
             }
         }

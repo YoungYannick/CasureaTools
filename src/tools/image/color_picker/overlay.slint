@@ -94,8 +94,8 @@ export component ColorOverlayWindow inherits Window {
             width: 146px;
             text: ColorOverlay.primary;
             color: Theme.ink;
-            font-size: 14px;
-            font-weight: 600;
+            font-size: Theme.type-value;
+            font-weight: Theme.weight-strong;
             font-family: "Consolas";
         }
         Label {
@@ -104,7 +104,7 @@ export component ColorOverlayWindow inherits Window {
             width: 146px;
             text: ColorOverlay.secondary;
             color: Theme.secondary;
-            font-size: 11px;
+            font-size: Theme.type-caption;
             font-family: "Consolas";
         }
     }
@@ -124,7 +124,7 @@ export component ColorOverlayWindow inherits Window {
             height: parent.height;
             spacing: 12px;
             alignment: center;
-            Label { text: ColorOverlay.title; color: Theme.ink; font-weight: 600; }
+            Label { text: ColorOverlay.title; color: Theme.ink; font-weight: Theme.weight-strong; }
             Label { text: "Shift · " + ColorOverlay.shift-label; color: Theme.secondary; font-size: Theme.type-caption; }
             Label { text: "C · " + ColorOverlay.copy-label; color: Theme.secondary; font-size: Theme.type-caption; }
             Label { text: "Esc · " + ColorOverlay.exit-label; color: Theme.secondary; font-size: Theme.type-caption; }

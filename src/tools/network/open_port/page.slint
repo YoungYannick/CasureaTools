@@ -34,7 +34,7 @@ export component PortPage inherits Rectangle {
     VerticalLayout {
         ToolHeader {
             title: I18n.t("nav.open_port");
-            Label { text: I18n.t("port.local"); color: Theme.secondary; font-size: 13px; }
+            Label { text: I18n.t("port.local"); color: Theme.secondary; font-size: Theme.type-body; }
             Field {
                 width: clamp(root.width * 0.32, 205px, 360px);
                 placeholder: I18n.t("port.filter"); text <=> OpenPort.filter;
@@ -62,10 +62,10 @@ export component PortPage inherits Rectangle {
         HorizontalLayout {
             height: 36px; spacing: 12px; cross-axis-alignment: center;
             Label {
-                font-size: 13px; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px;
+                font-size: Theme.type-body; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px;
                 text: root.dirty ? I18n.t("port.edited") : root.status;
             }
-            Label { text: "TCP   " + OpenPort.tcp + "      UDP   " + OpenPort.udp; font-size: 13px; }
+            Label { text: "TCP   " + OpenPort.tcp + "      UDP   " + OpenPort.udp; font-size: Theme.type-body; }
         }
         table := ResultTable {
             vertical-stretch: 1; ports: true; locked: OpenPort.busy || root.dirty;

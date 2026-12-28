@@ -56,7 +56,7 @@ component EditorMenuItem inherits Action {
         width: parent.width - 20px;
         text: root.label;
         color: root.foreground;
-        font-size: 13px;
+        font-size: Theme.type-body;
     }
 }
 
@@ -69,7 +69,7 @@ component EditorMenuSeparator inherits Rectangle {
 
 component SyntaxLine inherits StyledText {
     default-font-family: "Consolas";
-    default-font-size: 14px;
+    default-font-size: Theme.type-value;
     default-color: Theme.secondary;
     accessible-role: none;
 }
@@ -445,7 +445,7 @@ export component Editor inherits Surface {
         visible: false;
         text: root.lines.length;
         font-family: "Consolas";
-        font-size: 14px;
+        font-size: Theme.type-value;
     }
     FocusScope {
         focus-on-tab-navigation: false;
@@ -507,7 +507,7 @@ export component Editor inherits Surface {
                 padding-right: 4px;
                 spacing: 2px;
                 cross-axis-alignment: center;
-                Label { text: root.title; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+                Label { text: root.title; font-weight: Theme.weight-strong; horizontal-stretch: 1; min-width: 0px; }
                 if !root.read-only && root.allow-files: EditorButton {
                     icon: "\u{e8e5}";
                     label: I18n.t("tool.open");
@@ -551,7 +551,7 @@ export component Editor inherits Surface {
                 accepted(_) => { root.find(false); }
                 edited(_) => { root.missing = false; }
             }
-            if root.missing: Label { text: I18n.t("editor.missing"); font-size: 13px; }
+            if root.missing: Label { text: I18n.t("editor.missing"); font-size: Theme.type-body; }
             EditorButton { icon: "\u{e74a}"; label: I18n.t("editor.previous"); clicked => { root.find(true); } }
             EditorButton { icon: "\u{e74b}"; label: I18n.t("editor.next"); clicked => { root.find(false); } }
             EditorButton { icon: Icons.close; label: I18n.t("search.close"); clicked => { root.searching = false; input.focus(); } }
@@ -579,7 +579,7 @@ export component Editor inherits Surface {
                 accessible-label: root.title;
                 color: root.highlight ? transparent : Theme.ink;
                 font-family: "Consolas";
-                font-size: 14px;
+                font-size: Theme.type-value;
                 wrap: root.wrapped ? word-wrap : no-wrap;
                 page-height: scroll.visible-height;
                 selection-background-color: Theme.ink;
@@ -691,7 +691,7 @@ export component Editor inherits Surface {
                         width: scroll.visible-width;
                         text: root.lines.length == 1 && !root.highlight ? "" : line.text;
                         font-family: "Consolas";
-                        font-size: 14px;
+                        font-size: Theme.type-value;
                         wrap: word-wrap;
                     }
                     Text {
@@ -699,7 +699,7 @@ export component Editor inherits Surface {
                         width: root.gutter - 9px;
                         text: i + 1;
                         font-family: "Consolas";
-                        font-size: 13px;
+                        font-size: Theme.type-body;
                         color: Theme.muted;
                         horizontal-alignment: right;
                     }
@@ -720,7 +720,7 @@ export component Editor inherits Surface {
                         width: root.gutter - 9px;
                         text: root.first + i + 1;
                         font-family: "Consolas";
-                        font-size: 13px;
+                        font-size: Theme.type-body;
                         color: Theme.muted;
                         horizontal-alignment: right;
                     }
