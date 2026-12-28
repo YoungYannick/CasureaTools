@@ -26,6 +26,7 @@ export component TimestampPage inherits Rectangle {
     private property <string> zone-name: Timestamp.zone == 0 ? I18n.t("timestamp.local") : Timestamp.zone == 1 ? "UTC" : "UTC" + Timestamp.offset;
     VerticalLayout {
         alignment: start;
+        spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.timestamp");
             Label { text: I18n.t("timestamp.zone"); color: Theme.secondary; }
@@ -96,7 +97,6 @@ export component TimestampPage inherits Rectangle {
                 text: I18n.t(Timestamp.issue);
             }
         }
-        Rectangle { height: 12px; }
         Panel {
             title: I18n.t("convert.results");
             height: 278px;

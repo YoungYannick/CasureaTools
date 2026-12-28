@@ -28,6 +28,7 @@ export component ProxyPage inherits Rectangle {
     private property <bool> valid: ProxyCheck.rows.length > 0;
     VerticalLayout {
         x: 0px; y: 0px;
+        spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.proxy_check");
             Label { text: I18n.t("proxy.concurrency"); font-size: Theme.type-body; color: Theme.secondary; }
@@ -67,7 +68,6 @@ export component ProxyPage inherits Rectangle {
                 clicked => { if ProxyCheck.busy { ProxyCheck.stop(); } else { ProxyCheck.check([]); } }
             }
         }
-        Rectangle { height: 4px; }
         Editor {
             title: I18n.t("proxy.input");
             height: clamp(root.height * 0.27, 160px, 224px);

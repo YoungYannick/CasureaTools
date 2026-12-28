@@ -251,7 +251,7 @@ export component ApiPage inherits Rectangle {
     private property <length> request-height: clamp(work.height * root.split, 170px, max(170px, work.height - 140px));
     changed visible => { if self.visible { ApiWorkbench.action("refresh"); } }
     VerticalLayout {
-        spacing: 6px;
+        spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.api");
             Label { min-width: 0px; horizontal-stretch: 1; text: ApiWorkbench.save-state; color: Theme.secondary; font-size: Theme.type-caption; }

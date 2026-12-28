@@ -163,6 +163,7 @@ export component DiffPage inherits Rectangle {
         }
     }
     VerticalLayout {
+        spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.diff");
             Select {
@@ -199,10 +200,9 @@ export component DiffPage inherits Rectangle {
                 }
             }
         }
-        Rectangle { height: 4px; }
         // 对比结果在输入区下方更新，计算完成不抢走编辑焦点
         HorizontalLayout {
-            height: root.expanded ? 0px : root.has-input ? root.height * 0.42 : root.height - 48px;
+            height: root.expanded ? 0px : root.has-input ? root.height * 0.42 : root.height - 52px;
             visible: !root.expanded;
             spacing: Tools.pane-gap;
             Editor {
@@ -222,7 +222,6 @@ export component DiffPage inherits Rectangle {
                 edited(_) => { root.edit(); }
             }
         }
-        if root.has-input && !root.expanded: Rectangle { height: 8px; }
         if root.has-input: Surface {
             height: 38px;
             if !Diff.ready: Label {
@@ -271,7 +270,6 @@ export component DiffPage inherits Rectangle {
                 }
             }
         }
-        if root.has-input: Rectangle { height: 8px; }
         HorizontalLayout {
             visible: Diff.ready;
             vertical-stretch: 1;

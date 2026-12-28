@@ -327,7 +327,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                     app.window()
                         .dispatch_event(WindowEvent::PointerMoved { position: neutral });
                     slint::platform::update_timers_and_animations();
-                    hover(app, 300., 400.);
+                    hover(app, 300., 395.);
                     app.window().request_redraw();
                     capture(app, "file_share-transfer-tip-zh-light");
                     let transfer_tip = app.window().take_snapshot().unwrap();

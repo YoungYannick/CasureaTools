@@ -19,6 +19,7 @@ export component Amount inherits VerticalLayout {
 }
 
 export component Generator inherits VerticalLayout {
+    spacing: 8px;
     in property <string> title;
     in property <[string]> rows;
     in property <string> error;
@@ -40,7 +41,6 @@ export component Generator inherits VerticalLayout {
             clicked => { if root.busy { root.reset(); } else { root.generate(); } }
         }
     }
-    Rectangle { height: 4px; }
     HorizontalLayout {
         spacing: 12px;
         Panel {

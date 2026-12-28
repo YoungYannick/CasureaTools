@@ -50,13 +50,13 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         let copied = copied.clone();
         move |value| *copied.borrow_mut() = value.to_string()
     });
-    click(app, 1150., 298.);
+    click(app, 1150., 322.);
     let contents = copied.take();
     assert_eq!(contents.lines().count(), 4);
     assert!(contents.contains("proxy.test\t8080"));
     assert!(contents.contains("sample\tdemo"));
-    click(app, 446., 375.);
-    click(app, 1150., 298.);
+    click(app, 446., 399.);
+    click(app, 1150., 322.);
     let contents = copied.take();
     assert_eq!(contents.lines().count(), 1);
     assert!(contents.contains("proxy.test\t8080"));
@@ -191,10 +191,10 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     };
     let before = status(sample_x);
     let button = PointerEventButton::Left;
-    let position = slint::LogicalPosition::new(content_left + 78., 143.);
+    let position = slint::LogicalPosition::new(content_left + 78., 160.);
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    let position = slint::LogicalPosition::new(content_left + 158., 143.);
+    let position = slint::LogicalPosition::new(content_left + 158., 160.);
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
     snapshot(app, "ports-resized");
@@ -203,11 +203,11 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
         before == status(sample_x + 80),
         "列标题和数据应同步右移 80 像素"
     );
-    click(app, content_left + 27., 143.);
-    click(app, content_left + 27., 143.);
+    click(app, content_left + 27., 160.);
+    click(app, content_left + 27., 160.);
     snapshot(app, "ports-sorted");
     let open_menu = || {
-        let position = slint::LogicalPosition::new(658., 177.);
+        let position = slint::LogicalPosition::new(658., 194.);
         let button = PointerEventButton::Right;
         let window = app.window();
         window.dispatch_event(WindowEvent::PointerMoved { position });
@@ -216,7 +216,7 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     };
     open_menu();
     snapshot(app, "ports-menu");
-    click(app, 709., 352.);
+    click(app, 709., 369.);
     snapshot(app, "ports-confirm");
     assert_eq!(confirmed.get(), -1, "选择菜单项不能直接结束进程");
     click(app, 956., 450.);
@@ -251,11 +251,11 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     });
     let export_action_y = window.size().to_logical(window.scale_factor()).height - 254.;
     open_menu();
-    click(app, 709., 322.);
+    click(app, 709., 338.);
     snapshot(app, "ports-export-selected");
     click(app, 950., export_action_y);
     assert_eq!(exports.take(), [(1, vec![2])]);
-    click(app, 1225., 102.);
+    click(app, 1225., 121.);
     snapshot(app, "ports-export");
     click(app, 950., export_action_y);
     assert_eq!(exports.take(), [(1, vec![])]);
@@ -302,8 +302,8 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
         assert_eq!(ui.get_message(), "proxy.concurrency_error");
     }
     ui.set_concurrency("2".into());
-    click(app, 446., 375.);
-    for (modifier, y) in [(Key::Shift, 443.), (Key::Control, 409.)] {
+    click(app, 446., 399.);
+    for (modifier, y) in [(Key::Shift, 467.), (Key::Control, 433.)] {
         let text = SharedString::from(modifier);
         app.window()
             .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });

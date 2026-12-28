@@ -374,7 +374,7 @@ export component ImageBatchPage inherits Rectangle {
     private property <length> panel-width: 272px;
     private property <float> preview-scale: min((previews.width / 2 - 8px) / 1px / max(1, max(root.session.original.width, root.session.result.width)), max(0px, previews.height - 28px) / 1px / max(1, max(root.session.original.height, root.session.result.height)));
     VerticalLayout {
-        spacing: 0px;
+        spacing: 8px;
         ToolHeader {
             title: I18n.t(root.page-index == 0 ? "nav.image_compress" : "nav.image_convert");
             Button {
@@ -400,7 +400,7 @@ export component ImageBatchPage inherits Rectangle {
             vertical-stretch: 1; spacing: 12px;
             VerticalLayout {
                 horizontal-stretch: 1; min-width: 0px; spacing: 8px;
-                FileQueue { page-index: root.page-index; height: clamp((root.height - 94px) * 0.43, 156px, 270px); }
+                FileQueue { page-index: root.page-index; height: clamp((root.height - 118px) * 0.43, 156px, 270px); }
                 Rectangle { height: 1px; background: Theme.divider; }
                 HorizontalLayout {
                     height: 32px; spacing: 8px;

@@ -97,7 +97,7 @@ component Distribution inherits Surface {
             width: column == 0 ? root.content-column : 80px;
             label: title;
             Label {
-                x: 4px; width: parent.width - 8px; font-size: Theme.type-caption; font-weight: Theme.weight-strong;
+                x: 4px; width: parent.width - 8px; font-size: Theme.type-body; font-weight: Theme.weight-strong;
                 color: Theme.secondary;
                 text: title + (Strings.sort-column == column ? (Strings.descending ? " ↓" : " ↑") : "");
             }
@@ -157,7 +157,7 @@ export component StringsPage inherits Rectangle {
     wait := BusyDelay { busy: Strings.busy; }
     delay := Debounce { triggered => { if !original.composing { Strings.run(); } else { self.schedule(); } } }
     VerticalLayout {
-        spacing: 6px;
+        spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.strings");
             Select {
@@ -229,9 +229,9 @@ export component StringsPage inherits Rectangle {
                     padding: 8px; spacing: 0px;
                     HorizontalLayout {
                         height: 28px;
-                        Label { text: I18n.t("strings.statistics"); font-weight: Theme.weight-strong; width: 98px; font-size: Theme.type-caption; }
-                        Label { text: I18n.t("strings.full"); width: 70px; font-weight: Theme.weight-strong; font-size: Theme.type-caption; }
-                        Label { text: I18n.t("strings.selection"); width: 70px; font-weight: Theme.weight-strong; font-size: Theme.type-caption; }
+                        Label { text: I18n.t("strings.statistics"); font-weight: Theme.weight-strong; width: 98px; font-size: Theme.type-body; }
+                        Label { text: I18n.t("strings.full"); width: 70px; font-weight: Theme.weight-strong; font-size: Theme.type-body; }
+                        Label { text: I18n.t("strings.selection"); width: 70px; font-weight: Theme.weight-strong; font-size: Theme.type-body; }
                     }
                     for metric[index] in root.metrics: HorizontalLayout {
                         height: 28px;

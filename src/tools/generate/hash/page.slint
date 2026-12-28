@@ -192,6 +192,7 @@ export component HashPage inherits Rectangle {
         }
     }
     VerticalLayout {
+        spacing: 8px;
         ToolHeader {
             title: I18n.t("nav.hash");
             Select {
@@ -229,7 +230,6 @@ export component HashPage inherits Rectangle {
                 clicked => { delay.cancel(); if wait.show { HashTool.reset(); } else if !HashTool.busy { HashTool.run(); } }
             }
         }
-        Rectangle { height: 4px; }
         VerticalLayout {
             spacing: 10px;
             if HashTool.hmac: Field {

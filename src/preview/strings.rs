@@ -214,8 +214,9 @@ fn statistics_and_distribution(app: &AppWindow, jobs: &crate::tools::Jobs) {
         .size()
         .to_logical(app.window().scale_factor())
         .width;
-    click(app, width - 105., 25.);
+    click(app, width - 43., 25.);
     snapshot(app, "strings-distribution");
+    click(app, width - 43., 25.);
 }
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
