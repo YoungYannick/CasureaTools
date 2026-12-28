@@ -1,5 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Action, Field, IconButton, Label, Surface, ValueCell } from "../../../ui/controls.slint";
+import { Icons } from "../../../ui/icons.slint";
 import { Theme } from "../../../ui/theme.slint";
 import { Tools } from "../../../ui/toolkit.slint";
 import { ShareLogDetailRow } from "model.slint";
@@ -94,7 +95,7 @@ export component EditableLogFilter inherits Rectangle {
         x: parent.width - 32px;
         width: 32px;
         height: 32px;
-        icon: "\u{e70d}";
+        icon: Icons.chevron-down;
         label: root.label;
         clicked => { popup.show(); }
     }

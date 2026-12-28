@@ -1,4 +1,5 @@
 import { IconButton, Label } from "../../../ui/controls.slint";
+import { Icons } from "../../../ui/icons.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Tools } from "../../../ui/toolkit.slint";
 import { FileShare, ShareEndpoint } from "model.slint";
@@ -73,7 +74,7 @@ export component ShareEndpointItem inherits HorizontalLayout {
     }
     IconButton {
         width: 24px; height: 24px;
-        icon: "\u{e8c8}";
+        icon: Icons.copy;
         label: I18n.t("share.copy_address");
         tip: "";
         clicked => { Tools.copy(endpoint.url); }

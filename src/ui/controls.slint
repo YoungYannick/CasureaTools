@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Icon, Chevron } from "icons.slint";
+import { Icon, Icons, Chevron } from "icons.slint";
 import { Theme } from "theme.slint";
 
 export global TipOverlay {
@@ -541,7 +541,7 @@ export component Check inherits Action {
         border-color: root.checked ? Theme.ink : Theme.control;
         background: root.checked ? Theme.ink : Theme.canvas;
         animate background { duration: 100ms; }
-        Icon { visible: root.checked; text: "\u{e73e}"; font-size: 10px; color: Theme.canvas; }
+        Icon { visible: root.checked; text: Icons.check; font-size: 10px; color: Theme.canvas; }
     }
     caption := Label {
         x: 26px;

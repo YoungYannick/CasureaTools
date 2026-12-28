@@ -1,7 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Action, Button, Check, Field, IconButton, Label, ModalBackdrop, Select, Surface } from "../../../ui/controls.slint";
-import { Chevron } from "../../../ui/icons.slint";
+import { Chevron, Icons } from "../../../ui/icons.slint";
 import { ToolHeader } from "../../../ui/toolkit.slint";
 
 export struct ApiTab { id: string, label: string, busy: bool }
@@ -175,8 +175,8 @@ component ApiRows inherits Rectangle {
             Label { width: 30px; text: ""; }
             Label { horizontal-stretch: 1; min-width: 72px; text: I18n.t("api.name"); color: Theme.secondary; }
             Label { horizontal-stretch: 2; min-width: 100px; text: I18n.t("api.value"); color: Theme.secondary; }
-            IconButton { width: 28px; height: 28px; icon: "\u{e890}"; selected: ApiWorkbench.reveal-secrets; label: I18n.t("api.reveal_secrets"); clicked => { ApiWorkbench.reveal-secrets = !ApiWorkbench.reveal-secrets; ApiWorkbench.edit("reveal-secrets", ApiWorkbench.reveal-secrets ? "true" : "false"); } }
-            IconButton { width: 28px; height: 28px; icon: "\u{e710}"; label: I18n.t("api.add_row"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-add(); } }
+            IconButton { width: 28px; height: 28px; icon: Icons.reveal; selected: ApiWorkbench.reveal-secrets; label: I18n.t("api.reveal_secrets"); clicked => { ApiWorkbench.reveal-secrets = !ApiWorkbench.reveal-secrets; ApiWorkbench.edit("reveal-secrets", ApiWorkbench.reveal-secrets ? "true" : "false"); } }
+            IconButton { width: 28px; height: 28px; icon: Icons.add; label: I18n.t("api.add_row"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-add(); } }
         }
         list := ListView {
             vertical-stretch: 1;
@@ -195,11 +195,11 @@ component ApiRows inherits Rectangle {
                     Field { min-width: 70px; horizontal-stretch: 1; text: row.name; read-only: ApiWorkbench.read-only; placeholder: I18n.t("api.name"); edited(value) => { ApiWorkbench.row-edit(index, 0, value); } }
                     Field { min-width: 90px; horizontal-stretch: 2; text: row.file != "" ? row.file : row.value; read-only: row.file != "" || ApiWorkbench.read-only; secret: row.secret && !ApiWorkbench.reveal-secrets; placeholder: I18n.t("api.value"); edited(value) => { ApiWorkbench.row-edit(index, 1, value); } }
                     if root.query: Check { width: 48px; text: "="; checked: row.has-equals; enabled: !ApiWorkbench.read-only; toggled(value) => { ApiWorkbench.row-edit(index, 2, value ? "true" : "false"); } }
-                    if root.files: IconButton { width: 28px; height: 28px; icon: "\u{e8a5}"; label: I18n.t("api.choose_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-file(index); } }
-                    if root.files && row.file != "": IconButton { width: 28px; height: 28px; icon: "\u{e711}"; label: I18n.t("api.clear_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-edit(index, 4, ""); } }
-                    if root.files: IconButton { width: 28px; height: 28px; icon: "\u{e70e}"; label: I18n.t("api.move_up"); enabled: !ApiWorkbench.read-only && index > 0; clicked => { ApiWorkbench.row-move(index, index - 1); } }
-                    if root.files: IconButton { width: 28px; height: 28px; icon: "\u{e70d}"; label: I18n.t("api.move_down"); enabled: !ApiWorkbench.read-only && index + 1 < ApiWorkbench.rows.length; clicked => { ApiWorkbench.row-move(index, index + 1); } }
-                    IconButton { width: 28px; height: 28px; icon: "\u{e74d}"; label: I18n.t("api.remove_row"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-remove(index); } }
+                    if root.files: IconButton { width: 28px; height: 28px; icon: Icons.open; label: I18n.t("api.choose_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-file(index); } }
+                    if root.files && row.file != "": IconButton { width: 28px; height: 28px; icon: Icons.close; label: I18n.t("api.clear_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-edit(index, 4, ""); } }
+                    if root.files: IconButton { width: 28px; height: 28px; icon: Icons.chevron-up; label: I18n.t("api.move_up"); enabled: !ApiWorkbench.read-only && index > 0; clicked => { ApiWorkbench.row-move(index, index - 1); } }
+                    if root.files: IconButton { width: 28px; height: 28px; icon: Icons.chevron-down; label: I18n.t("api.move_down"); enabled: !ApiWorkbench.read-only && index + 1 < ApiWorkbench.rows.length; clicked => { ApiWorkbench.row-move(index, index + 1); } }
+                    IconButton { width: 28px; height: 28px; icon: Icons.delete; label: I18n.t("api.remove_row"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-remove(index); } }
                 }
             }
         }
@@ -222,7 +222,7 @@ component ApiMethod inherits Rectangle {
     }
     IconButton {
         x: parent.width - 32px; width: 32px; height: 32px;
-        icon: "\u{e70d}"; label: I18n.t("api.method");
+        icon: Icons.chevron-down; label: I18n.t("api.method");
         enabled: !ApiWorkbench.read-only;
         clicked => { methods.show(); }
     }
@@ -270,9 +270,9 @@ export component ApiPage inherits Rectangle {
                     padding: 6px; spacing: 6px;
                     HorizontalLayout {
                         height: 28px; spacing: 2px;
-                        IconButton { width: 28px; height: 28px; icon: "\u{e710}"; label: I18n.t("api.new_folder"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-folder"); } }
-                        IconButton { width: 28px; height: 28px; icon: "\u{e8a5}"; label: I18n.t("api.new_request"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-request"); } }
-                        IconButton { width: 28px; height: 28px; icon: "\u{e712}"; label: I18n.t("api.object_actions"); enabled: ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1; clicked => { ApiWorkbench.menu-x = 20; ApiWorkbench.menu-y = 88; objects.show(); } }
+                        IconButton { width: 28px; height: 28px; icon: Icons.add; label: I18n.t("api.new_folder"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-folder"); } }
+                        IconButton { width: 28px; height: 28px; icon: Icons.open; label: I18n.t("api.new_request"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-request"); } }
+                        IconButton { width: 28px; height: 28px; icon: Icons.more; label: I18n.t("api.object_actions"); enabled: ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1; clicked => { ApiWorkbench.menu-x = 20; ApiWorkbench.menu-y = 88; objects.show(); } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     browser := ScrollView {
@@ -352,9 +352,9 @@ export component ApiPage inherits Rectangle {
                 horizontal-stretch: 1;
                 HorizontalLayout {
                     height: 30px; spacing: 4px;
-                    IconButton { width: 28px; height: 28px; icon: "\u{e700}"; selected: root.tree-shown; label: I18n.t(root.tree-shown ? "api.hide_tree" : "api.show_tree"); clicked => { root.tree-shown = !root.tree-shown; } }
+                    IconButton { width: 28px; height: 28px; icon: Icons.menu; selected: root.tree-shown; label: I18n.t(root.tree-shown ? "api.hide_tree" : "api.show_tree"); clicked => { root.tree-shown = !root.tree-shown; } }
                     if ApiWorkbench.tabs.length > 1: IconButton {
-                        width: 28px; height: 28px; icon: "\u{e76b}"; label: I18n.t("api.previous_tab");
+                        width: 28px; height: 28px; icon: Icons.chevron-left; label: I18n.t("api.previous_tab");
                         enabled: tabs.content-x < 0px;
                         clicked => { tabs.content-x = min(0px, tabs.content-x + 154px); }
                     }
@@ -374,11 +374,11 @@ export component ApiPage inherits Rectangle {
                                 Label { x: 8px; width: parent.width - 12px; text: (tab.busy ? "… " : "") + tab.label; color: Theme.ink; }
                                 clicked => { ApiWorkbench.select-tab(index); }
                             }
-                            IconButton { x: parent.width - 28px; width: 28px; height: 28px; icon: "\u{e711}"; label: I18n.t("api.close_tab"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.close-tab(index); } }
+                            IconButton { x: parent.width - 28px; width: 28px; height: 28px; icon: Icons.close; label: I18n.t("api.close_tab"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.close-tab(index); } }
                         }
                     }
                     if ApiWorkbench.tabs.length > 1: IconButton {
-                        width: 28px; height: 28px; icon: "\u{e76c}"; label: I18n.t("api.next_tab");
+                        width: 28px; height: 28px; icon: Icons.chevron-right; label: I18n.t("api.next_tab");
                         enabled: tabs.content-x > tabs.visible-width - tabs.content-width;
                         clicked => { tabs.content-x = max(tabs.visible-width - tabs.content-width, tabs.content-x - 154px); }
                     }
@@ -393,7 +393,7 @@ export component ApiPage inherits Rectangle {
                     height: 32px; spacing: 6px;
                     Field { min-width: 80px; horizontal-stretch: 1; text <=> ApiWorkbench.request-name; read-only: ApiWorkbench.read-only; placeholder: I18n.t("api.request_name"); edited(value) => { ApiWorkbench.edit("request-name", value); } }
                     Select { width: 150px; label: I18n.t("api.folder"); model: ApiWorkbench.folders; current-index: ApiWorkbench.folder-index; enabled: !ApiWorkbench.read-only; selected(index) => { ApiWorkbench.edit("folder-index", "" + index); } }
-                    IconButton { width: 28px; height: 28px; icon: "\u{e890}"; selected: ApiWorkbench.reveal-secrets; label: I18n.t("api.reveal_secrets"); clicked => { ApiWorkbench.reveal-secrets = !ApiWorkbench.reveal-secrets; ApiWorkbench.edit("reveal-secrets", ApiWorkbench.reveal-secrets ? "true" : "false"); } }
+                    IconButton { width: 28px; height: 28px; icon: Icons.reveal; selected: ApiWorkbench.reveal-secrets; label: I18n.t("api.reveal_secrets"); clicked => { ApiWorkbench.reveal-secrets = !ApiWorkbench.reveal-secrets; ApiWorkbench.edit("reveal-secrets", ApiWorkbench.reveal-secrets ? "true" : "false"); } }
                 }
                 work := Rectangle {
                     vertical-stretch: 1;
@@ -485,7 +485,7 @@ export component ApiPage inherits Rectangle {
                                 height: 32px; spacing: 5px;
                                 Select { width: 118px; label: I18n.t("api.response"); model: ["Pretty", "Raw", I18n.t("api.headers"), "Image", "Hex"]; current-index: ApiWorkbench.response-view; selected(index) => { ApiWorkbench.edit("response-view", "" + index); } }
                                 Label { text: ApiWorkbench.status; horizontal-stretch: 1; min-width: 0px; font-size: Theme.type-caption; }
-                                IconButton { width: 28px; height: 28px; icon: "\u{e8c8}"; label: I18n.t("api.copy_response"); enabled: ApiWorkbench.response-text != ""; clicked => { ApiWorkbench.action("response-copy"); } }
+                                IconButton { width: 28px; height: 28px; icon: Icons.copy; label: I18n.t("api.copy_response"); enabled: ApiWorkbench.response-text != ""; clicked => { ApiWorkbench.action("response-copy"); } }
                             }
                             if ApiWorkbench.response-view != 3: ApiText {
                                 text: ApiWorkbench.response-text;

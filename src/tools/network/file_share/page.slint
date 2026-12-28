@@ -1,6 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Action, Button, Check, Field, HoverText, IconButton, Label, ModalBackdrop, Select, Surface } from "../../../ui/controls.slint";
+import { Icons } from "../../../ui/icons.slint";
 import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
 import { FileShare } from "model.slint";
 import { ShareEndpointItem } from "endpoint.slint";
@@ -168,14 +169,14 @@ export component FileSharePage inherits Rectangle {
                                 }
                                 IconButton {
                                     width: 28px; height: 28px;
-                                    icon: "\u{e70f}";
+                                    icon: Icons.edit;
                                     label: I18n.t("share.edit");
                                     enabled: root.editable || root.running;
                                     clicked => { FileShare.action("edit:" + row.id); }
                                 }
                                 IconButton {
                                     width: 28px; height: 28px;
-                                    icon: "\u{e74d}";
+                                    icon: Icons.delete;
                                     label: I18n.t("share.remove");
                                     enabled: FileShare.status != 1 && FileShare.status != 3;
                                     clicked => { FileShare.action("remove:" + row.id); }
@@ -582,7 +583,7 @@ export component FileSharePage inherits Rectangle {
                     IconButton {
                         width: 32px;
                         height: 32px;
-                        icon: "\u{e8b7}";
+                        icon: Icons.folder;
                         label: I18n.t("share.replace_path");
                         enabled: root.editable || root.running;
                         clicked => { FileShare.action("edit-choose-path"); }

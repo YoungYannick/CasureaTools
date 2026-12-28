@@ -344,7 +344,7 @@ component ImageParameters inherits Rectangle {
             if !root.option.same-directory: HorizontalLayout {
                 spacing: 5px; height: 32px;
                 Field { text: root.session.output-directory; read-only: true; placeholder: I18n.t("image.directory"); horizontal-stretch: 1; }
-                IconButton { width: 32px; height: 32px; icon: "\u{e8b7}"; label: I18n.t("image.directory"); enabled: !root.locked; clicked => { ImageBatch.directory(root.page-index); } }
+                IconButton { width: 32px; height: 32px; icon: Icons.folder; label: I18n.t("image.directory"); enabled: !root.locked; clicked => { ImageBatch.directory(root.page-index); } }
             }
             HorizontalLayout {
                 spacing: 8px; height: 32px;
@@ -410,7 +410,7 @@ export component ImageBatchPage inherits Rectangle {
                         selected(index) => { ImageBatch.layer(root.page-index, index); }
                     }
                     if root.session.source-format == 4 && root.session.layers.length > 0: IconButton {
-                        width: 28px; height: 28px; icon: "\u{e74e}"; label: I18n.t("image.extract"); enabled: !root.locked;
+                        width: 28px; height: 28px; icon: Icons.save; label: I18n.t("image.extract"); enabled: !root.locked;
                         clicked => { ImageBatch.extract(root.page-index); }
                     }
                 }
@@ -448,7 +448,7 @@ export component ImageBatchPage inherits Rectangle {
                 }
             }
             Button {
-                icon: "\u{e74e}"; text: I18n.t(root.session.saving ? "tool.busy" : "image.save");
+                icon: Icons.save; text: I18n.t(root.session.saving ? "tool.busy" : "image.save");
                 enabled: root.session.can-save && !root.locked;
                 clicked => { ImageBatch.save(root.page-index); }
             }

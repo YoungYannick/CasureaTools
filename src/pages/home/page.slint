@@ -224,6 +224,7 @@ export component HomePage inherits Rectangle {
         clicked => { root.copy(self.value); }
         right-clicked => { root.copy(self.title + "\u{9}" + self.value); }
     }
+    // 刷新与复制全部按钮与 84px 摘要卡同高，保留 38×36 特殊尺寸
     IconButton {
         x: parent.width - self.width;
         y: 0;

@@ -1,5 +1,5 @@
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Icon } from "../../../ui/icons.slint";
+import { Icon, Icons } from "../../../ui/icons.slint";
 import { Button, Field, Label, Panel, Select } from "../../../ui/controls.slint";
 import { ToolHeader } from "../../../ui/toolkit.slint";
 import { ResultLine } from "../results.slint";
@@ -78,7 +78,7 @@ export component TimestampPage inherits Rectangle {
                 }
                 Rectangle {
                     width: 30px;
-                    Icon { y: parent.height - 25px; text: "\u{e8ab}"; color: Theme.secondary; }
+                    Icon { y: parent.height - 25px; text: Icons.swap; color: Theme.secondary; }
                 }
                 VerticalLayout {
                     width: (parent.width - 58px) / 2;

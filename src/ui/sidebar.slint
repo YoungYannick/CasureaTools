@@ -258,6 +258,7 @@ export component Sidebar inherits Rectangle {
             selected: root.page.id == item.id;
             clicked => { root.navigate(item); }
         }
+        // 侧栏底部按钮宽度对齐图标列，保留 40/38×32 特殊尺寸
         Rectangle {
             height: 36px;
             IconButton {
