@@ -52,6 +52,18 @@ fn hover(menu: &TrayMenuWindow, x: f32, y: f32) {
     sync_size(menu);
 }
 
+fn move_pointer(menu: &TrayMenuWindow, x: f32, y: f32) {
+    menu.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(x, y),
+    });
+    slint::platform::update_timers_and_animations();
+}
+
+fn wait(millis: u64) {
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(millis));
+    slint::platform::update_timers_and_animations();
+}
+
 fn key(menu: &TrayMenuWindow, text: impl Into<SharedString>) {
     let text = text.into();
     menu.window()
@@ -261,6 +273,152 @@ pub(super) fn check() {
         "点击共享启停应关闭菜单并触发对应动作"
     );
     events.borrow_mut().clear();
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 95.);
+    assert_eq!(menu.get_menu_width(), 455.0);
+    move_pointer(&menu, 200., 127.);
+    wait(80);
+    assert_eq!(
+        menu.get_menu_width(),
+        455.0,
+        "安全三角内短暂经过不应切换二级菜单"
+    );
+    move_pointer(&menu, 300., 127.);
+    wait(250);
+    assert_eq!(
+        menu.get_menu_width(),
+        455.0,
+        "经过紫色区域后应保持原分类二级菜单"
+    );
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 95.);
+    move_pointer(&menu, 200., 127.);
+    wait(100);
+    assert_eq!(
+        menu.get_menu_width(),
+        455.0,
+        "安全三角停留未满阈值时不应切换二级菜单"
+    );
+    wait(120);
+    wait(200);
+    move_pointer(&menu, 300., 127.);
+    assert_eq!(
+        menu.get_menu_width(),
+        674.0,
+        "在紫色区域停留后应切换到新分类的二级菜单"
+    );
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 95.);
+    click(&menu, 200., 127.);
+    move_pointer(&menu, 300., 127.);
+    assert_eq!(
+        menu.get_menu_width(),
+        674.0,
+        "直接点击紫色区域内的一级选项应立即切换二级菜单"
+    );
+    events.borrow_mut().clear();
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 135.);
+    assert_eq!(menu.get_menu_width(), 455.0);
+    move_pointer(&menu, 220., 147.);
+    wait(80);
+    move_pointer(&menu, 300., 135.);
+    wait(250);
+    assert_eq!(
+        menu.get_menu_width(),
+        674.0,
+        "经过蓝色区域进入文件共享行应保留分类菜单并展开三级菜单"
+    );
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 135.);
+    move_pointer(&menu, 220., 147.);
+    wait(100);
+    assert_eq!(
+        menu.get_menu_width(),
+        455.0,
+        "蓝色区域停留未满阈值时不应关闭二级菜单"
+    );
+    wait(120);
+    assert_eq!(
+        menu.get_menu_width(),
+        236.0,
+        "在蓝色区域停留后应关闭当前二级菜单"
+    );
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 135.);
+    hover(&menu, 300., 127.);
+    assert_eq!(menu.get_menu_width(), 674.0);
+    move_pointer(&menu, 420., 160.);
+    wait(80);
+    move_pointer(&menu, 500., 160.);
+    wait(250);
+    assert_eq!(
+        menu.get_menu_width(),
+        674.0,
+        "经过三级菜单紫色区域进入三级菜单应保持展开"
+    );
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 135.);
+    hover(&menu, 300., 127.);
+    move_pointer(&menu, 420., 160.);
+    wait(100);
+    assert_eq!(
+        menu.get_menu_width(),
+        674.0,
+        "三级菜单紫色区域停留未满阈值时不应切换"
+    );
+    wait(120);
+    assert_eq!(
+        menu.get_menu_width(),
+        455.0,
+        "在三级菜单紫色区域停留后应切换到对应二级菜单项"
+    );
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 135.);
+    hover(&menu, 300., 127.);
+    move_pointer(&menu, 430., 190.);
+    wait(80);
+    move_pointer(&menu, 500., 190.);
+    wait(250);
+    assert_eq!(
+        menu.get_menu_width(),
+        674.0,
+        "经过三级菜单蓝色区域进入三级菜单应保持展开"
+    );
+
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 135.);
+    hover(&menu, 300., 127.);
+    move_pointer(&menu, 430., 190.);
+    wait(100);
+    assert_eq!(
+        menu.get_menu_width(),
+        674.0,
+        "三级菜单蓝色区域停留未满阈值时不应关闭"
+    );
+    wait(120);
+    assert_eq!(
+        menu.get_menu_width(),
+        455.0,
+        "在三级菜单蓝色区域停留后应关闭三级菜单"
+    );
 
     menu.invoke_reset();
     menu.set_submenu_left(true);

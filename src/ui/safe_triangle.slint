@@ -1,0 +1,111 @@
+// 安全三角与停留判定，供带悬浮子菜单的菜单复用
+export global SafeTriangle {
+    out property <duration> dwell: 200ms;
+
+    public pure function contains(
+        px: float, py: float,
+        ax: float, ay: float,
+        bx: float, by: float,
+        cx: float, cy: float
+    ) -> bool {
+        let d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+        let d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+        let d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+        let has-negative = (d1 < 0) || (d2 < 0) || (d3 < 0);
+        let has-positive = (d1 > 0) || (d2 > 0) || (d3 > 0);
+        return !(has-negative && has-positive);
+    }
+
+    public pure function near-edge-x(left: length, width: length, opens-left: bool) -> float {
+        return (opens-left ? left + width : left) / 1px;
+    }
+
+    public pure function contains-panel(
+        px: float, py: float,
+        ax: float, ay: float,
+        edge-x: float,
+        panel-y: length, panel-height: length
+    ) -> bool {
+        return self.contains(
+            px, py,
+            ax, ay,
+            edge-x, panel-y / 1px,
+            edge-x, (panel-y + panel-height) / 1px
+        );
+    }
+
+    public pure function inside-panel(
+        px: float, py: float,
+        left: length, top: length,
+        width: length, height: length
+    ) -> bool {
+        let x = left / 1px;
+        let y = top / 1px;
+        return px >= x && px <= x + width / 1px && py >= y && py <= y + height / 1px;
+    }
+}
+
+export component SafeTriangleHover inherits Rectangle {
+    in property <duration> dwell: SafeTriangle.dwell;
+    callback triggered(int, int, int);
+    private property <float> anchor-x: -1000;
+    private property <float> anchor-y: -1000;
+    private property <bool> anchored: false;
+    private property <int> pending-kind: 0;
+    private property <int> pending-column: 0;
+    private property <int> pending-index: 0;
+    width: 0px;
+    height: 0px;
+
+    public function set-anchor(x: float, y: float) {
+        root.anchor-x = x;
+        root.anchor-y = y;
+        root.anchored = true;
+        root.clear();
+    }
+    public function clear-anchor() {
+        root.anchored = false;
+        root.clear();
+    }
+    public function arm(kind: int, column: int, index: int) {
+        if (timer.running && root.pending-kind == kind && root.pending-column == column && root.pending-index == index) {
+            return;
+        }
+        root.pending-kind = kind;
+        root.pending-column = column;
+        root.pending-index = index;
+        if (timer.running) { timer.restart(); } else { timer.start(); }
+    }
+    public function clear() {
+        if (timer.running) { timer.stop(); }
+        root.pending-kind = 0;
+        root.pending-column = 0;
+        root.pending-index = 0;
+    }
+    public pure function in-panel-triangle(
+        px: float, py: float,
+        edge-x: float,
+        panel-y: length, panel-height: length
+    ) -> bool {
+        return root.anchored && SafeTriangle.contains-panel(
+            px, py,
+            root.anchor-x, root.anchor-y,
+            edge-x,
+            panel-y, panel-height
+        );
+    }
+    timer := Timer {
+        interval: root.dwell;
+        running: false;
+        triggered => {
+            self.stop();
+            let kind = root.pending-kind;
+            let column = root.pending-column;
+            let index = root.pending-index;
+            root.pending-kind = 0;
+            root.pending-column = 0;
+            root.pending-index = 0;
+            root.triggered(kind, column, index);
+        }
+    }
+}

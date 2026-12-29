@@ -490,6 +490,7 @@ CasureaTools/
 │   │   ├── icons.slint             系统图标字形与二维码路径图标
 │   │   ├── markdown.slint          公共 Markdown 显示模型与只读排版
 │   │   ├── models.slint            界面数据类型
+│   │   ├── safe_triangle.slint     菜单安全三角与悬停停留判定
 │   │   ├── search.slint            搜索浮层
 │   │   ├── sidebar.slint           侧边栏
 │   │   ├── theme.slint             主题色、动效时长和翻译绑定
@@ -523,7 +524,7 @@ CasureaTools/
 │   │   ├── units.rs                单位换算切换、清空、复制、错误与布局检查
 │   │   ├── color_picker.rs         颜色选择器、取色浮层与快捷键交互检查
 │   │   ├── tools.rs                工具页渲染与实时工具交互检查
-│   │   └── tray.rs                 托盘菜单主题、子菜单与键盘交互检查
+│   │   └── tray.rs                 托盘菜单主题、子菜单、安全三角与键盘交互检查
 │   ├── product.rs                  产品名称
 │   └── version.rs                  正式版本号校验
 ├── tests/
