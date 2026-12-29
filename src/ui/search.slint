@@ -12,6 +12,7 @@ export component SearchOverlay inherits Rectangle {
     callback query(string);
     callback navigate(NavPage);
     callback dismiss();
+    callback restart();
     private property <int> current: 0;
     private property <length> row-height: 38px;
     private property <int> capacity: clamp(floor((root.height * 0.82 - 126px) / root.row-height), 1, 10);
@@ -21,6 +22,7 @@ export component SearchOverlay inherits Rectangle {
         y: 0;
         width: Modal.width;
         height: Modal.height;
+        opacity: root.progress;
         background: Theme.overlay;
     }
     init => { editor.focus(); }
@@ -62,6 +64,10 @@ export component SearchOverlay inherits Rectangle {
             height: 52px;
             focus-on-tab-navigation: false;
             focus-on-click: false;
+            KeyBinding {
+                keys: @keys(Control + K);
+                activated => { root.restart(); }
+            }
             capture-key-pressed(event) => {
                 if (editor.preedit-text != "") { return reject; }
                 if (event.text == Key.Escape) { root.dismiss(); return accept; }

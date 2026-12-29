@@ -235,8 +235,25 @@ fn render_initial_pages_and_responsive_states_inner() {
     click(&app, 1245., 30.);
     assert!(app.get_busy());
     frame(&app, "home-refreshing", 90);
+    let opening_notice = snapshot_pixel(&app, 575, 675);
+    assert!(
+        opening_notice[0] > 20 && opening_notice[0] < 0xed,
+        "通知栏出现时应在 120ms 内淡入"
+    );
     frame(&app, "home-refresh-progress", 480);
     app.set_busy(false);
+    frame(&app, "home-notice-closing", 60);
+    let closing_notice = snapshot_pixel(&app, 575, 675);
+    assert!(
+        closing_notice[0] > 20 && closing_notice[0] < 0xed,
+        "通知栏关闭时应在 120ms 内淡出"
+    );
+    snapshot(&app, "home-notice-closed");
+    assert_eq!(
+        snapshot_pixel(&app, 575, 675),
+        [0, 0, 0, 255],
+        "通知栏关闭后不应残留"
+    );
 
     click(&app, 26., 692.);
     assert!(app.get_collapsed());
@@ -288,6 +305,12 @@ fn render_initial_pages_and_responsive_states_inner() {
     about::check(&app);
 
     app.set_theme(ThemeMode::Light);
+    app.window().request_redraw();
+    assert_eq!(
+        snapshot_pixel(&app, 230, 700),
+        [0xf8, 0xf8, 0xf8, 0xff],
+        "切换浅色主题后侧栏背景应立即更新"
+    );
     go(&app, "home");
     app.window().request_redraw();
     snapshot(&app, "home-light");
@@ -320,6 +343,7 @@ fn render_initial_pages_and_responsive_states_inner() {
         "settings",
         "Esc 关闭搜索框后不应切换页面"
     );
+    frame(&app, "search-closing", 60);
     open_search(&app);
     key(&app, Key::UpArrow);
     snapshot(&app, "search-last-zh-light");
@@ -333,9 +357,15 @@ fn render_initial_pages_and_responsive_states_inner() {
     assert_eq!(app.get_dialog(), Confirmation::None);
 
     go(&app, "home");
-    app.set_collapsed(true);
     app.set_theme(ThemeMode::Dark);
     app.set_pure_black(false);
+    app.window().request_redraw();
+    assert_eq!(
+        snapshot_pixel(&app, 230, 700),
+        [0x1c, 0x1c, 0x1c, 0xff],
+        "切换深色主题后侧栏背景应立即更新"
+    );
+    app.set_collapsed(true);
     app.window().set_size(slint::LogicalSize::new(
         Window::MIN_WIDTH as f32,
         Window::MIN_HEIGHT as f32,

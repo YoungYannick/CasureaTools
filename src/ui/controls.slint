@@ -70,8 +70,11 @@ export component PopupSurface inherits Surface {
 
 export component TipBubble inherits Rectangle {
     in property <string> text;
+    in property <bool> open: true;
     width: min(520px, hint.preferred-width + 20px);
     height: hint.preferred-height + 12px;
+    opacity: root.open ? 1 : 0;
+    animate opacity { duration: Theme.motion-fast; easing: ease-out; }
     border-width: 1px;
     border-radius: 4px;
     border-color: Theme.control;
@@ -185,8 +188,6 @@ export component Action inherits Rectangle {
     background: !enabled ? (primary ? Theme.hover : framed ? Theme.card : transparent)
         : primary ? Theme.ink : area.pressed || selected ? Theme.selected : hovered ? Theme.hover : framed ? Theme.card : transparent;
     opacity: enabled && primary && area.pressed ? 0.72 : enabled && primary && hovered ? 0.88 : 1;
-    animate background { duration: 120ms; easing: ease-in-out; }
-    animate border-color { duration: 120ms; easing: ease-in-out; }
     animate opacity { duration: 120ms; easing: ease-in-out; }
     accessible-role: button;
     accessible-label: label;
@@ -323,14 +324,13 @@ export component Switch inherits Action {
         border-width: 1px;
         border-color: root.checked ? Theme.ink : Theme.control;
         background: root.checked ? Theme.ink : Theme.card;
-        animate background, border-color { duration: 130ms; easing: ease-out; }
         Rectangle {
             x: root.checked ? 21px : 3px;
             width: 14px;
             height: 14px;
             border-radius: 7px;
             background: root.checked ? Theme.canvas : Theme.ink;
-            animate x, background { duration: 130ms; easing: ease-out; }
+            animate x { duration: 130ms; easing: ease-out; }
         }
     }
 }
@@ -401,7 +401,6 @@ export component Select inherits Rectangle {
         height: parent.height;
         border-color: selector.has-focus || root.popup-open ? Theme.ring : Theme.outline;
         background: area.has-hover ? Theme.hover : Theme.card;
-        animate border-color, background { duration: 110ms; easing: ease-out; }
         Label {
             x: 11px;
             width: parent.width - 39px;
@@ -546,7 +545,6 @@ export component Field inherits Surface {
     callback accepted(string);
     height: 32px;
     border-color: input.has-focus ? Theme.ring : Theme.outline;
-    animate border-color { duration: 110ms; }
     forward-focus: input;
     Label {
         x: 9px;
@@ -598,8 +596,6 @@ export component Check inherits Action {
         border-color: Theme.ring;
         background: !root.enabled ? transparent
             : root.down ? Theme.selected : root.hovered ? Theme.hover : transparent;
-        animate background { duration: 120ms; easing: ease-in-out; }
-        animate border-color { duration: 120ms; easing: ease-in-out; }
     }
     Rectangle {
         x: 4px;
@@ -609,7 +605,6 @@ export component Check inherits Action {
         border-width: 1px;
         border-color: root.checked ? Theme.ink : Theme.control;
         background: root.checked ? Theme.ink : Theme.canvas;
-        animate background { duration: 100ms; }
         Icon { visible: root.checked; text: Icons.check; font-size: 10px; color: Theme.canvas; }
     }
     caption := Label {

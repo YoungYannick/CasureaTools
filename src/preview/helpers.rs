@@ -93,7 +93,9 @@ pub(super) fn hover(app: &AppWindow, x: f32, y: f32) {
     app.window()
         .dispatch_event(WindowEvent::PointerMoved { position });
     slint::platform::update_timers_and_animations();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(600));
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(500));
+    slint::platform::update_timers_and_animations();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
     slint::platform::update_timers_and_animations();
 }
 
@@ -220,6 +222,18 @@ pub(super) fn app() -> AppWindow {
 
 pub(super) fn snapshot(app: &AppWindow, name: &str) {
     frame(app, name, 250);
+}
+
+pub(super) fn snapshot_pixel(app: &AppWindow, x: usize, y: usize) -> [u8; 4] {
+    let image = app.window().take_snapshot().expect("离屏快照未生成");
+    let offset = (y * image.width() as usize + x) * 4;
+    let bytes = image.as_bytes();
+    [
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ]
 }
 
 pub(super) fn frame(app: &AppWindow, name: &str, ms: u64) {

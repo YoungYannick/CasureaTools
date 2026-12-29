@@ -471,6 +471,14 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     app.window()
         .dispatch_event(slint::platform::WindowEvent::PointerMoved { position: neutral });
     slint::platform::update_timers_and_animations();
+    frame(app, "image-compress-tip-closing-zh-light", 60);
+    let closing_tip = app.window().take_snapshot().unwrap();
+    let closing_offset = (140 * closing_tip.width() as usize + 500) * 4;
+    let closing_border = closing_tip.as_bytes()[closing_offset];
+    assert!(
+        closing_border > 0x89 && closing_border < 0xfc,
+        "提示气泡关闭时应在 120ms 内淡出"
+    );
     language(app, 1);
     app.set_collapsed(true);
     app.set_theme(ThemeMode::Dark);

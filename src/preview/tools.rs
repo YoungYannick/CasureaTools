@@ -454,7 +454,9 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                         [0xfc, 0xfc, 0xfc, 0xff],
                         "详细日志字段悬浮后不应立即显示提示"
                     );
-                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(600));
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(500));
+                    slint::platform::update_timers_and_animations();
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
                     slint::platform::update_timers_and_animations();
                     let tip = app.window().take_snapshot().unwrap();
                     let hover_offset = 440 * tip.width() as usize * 4 + 690 * 4;

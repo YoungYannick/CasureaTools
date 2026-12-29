@@ -121,6 +121,13 @@ export component AppWindow inherits Window {
     private property <int> search-revision: 0;
     private property <float> search-progress;
     animate search-progress { enabled: search.is-open; duration: Theme.search-duration; easing: ease-out; }
+    private property <bool> search-is-open: search.is-open;
+    private property <string> notice-text: "";
+    private property <bool> notice-open: false;
+    private property <string> notice-source: root.status;
+    private property <string> tip-text: "";
+    private property <bool> tip-open: false;
+    private property <string> tip-source: TipOverlay.text;
     private property <float> page-progress: 1;
     private property <bool> entering-page;
     private property <string> previous-page;
@@ -137,11 +144,37 @@ export component AppWindow inherits Window {
             confirmation-close-timer.stop();
         }
     }
+    changed search-is-open => {
+        if (!self.search-is-open) {
+            search-close-timer.stop();
+            root.search-progress = 0;
+        }
+    }
+    changed notice-source => {
+        if (self.notice-source != "") {
+            root.notice-text = self.notice-source;
+            root.notice-open = true;
+        } else {
+            root.notice-open = false;
+        }
+    }
+    changed tip-source => {
+        if (self.tip-source != "") {
+            root.tip-text = self.tip-source;
+            root.tip-open = true;
+        } else {
+            root.tip-open = false;
+        }
+    }
     init => {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
         Modal.left = sidebar-width;
         Modal.width = root.width - sidebar-width;
         Modal.height = root.height;
+        root.notice-text = root.status;
+        root.notice-open = root.status != "";
+        root.tip-text = TipOverlay.text;
+        root.tip-open = TipOverlay.text != "";
     }
     title: product-name;
     icon: @image-url("../../assets/icons/app-mark.png");
@@ -175,14 +208,24 @@ export component AppWindow inherits Window {
         }
     }
     function show-search() {
-        if (root.dialog == Confirmation.none && !search.is-open) {
+        if (root.dialog == Confirmation.none) {
             TipOverlay.text = "";
             root.query("");
             root.search-revision += 1;
-            root.search-progress = 0;
-            search.show();
-            root.search-progress = 1;
+            search-close-timer.stop();
+            if (search.is-open) {
+                root.search-progress = 1;
+            } else {
+                root.search-progress = 0;
+                search.show();
+                root.search-progress = 1;
+            }
         }
+    }
+    function close-search() {
+        if (!search.is-open) { return; }
+        root.search-progress = 0;
+        if (search-close-timer.running) { search-close-timer.restart(); } else { search-close-timer.start(); }
     }
     function confirm-action(action: Confirmation) {
         root.dialog = Confirmation.none;
@@ -319,23 +362,27 @@ export component AppWindow inherits Window {
     }
     private property <string> status: home.visible && root.busy && root.rows.length > 0
         ? I18n.t("notice.refreshing") : root.notice;
-    if root.status != "": Rectangle {
+    Rectangle {
         width: min(message.preferred-width + 36px, root.width - 50px);
         height: message.preferred-height + 20px;
-        y: root.height - self.height - 22px;
+        y: root.height - self.height - 22px + (root.notice-open ? 0px : 8px);
+        opacity: root.notice-open ? 1 : 0;
+        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
+        animate y { duration: Theme.motion-fast; easing: ease-out; }
         background: Theme.ink;
         border-radius: 6px;
         message := Text {
             width: parent.width - 36px;
-            text: root.status;
+            text: root.notice-text;
             wrap: word-wrap;
             color: Theme.canvas;
         }
     }
-    if TipOverlay.text != "" : TipBubble {
+    tip := TipBubble {
         x: clamp(TipOverlay.x, 8px, max(8px, root.width - self.width - 8px));
         y: clamp(TipOverlay.y + 20px, 8px, max(8px, root.height - self.height - 8px));
-        text: TipOverlay.text;
+        text: root.tip-text;
+        open: root.tip-open;
     }
     search := PopupWindow {
         x: 0;
@@ -349,14 +396,20 @@ export component AppWindow inherits Window {
             results: root.results;
             reset-revision: root.search-revision;
             query(text) => { root.query(text); }
-            navigate(id) => { search.close(); root.navigate(id); }
-            dismiss => { search.close(); }
+            navigate(id) => { root.close-search(); root.navigate(id); }
+            dismiss => { root.close-search(); }
+            restart => { root.show-search(); }
         }
+    }
+    search-close-timer := Timer {
+        interval: Theme.search-duration;
+        running: false;
+        triggered => { self.stop(); search.close(); }
     }
     changed dialog => {
         TipOverlay.text = "";
         if (root.dialog != Confirmation.none) {
-            if (search.is-open) { search.close(); }
+            if (search.is-open) { root.close-search(); }
             if (!confirmation.is-open) {
                 root.show-confirmation();
             } else {

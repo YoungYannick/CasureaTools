@@ -223,7 +223,6 @@ export component Sidebar inherits Rectangle {
     width: collapsed ? SidebarMetrics.collapsed-width : SidebarMetrics.expanded-width;
     background: Theme.sidebar;
     animate width { duration: Theme.sidebar-duration; easing: ease-in-out; }
-    animate background { duration: 140ms; easing: ease-in-out; }
     Rectangle {
         x: parent.width - 1px;
         width: 1px;

@@ -139,7 +139,6 @@ export component Editor inherits Surface {
     vertical-stretch: 1;
     background: Theme.canvas;
     border-color: input.has-focus ? Theme.ring : Theme.outline;
-    animate border-color { duration: 120ms; }
     forward-focus: input;
     changed can-wrap => {
         if !root.can-wrap && root.wrapping { Tools.notice(I18n.t("editor.long")); }

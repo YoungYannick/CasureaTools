@@ -24,7 +24,6 @@ component TrayMenuRow inherits Rectangle {
     height: 32px;
     border-radius: 5px;
     background: root.selected ? Theme.selected : (area.has-hover && root.enabled ? Theme.hover : transparent);
-    animate background { duration: 120ms; easing: ease-in-out; }
     Label {
         x: 10px;
         width: parent.width - (root.submenu ? 34px : 20px);
