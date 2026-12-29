@@ -17,6 +17,22 @@ component FormatButton inherits Button {
 export component MarkdownPage inherits Rectangle {
     private property <bool> extras-open;
     private property <bool> format-open;
+    private property <bool> format-shown: root.format-open && MarkdownTool.view != 2;
+    private property <bool> extras-shown: root.extras-open && root.format-shown && (MarkdownTool.forum || MarkdownTool.ansi);
+    private property <float> format-progress: root.format-shown ? 1 : 0;
+    private property <float> extras-progress: root.extras-shown ? 1 : 0;
+    private property <float> edit-progress: MarkdownTool.view == 1 ? 1 : 0;
+    private property <float> preview-only-progress: MarkdownTool.view == 2 ? 1 : 0;
+    private property <float> source-progress: MarkdownTool.view != 2 ? 1 : 0;
+    private property <float> preview-progress: MarkdownTool.view != 1 ? 1 : 0;
+    private property <float> split-progress: MarkdownTool.view == 0 ? 1 : 0;
+    animate format-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate extras-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate edit-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate preview-only-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate source-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate preview-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate split-progress { duration: Theme.motion-fast; easing: ease-out; }
     private property <int> selection-anchor;
     private property <int> selection-cursor;
     private property <float> split: 0.5;
@@ -163,7 +179,7 @@ export component MarkdownPage inherits Rectangle {
         }
     }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.markdown");
             Surface {
@@ -221,6 +237,7 @@ export component MarkdownPage inherits Rectangle {
                 clicked => { MarkdownTool.export(); }
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             height: 32px;
             spacing: 12px;
@@ -255,11 +272,19 @@ export component MarkdownPage inherits Rectangle {
                 clicked => { root.split = 0.5; }
             }
         }
-        if root.format-open && MarkdownTool.view != 2: HorizontalLayout {
-            height: 32px;
-            spacing: 3px;
-            cross-axis-alignment: center;
-            FormatButton { text: "H"; tip: I18n.t("markdown.insert_heading"); clicked => { root.insert(0); } }
+        Rectangle { height: 8px; }
+        if root.format-shown || root.format-progress > 0 : Rectangle {
+            height: 32px * root.format-progress;
+            opacity: root.format-progress;
+            clip: true;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 32px;
+                spacing: 3px;
+                cross-axis-alignment: center;
+                FormatButton { text: "H"; tip: I18n.t("markdown.insert_heading"); clicked => { root.insert(0); } }
             FormatButton { text: "B"; tip: I18n.t("markdown.insert_bold"); clicked => { root.insert(1); } }
             FormatButton { text: "I"; tip: I18n.t("markdown.insert_italic"); clicked => { root.insert(2); } }
             FormatButton { text: "S"; tip: I18n.t("markdown.insert_strike"); clicked => { root.insert(3); } }
@@ -281,43 +306,57 @@ export component MarkdownPage inherits Rectangle {
                     );
                 }
             }
-            FormatButton { text: "―"; tip: I18n.t("markdown.insert_rule"); clicked => { root.insert(12); } }
-            if MarkdownTool.forum || MarkdownTool.ansi: Button {
-                text: "+";
-                selected: root.extras-open;
-                tip: I18n.t("markdown.insert_more");
-                clicked => { root.extras-open = !root.extras-open; }
+                FormatButton { text: "―"; tip: I18n.t("markdown.insert_rule"); clicked => { root.insert(12); } }
+                if MarkdownTool.forum || MarkdownTool.ansi: Button {
+                    text: "+";
+                    selected: root.extras-open;
+                    tip: I18n.t("markdown.insert_more");
+                    clicked => { root.extras-open = !root.extras-open; }
+                }
             }
         }
-        if root.extras-open && root.format-open && MarkdownTool.view != 2 && (MarkdownTool.forum || MarkdownTool.ansi): HorizontalLayout {
-            height: 32px;
-            spacing: 5px;
-            cross-axis-alignment: center;
-            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_note"); clicked => { root.insert(13); } }
-            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_tip"); clicked => { root.insert(14); } }
-            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_important"); clicked => { root.insert(15); } }
-            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_warning"); clicked => { root.insert(16); } }
-            if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_critical"); clicked => { root.insert(17); } }
-            if MarkdownTool.forum: Button { text: I18n.t("markdown.details"); clicked => { root.insert(18); } }
-            if MarkdownTool.forum: Button { text: I18n.t("markdown.tabs"); clicked => { root.insert(19); } }
-            if MarkdownTool.ansi: Button { text: "ANSI"; clicked => { root.insert(20); } }
-            Label {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                text: I18n.t("markdown.extension_templates");
-                color: Theme.secondary;
-                font-size: Theme.type-caption;
+        Rectangle { height: 8px * root.format-progress; }
+        if root.extras-shown || root.extras-progress > 0 : Rectangle {
+            height: 32px * root.extras-progress;
+            opacity: root.extras-progress;
+            clip: true;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 32px;
+                spacing: 5px;
+                cross-axis-alignment: center;
+                if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_note"); clicked => { root.insert(13); } }
+                if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_tip"); clicked => { root.insert(14); } }
+                if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_important"); clicked => { root.insert(15); } }
+                if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_warning"); clicked => { root.insert(16); } }
+                if MarkdownTool.forum: Button { text: I18n.t("markdown.callout_critical"); clicked => { root.insert(17); } }
+                if MarkdownTool.forum: Button { text: I18n.t("markdown.details"); clicked => { root.insert(18); } }
+                if MarkdownTool.forum: Button { text: I18n.t("markdown.tabs"); clicked => { root.insert(19); } }
+                if MarkdownTool.ansi: Button { text: "ANSI"; clicked => { root.insert(20); } }
+                Label {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: I18n.t("markdown.extension_templates");
+                    color: Theme.secondary;
+                    font-size: Theme.type-caption;
+                }
             }
         }
+        Rectangle { height: 8px * root.extras-progress; }
         work := Rectangle {
             vertical-stretch: 1;
             min-height: 180px;
             source := Editor {
-                visible: MarkdownTool.view != 2;
+                visible: MarkdownTool.view != 2 || root.source-progress > 0;
+                opacity: root.source-progress;
+                clip: true;
                 x: 0;
                 y: 0;
-                width: MarkdownTool.view == 1 ? parent.width
-                    : max(1px, (parent.width - Tools.pane-gap) * root.split);
+                width: max(0px, root.edit-progress * parent.width
+                    + (1 - root.edit-progress) * (1 - root.preview-only-progress)
+                        * max(1px, (parent.width - Tools.pane-gap) * root.split));
                 height: parent.height;
                 title: I18n.t("markdown.editor");
                 slot-id: "markdown";
@@ -340,7 +379,9 @@ export component MarkdownPage inherits Rectangle {
                     root.selection-cursor = cursor;
                 }
             }
-            if MarkdownTool.view == 0: Rectangle {
+            Rectangle {
+                visible: MarkdownTool.view == 0 || root.split-progress > 0;
+                opacity: root.split-progress;
                 x: source.width;
                 width: Tools.pane-gap;
                 height: parent.height;
@@ -382,10 +423,12 @@ export component MarkdownPage inherits Rectangle {
                 }
             }
             Surface {
-                visible: MarkdownTool.view != 1;
-                x: MarkdownTool.view == 2 ? 0px : source.width + Tools.pane-gap;
+                visible: MarkdownTool.view != 1 || root.preview-progress > 0;
+                opacity: root.preview-progress;
+                clip: true;
+                x: source.width + (1 - root.preview-only-progress) * Tools.pane-gap;
                 y: 0;
-                width: MarkdownTool.view == 2 ? parent.width : max(1px, parent.width - source.width - Tools.pane-gap);
+                width: max(0px, parent.width - source.width - (1 - root.preview-only-progress) * Tools.pane-gap);
                 height: parent.height;
                 if MarkdownTool.blocks.length == 0 && !wait.show: Label {
                     width: parent.width;

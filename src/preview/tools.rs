@@ -242,8 +242,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                 inspector.set_has_selection(true);
             }
             if file_share {
-                app.window().request_redraw();
-                capture(app, &name);
+                frame(app, &name, 250);
                 if variant == "zh-light" {
                     let neutral = slint::LogicalPosition::new(760., 300.);
                     click(app, 370., 512.);
@@ -503,8 +502,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
             if markdown && variant == "zh-light" {
                 let state = app.global::<crate::MarkdownTool>();
                 state.set_view(2);
-                app.window().request_redraw();
-                capture(app, "markdown-preview-zh-light");
+                frame(app, "markdown-preview-zh-light", 160);
                 state.set_view(0);
             }
             if window_info {

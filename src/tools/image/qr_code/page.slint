@@ -75,8 +75,19 @@ component TextArea inherits Surface {
 }
 
 export component QrCodePage inherits Rectangle {
+    private property <bool> result-shown: QrCode.recognizing || QrCode.result-error != "" || QrCode.has-result;
+    private property <float> recognize-progress: QrCode.mode == 1 ? 1 : 0;
+    private property <float> preview-progress: QrCode.has-preview ? 1 : 0;
+    private property <float> source-progress: QrCode.has-source ? 1 : 0;
+    private property <float> result-progress: root.result-shown ? 1 : 0;
+    private property <float> message-progress: QrCode.message != "" ? 1 : 0;
+    animate recognize-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate preview-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate source-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate result-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate message-progress { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.qr_code");
             Surface {
@@ -134,13 +145,23 @@ export component QrCodePage inherits Rectangle {
                 clicked => { QrCode.copy(QrCode.result-text); }
             }
         }
-        if QrCode.mode == 0: HorizontalLayout {
+        Rectangle { height: 8px; }
+        Rectangle {
             vertical-stretch: 1;
+        HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            visible: QrCode.mode == 0 || root.recognize-progress < 1;
+            opacity: 1 - root.recognize-progress;
             spacing: 12px;
             Panel {
                 horizontal-stretch: 1;
                 title: I18n.t("qr.preview");
-                if QrCode.has-preview: VerticalLayout {
+                VerticalLayout {
+                    visible: QrCode.has-preview || root.preview-progress > 0;
+                    opacity: root.preview-progress;
                     padding: 16px;
                     spacing: 8px;
                     alignment: center;
@@ -161,7 +182,9 @@ export component QrCodePage inherits Rectangle {
                         horizontal-alignment: center;
                     }
                 }
-                if !QrCode.has-preview: Label {
+                Label {
+                    visible: !QrCode.has-preview || root.preview-progress < 1;
+                    opacity: 1 - root.preview-progress;
                     width: parent.width;
                     height: parent.height;
                     text: I18n.t("qr.empty_preview");
@@ -274,12 +297,19 @@ export component QrCodePage inherits Rectangle {
                 }
             }
         }
-        if QrCode.mode == 1: HorizontalLayout {
-            vertical-stretch: 1;
+        HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            visible: QrCode.mode == 1 || root.recognize-progress > 0;
+            opacity: root.recognize-progress;
             spacing: 12px;
             Surface {
                 horizontal-stretch: 1;
-                if QrCode.has-source: Image {
+                Image {
+                    visible: QrCode.has-source || root.source-progress > 0;
+                    opacity: root.source-progress;
                     x: 12px;
                     y: 12px;
                     width: parent.width - 24px;
@@ -288,7 +318,9 @@ export component QrCodePage inherits Rectangle {
                     image-fit: contain;
                     accessible-label: I18n.t("qr.source_image");
                 }
-                if !QrCode.has-source: Label {
+                Label {
+                    visible: !QrCode.has-source || root.source-progress < 1;
+                    opacity: 1 - root.source-progress;
                     width: parent.width;
                     height: parent.height;
                     text: I18n.t("qr.drop_image");
@@ -300,7 +332,9 @@ export component QrCodePage inherits Rectangle {
             Panel {
                 width: 420px;
                 title: I18n.t("qr.result");
-                if QrCode.recognizing || QrCode.result-error != "" || QrCode.has-result: result-scroll := ScrollView {
+                result-scroll := ScrollView {
+                    visible: root.result-shown || root.result-progress > 0;
+                    opacity: root.result-progress;
                     content-width: self.visible-width;
                     horizontal-scrollbar-policy: always-off;
                     content-height: max(self.visible-height, result.preferred-height + 16px);
@@ -383,7 +417,9 @@ export component QrCodePage inherits Rectangle {
                         }
                     }
                 }
-                if !QrCode.recognizing && QrCode.result-error == "" && !QrCode.has-result: Label {
+                Label {
+                    visible: !root.result-shown || root.result-progress < 1;
+                    opacity: 1 - root.result-progress;
                     width: parent.width;
                     height: parent.height;
                     text: I18n.t("qr.result_empty");
@@ -394,15 +430,25 @@ export component QrCodePage inherits Rectangle {
                 }
             }
         }
-        if QrCode.message != "": HorizontalLayout {
-            height: 22px;
-            spacing: 12px;
-            Label {
-                horizontal-stretch: 1;
-                text: QrCode.message;
-                color: Theme.body;
-                font-size: Theme.type-caption;
-                horizontal-alignment: left;
+        }
+        Rectangle { height: 8px * root.message-progress; }
+        if QrCode.message != "" || root.message-progress > 0 : Rectangle {
+            height: 22px * root.message-progress;
+            opacity: root.message-progress;
+            clip: true;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 22px;
+                spacing: 12px;
+                Label {
+                    horizontal-stretch: 1;
+                    text: QrCode.message;
+                    color: Theme.body;
+                    font-size: Theme.type-caption;
+                    horizontal-alignment: left;
+                }
             }
         }
     }

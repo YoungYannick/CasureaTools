@@ -14,6 +14,14 @@ export component FileSharePage inherits Rectangle {
     private property <bool> running: FileShare.status == 2;
     private property <bool> showing-stop: FileShare.status == 2 || FileShare.status == 3;
     private property <bool> can-toggle: FileShare.status == 0 || FileShare.status == 2 || FileShare.status == 4;
+    private property <float> shares-progress: FileShare.shares.length > 0 ? 1 : 0;
+    private property <float> endpoint-progress: FileShare.endpoint-rows.length > 0 ? 1 : 0;
+    private property <float> transfers-progress: FileShare.transfers.length > 0 ? 1 : 0;
+    private property <float> logs-progress: FileShare.request-logs.length > 0 ? 1 : 0;
+    animate shares-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate endpoint-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate transfers-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate logs-progress { duration: Theme.motion-fast; easing: ease-out; }
     private property <[float]> log-manual-widths;
     private property <[float]> log-column-widths:
         root.log-manual-widths.length > 0 ? root.log-manual-widths
@@ -44,7 +52,7 @@ export component FileSharePage inherits Rectangle {
         triggered => { FileShare.action("tick"); }
     }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.file_share");
             Label { width: 58px; text: I18n.t("share.port"); color: Theme.secondary; }
@@ -81,6 +89,7 @@ export component FileSharePage inherits Rectangle {
                 }
             }
         }
+        Rectangle { height: 8px; }
 
         Surface {
             min-height: 128px;
@@ -124,19 +133,27 @@ export component FileSharePage inherits Rectangle {
                     Label { width: 44px; text: I18n.t("share.kind"); color: Theme.secondary; font-size: Theme.type-caption; }
                     Label { width: 72px; text: I18n.t("share.status"); color: Theme.secondary; font-size: Theme.type-caption; }
                 }
-                if FileShare.shares.length == 0 : Rectangle {
+                Rectangle {
                     vertical-stretch: 1;
-                    Label {
-                        width: parent.width;
-                        height: parent.height;
-                        text: I18n.t("share.empty");
-                        color: Theme.muted;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    Rectangle {
+                        visible: FileShare.shares.length == 0 || root.shares-progress < 1;
+                        opacity: 1 - root.shares-progress;
+                        x: 0px; y: 0px;
+                        width: parent.width; height: parent.height;
+                        Label {
+                            width: parent.width;
+                            height: parent.height;
+                            text: I18n.t("share.empty");
+                            color: Theme.muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
-                }
-                if FileShare.shares.length > 0 : list := ListView {
-                        vertical-stretch: 1;
+                    list := ListView {
+                        visible: FileShare.shares.length > 0 || root.shares-progress > 0;
+                        opacity: root.shares-progress;
+                        x: 0px; y: 0px;
+                        width: parent.width; height: parent.height;
                         content-width: self.visible-width;
                         horizontal-scrollbar-policy: always-off;
                         for row[index] in FileShare.shares: Rectangle {
@@ -186,26 +203,38 @@ export component FileSharePage inherits Rectangle {
                             }
                             Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: Theme.divider; }
                         }
+                    }
                 }
             }
         }
+        Rectangle { height: 8px; }
 
-        if FileShare.endpoint-rows.length > 0 : VerticalLayout {
+        if FileShare.endpoint-rows.length > 0 || root.endpoint-progress > 0 : Rectangle {
+            opacity: root.endpoint-progress;
+            clip: true;
+            height: FileShare.endpoint-rows.length * 24px * root.endpoint-progress;
             vertical-stretch: 0;
-            spacing: 0px;
-            for row in FileShare.endpoint-rows : HorizontalLayout {
-                height: 24px;
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: FileShare.endpoint-rows.length * 24px;
                 spacing: 0px;
-                ShareEndpointItem {
-                    endpoint: row.first;
-                    horizontal-stretch: 1;
-                }
-                if row.has-second : ShareEndpointItem {
-                    endpoint: row.second;
-                    horizontal-stretch: 1;
+                for row in FileShare.endpoint-rows : HorizontalLayout {
+                    height: 24px;
+                    spacing: 0px;
+                    ShareEndpointItem {
+                        endpoint: row.first;
+                        horizontal-stretch: 1;
+                    }
+                    if row.has-second : ShareEndpointItem {
+                        endpoint: row.second;
+                        horizontal-stretch: 1;
+                    }
                 }
             }
         }
+        Rectangle { height: 8px * root.endpoint-progress; }
 
         Surface {
             min-height: 124px;
@@ -282,7 +311,8 @@ export component FileSharePage inherits Rectangle {
                     }
                 }
                 transfers := ListView {
-                    visible: FileShare.transfers.length > 0;
+                    visible: FileShare.transfers.length > 0 || root.transfers-progress > 0;
+                    opacity: root.transfers-progress;
                     vertical-stretch: 1;
                     content-width: max(self.visible-width, transfer-headings.width + 26px);
                     private property <length> left-limit: self.visible-width - self.content-width;
@@ -331,7 +361,9 @@ export component FileSharePage inherits Rectangle {
                     }
                 }
             }
-            if FileShare.transfers.length == 0: Label {
+            Label {
+                visible: FileShare.transfers.length == 0 || root.transfers-progress < 1;
+                opacity: 1 - root.transfers-progress;
                 y: 65px;
                 width: parent.width;
                 height: parent.height - 65px;
@@ -340,6 +372,7 @@ export component FileSharePage inherits Rectangle {
                 horizontal-alignment: center;
             }
         }
+        Rectangle { height: 8px; }
         Surface {
             min-height: 150px;
             preferred-height: root.height < 650px ? 160px : 200px;
@@ -486,7 +519,8 @@ export component FileSharePage inherits Rectangle {
                     }
                 }
                 log-list := ListView {
-                    visible: FileShare.request-logs.length > 0;
+                    visible: FileShare.request-logs.length > 0 || root.logs-progress > 0;
+                    opacity: root.logs-progress;
                     vertical-stretch: 1;
                     content-width: max(self.visible-width, log-headings.width + 24px);
                     private property <length> left-limit: self.visible-width - self.content-width;
@@ -538,7 +572,9 @@ export component FileSharePage inherits Rectangle {
                     }
                 }
             }
-            if FileShare.request-logs.length == 0: Label {
+            Label {
+                visible: FileShare.request-logs.length == 0 || root.logs-progress < 1;
+                opacity: 1 - root.logs-progress;
                 y: 96px;
                 width: parent.width;
                 height: parent.height - 96px;
@@ -547,6 +583,7 @@ export component FileSharePage inherits Rectangle {
                 horizontal-alignment: center;
             }
         }
+        Rectangle { height: 8px; }
         Label {
             height: 22px;
             text: FileShare.message;

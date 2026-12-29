@@ -13,6 +13,7 @@ mod file_share;
 mod helpers;
 mod images;
 mod jwt;
+mod layout;
 mod markdown;
 mod motion;
 mod network;
@@ -440,6 +441,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     regex::check(&app, &jobs);
     structured::check(&app, &jobs);
     motion::check(&app, &jobs);
+    layout::check(&app, &jobs);
     tray::check();
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));

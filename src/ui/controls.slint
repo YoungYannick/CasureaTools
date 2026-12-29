@@ -68,6 +68,24 @@ export component PopupSurface inherits Surface {
     }
 }
 
+// 折叠区域：progress 变化时按进度过渡高度与透明度，收起后退出布局
+export component Collapse inherits Rectangle {
+    in-out property <float> progress: 1;
+    in property <length> row-height: 0px;
+    in property <length> spacing: 0px;
+    height: (root.row-height > 0px ? root.row-height : content.preferred-height) * root.progress;
+    opacity: root.progress;
+    clip: true;
+    content := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.row-height > 0px ? root.row-height : self.preferred-height;
+        spacing: root.spacing;
+        @children
+    }
+}
+
 export component TipBubble inherits Rectangle {
     in property <string> text;
     in property <bool> open: true;

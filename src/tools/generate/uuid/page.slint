@@ -1,5 +1,5 @@
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Check, Field, Label, Select } from "../../../ui/controls.slint";
+import { Check, Collapse, Field, Label, Select } from "../../../ui/controls.slint";
 import { Tools } from "../../../ui/toolkit.slint";
 import { Amount, Generator } from "../results.slint";
 
@@ -23,7 +23,12 @@ export global UuidTool {
 }
 
 export component UuidPage inherits Rectangle {
+    private property <float> v5-progress: UuidTool.version == 1 ? 1 : 0;
+    private property <float> v4-progress: UuidTool.version != 1 ? 1 : 0;
+    animate v5-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate v4-progress { duration: Theme.motion-fast; easing: ease-out; }
     Generator {
+        options-spacing: 0px;
         title: I18n.t("nav.uuid");
         rows: UuidTool.rows;
         error: UuidTool.error;
@@ -42,7 +47,9 @@ export component UuidPage inherits Rectangle {
                 selected(index) => { UuidTool.version = index; UuidTool.reset(); }
             }
         }
-        if UuidTool.version == 1: VerticalLayout {
+        Rectangle { height: 12px; }
+        if UuidTool.version == 1 || root.v5-progress > 0 : Collapse {
+            progress: root.v5-progress;
             spacing: 4px;
             Label { height: 22px; text: I18n.t("uuid.namespace"); }
             Field { text <=> UuidTool.namespace; edited(_) => { UuidTool.reset(); } }
@@ -55,12 +62,18 @@ export component UuidPage inherits Rectangle {
             Label { height: 22px; text: I18n.t("uuid.name"); }
             Field { text <=> UuidTool.name; edited(_) => { UuidTool.reset(); } }
         }
-        if UuidTool.version != 1: Amount {
-            label: I18n.t("tool.count");
-            maximum: UuidTool.max-count;
-            value <=> UuidTool.count;
-            edited => { UuidTool.reset(); }
+        Rectangle { height: 12px * root.v5-progress; }
+        if UuidTool.version != 1 || root.v4-progress > 0 : Collapse {
+            progress: root.v4-progress;
+            row-height: 58px;
+            Amount {
+                label: I18n.t("tool.count");
+                maximum: UuidTool.max-count;
+                value <=> UuidTool.count;
+                edited => { UuidTool.reset(); }
+            }
         }
+        Rectangle { height: 12px * root.v4-progress; }
         VerticalLayout {
             spacing: 4px;
             Check { text: I18n.t("uuid.hyphens"); checked <=> UuidTool.hyphens; toggled(_) => { Tools.settings(); } }

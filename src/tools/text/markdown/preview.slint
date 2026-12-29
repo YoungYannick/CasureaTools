@@ -242,8 +242,7 @@ export component PreviewBlock inherits Rectangle {
                 - MarkdownTool.ansi-line-starts[root.block.line-start + line];
         }
     }
-    private property <length> content-height: root.editing ? root.edit-height
-        : root.block.kind == 5 ? 17px
+    private property <length> rendered-height: root.block.kind == 5 ? 17px
         : root.block.kind == 7 || root.block.kind == 8 || root.block.kind == 9 ? 34px
         : root.block.kind == 11 ? 32px
         : root.block.kind == 12 ? max(38px, ansi-measure.preferred-height)
@@ -255,6 +254,10 @@ export component PreviewBlock inherits Rectangle {
         : root.block.kind == 0 || root.block.kind == 3 || root.block.kind == 4
             ? max(24px, measure.preferred-height)
         : max(28px, measure.preferred-height);
+    private property <float> edit-progress: root.editing ? 1 : 0;
+    animate edit-progress { duration: Theme.motion-fast; easing: ease-out; }
+    private property <length> content-height: root.rendered-height
+        + (root.edit-height - root.rendered-height) * root.edit-progress;
     private property <length> block-height: root.content-height
         + (root.block.grouped && !root.group-header ? 14px : 0px);
     private property <bool> trailing-gap: (!root.block.grouped || root.block.group-last)
@@ -732,7 +735,8 @@ export component PreviewBlock inherits Rectangle {
         }
     }
     edit-shell := Rectangle {
-        visible: root.editing;
+        visible: root.editing || root.edit-progress > 0;
+        opacity: root.edit-progress;
         x: 0;
         y: 0;
         width: parent.width;

@@ -39,8 +39,18 @@ export global ImageExif {
 export component ExifPage inherits Rectangle {
     private property <bool> idle: !ImageExif.loading && !ImageExif.busy && !ImageExif.saving;
     private property <bool> can-process: root.idle && ImageExif.can-clear;
+    private property <float> image-progress: ImageExif.has-image ? 1 : 0;
+    private property <float> result-progress: ImageExif.has-result ? 1 : 0;
+    private property <float> rows-progress: ImageExif.rows.length > 0 ? 1 : 0;
+    private property <float> message-progress: ImageExif.message != "" ? 1 : 0;
+    private property <length> result-height: ImageExif.result-path != "" ? 130px : 108px;
+    animate image-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate result-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate rows-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate message-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate result-height { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.image_exif");
             Button {
@@ -66,16 +76,19 @@ export component ExifPage inherits Rectangle {
                 clicked => { ImageExif.process(); }
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             vertical-stretch: 1;
             spacing: 12px;
             VerticalLayout {
                 horizontal-stretch: 1;
                 min-width: 0px;
-                spacing: 8px;
+                spacing: 0px;
                 Surface {
                     vertical-stretch: 1;
-                    if ImageExif.has-image: Image {
+                    Image {
+                        visible: ImageExif.has-image || root.image-progress > 0;
+                        opacity: root.image-progress;
                         x: 12px;
                         y: 12px;
                         width: parent.width - 24px;
@@ -84,7 +97,9 @@ export component ExifPage inherits Rectangle {
                         image-fit: contain;
                         accessible-label: ImageExif.file-name;
                     }
-                    if !ImageExif.has-image: Label {
+                    Label {
+                        visible: !ImageExif.has-image || root.image-progress < 1;
+                        opacity: 1 - root.image-progress;
                         width: parent.width;
                         height: parent.height;
                         text: ImageExif.loading ? I18n.t("tool.busy") : I18n.t("exif.drop_image");
@@ -93,25 +108,37 @@ export component ExifPage inherits Rectangle {
                         vertical-alignment: center;
                     }
                 }
-                if ImageExif.has-image: HorizontalLayout {
-                    height: 22px;
-                    spacing: 10px;
-                    Label {
-                        text: ImageExif.file-info;
-                        color: Theme.body;
-                        font-size: Theme.type-caption;
-                    }
-                    Label {
-                        horizontal-stretch: 1;
-                        min-width: 0px;
-                        text: ImageExif.file-path;
-                        color: Theme.muted;
-                        font-size: Theme.type-caption;
-                        horizontal-alignment: right;
+                Rectangle { height: 8px * root.image-progress; }
+                if ImageExif.has-image || root.image-progress > 0 : Rectangle {
+                    height: 22px * root.image-progress;
+                    opacity: root.image-progress;
+                    clip: true;
+                    HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: 22px;
+                        spacing: 10px;
+                        Label {
+                            text: ImageExif.file-info;
+                            color: Theme.body;
+                            font-size: Theme.type-caption;
+                        }
+                        Label {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: ImageExif.file-path;
+                            color: Theme.muted;
+                            font-size: Theme.type-caption;
+                            horizontal-alignment: right;
+                        }
                     }
                 }
-                if ImageExif.has-result: Surface {
-                    height: ImageExif.result-path != "" ? 130px : 108px;
+                Rectangle { height: 8px * root.result-progress; }
+                if ImageExif.has-result || root.result-progress > 0 : Surface {
+                    opacity: root.result-progress;
+                    clip: true;
+                    height: root.result-height * root.result-progress;
                     VerticalLayout {
                         padding: 10px;
                         spacing: 4px;
@@ -164,7 +191,9 @@ export component ExifPage inherits Rectangle {
                         clicked => { ImageExif.copy(ImageExif.all-text); }
                     }
                 }
-                if ImageExif.rows.length == 0: Label {
+                Label {
+                    visible: ImageExif.rows.length == 0 || root.rows-progress < 1;
+                    opacity: 1 - root.rows-progress;
                     width: parent.width;
                     height: parent.height;
                     text: ImageExif.loading ? I18n.t("tool.busy") : I18n.t("exif.no_metadata");
@@ -172,7 +201,9 @@ export component ExifPage inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                if ImageExif.rows.length > 0: scroll := ScrollView {
+                scroll := ScrollView {
+                    visible: ImageExif.rows.length > 0 || root.rows-progress > 0;
+                    opacity: root.rows-progress;
                     content-width: self.visible-width;
                     horizontal-scrollbar-policy: always-off;
                     content-height: max(self.visible-height, list.preferred-height + 12px);
@@ -236,15 +267,24 @@ export component ExifPage inherits Rectangle {
                 }
             }
         }
-        if ImageExif.message != "": HorizontalLayout {
-            height: 22px;
-            spacing: 12px;
-            Label {
-                horizontal-stretch: 1;
-                text: ImageExif.message;
-                color: Theme.body;
-                font-size: Theme.type-caption;
-                horizontal-alignment: left;
+        Rectangle { height: 8px * root.message-progress; }
+        if ImageExif.message != "" || root.message-progress > 0 : Rectangle {
+            height: 22px * root.message-progress;
+            opacity: root.message-progress;
+            clip: true;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 22px;
+                spacing: 12px;
+                Label {
+                    horizontal-stretch: 1;
+                    text: ImageExif.message;
+                    color: Theme.body;
+                    font-size: Theme.type-caption;
+                    horizontal-alignment: left;
+                }
             }
         }
     }

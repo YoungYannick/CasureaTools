@@ -130,8 +130,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     set_markdown_preview(app, jobs, "# 标题\n\n正文\n", 0);
     let closed = app.window().take_snapshot().unwrap();
     click(app, 260., 68.);
-    app.window().request_redraw();
-    capture(app, "markdown-toolbar-open-zh-light");
+    frame(app, "markdown-toolbar-open-zh-light", 160);
     let opened = app.window().take_snapshot().unwrap();
     let mut changed = 0;
     for y in 90..132 {

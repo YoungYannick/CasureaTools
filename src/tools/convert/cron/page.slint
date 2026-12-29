@@ -34,49 +34,65 @@ component RuleEditor inherits Rectangle {
     private property <bool> quartz-day: Cron.dialect >= 2 && (Cron.selected == 3 || Cron.selected == 5);
     private property <string> field: Cron.fields.length > Cron.selected ? Cron.fields[Cron.selected] : "";
     private property <bool> has-pair: Cron.mode == 2 || Cron.mode == 4;
+    private property <float> mode-progress: Cron.mode > 0 ? 1 : 0;
+    animate mode-progress { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
         alignment: start;
-        spacing: 6px;
+        spacing: 0px;
         padding: 14px;
         Label {
             height: 28px;
             color: Theme.secondary;
             text: (root.field == "" ? "" : I18n.t(root.field)) + " · " + Cron.limits;
         }
-        for key[index] in ["cron.every", "cron.fixed", "cron.range", "cron.list", "cron.step"]: Action {
-            height: 34px;
-            label: I18n.t(key);
-            accessible-role: radio-button;
-            accessible-checkable: true;
-            accessible-checked: index == Cron.mode;
-            Rectangle {
-                x: 7px; width: 15px; height: 15px; border-radius: 8px;
-                border-width: 1px; border-color: index == Cron.mode ? Theme.ink : Theme.control;
-                if index == Cron.mode: Rectangle {
-                    width: 9px; height: 9px; border-radius: 5px; background: Theme.ink;
+        Rectangle { height: 6px; }
+        VerticalLayout {
+            spacing: 6px;
+            for key[index] in ["cron.every", "cron.fixed", "cron.range", "cron.list", "cron.step"]: Action {
+                height: 34px;
+                label: I18n.t(key);
+                accessible-role: radio-button;
+                accessible-checkable: true;
+                accessible-checked: index == Cron.mode;
+                Rectangle {
+                    x: 7px; width: 15px; height: 15px; border-radius: 8px;
+                    border-width: 1px; border-color: index == Cron.mode ? Theme.ink : Theme.control;
+                    if index == Cron.mode: Rectangle {
+                        width: 9px; height: 9px; border-radius: 5px; background: Theme.ink;
+                    }
+                }
+                Label { x: 32px; width: parent.width - 34px; text: I18n.t(key); }
+                clicked => { if index != Cron.mode { Cron.select-mode(index); } }
+            }
+        }
+        Rectangle { height: 6px * root.mode-progress; }
+        if Cron.mode > 0 || root.mode-progress > 0 : Rectangle {
+            height: 32px * root.mode-progress;
+            opacity: root.mode-progress;
+            clip: true;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 32px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Field {
+                    horizontal-stretch: 1;
+                    text <=> Cron.first;
+                    placeholder: I18n.t(Cron.mode == 3 ? "cron.list" : Cron.mode == 4 ? "cron.range" : "cron.fixed");
+                    edited(_) => { Cron.update(false); }
+                }
+                if root.has-pair: Label { text: Cron.mode == 2 ? "–" : "/"; color: Theme.secondary; }
+                if root.has-pair: Field {
+                    horizontal-stretch: 1;
+                    text <=> Cron.second;
+                    placeholder: I18n.t(Cron.mode == 2 ? "cron.end" : "cron.step");
+                    edited(_) => { Cron.update(false); }
                 }
             }
-            Label { x: 32px; width: parent.width - 34px; text: I18n.t(key); }
-            clicked => { if index != Cron.mode { Cron.select-mode(index); } }
         }
-        if Cron.mode > 0: HorizontalLayout {
-            height: 32px;
-            spacing: 8px;
-            cross-axis-alignment: center;
-            Field {
-                horizontal-stretch: 1;
-                text <=> Cron.first;
-                placeholder: I18n.t(Cron.mode == 3 ? "cron.list" : Cron.mode == 4 ? "cron.range" : "cron.fixed");
-                edited(_) => { Cron.update(false); }
-            }
-            if root.has-pair: Label { text: Cron.mode == 2 ? "–" : "/"; color: Theme.secondary; }
-            if root.has-pair: Field {
-                horizontal-stretch: 1;
-                text <=> Cron.second;
-                placeholder: I18n.t(Cron.mode == 2 ? "cron.end" : "cron.step");
-                edited(_) => { Cron.update(false); }
-            }
-        }
+        Rectangle { height: (root.quartz-day || root.field == "cron.weekday") ? 6px : 0px; }
         if root.quartz-day: Button {
             text: I18n.t("cron.unspecified") + "  ?";
             clicked => { Cron.select-mode(5); }
@@ -92,8 +108,12 @@ component RuleEditor inherits Rectangle {
 
 component Preview inherits Panel {
     wait := BusyDelay { busy: Cron.busy; }
+    private property <float> preview-progress: Cron.times.length > 0 ? 1 : 0;
+    animate preview-progress { duration: Theme.motion-fast; easing: ease-out; }
     title: wait.show ? I18n.t("tool.busy") : I18n.t("cron.next") + " · " + I18n.t("timestamp.local");
-    if Cron.times.length == 0: Label {
+    Label {
+        visible: Cron.times.length == 0 || root.preview-progress < 1;
+        opacity: 1 - root.preview-progress;
         width: parent.width;
         height: parent.height;
         text: Cron.busy ? "" : Cron.error != "" || Cron.issue != "" ? "—" : I18n.t("cron.none");
@@ -102,6 +122,7 @@ component Preview inherits Panel {
         vertical-alignment: center;
     }
     for occurrence[index] in Cron.times: Rectangle {
+        opacity: root.preview-progress;
         x: 12px; y: index * 48px;
         width: parent.width - 24px; height: 48px;
         HorizontalLayout {
@@ -127,8 +148,10 @@ export component CronPage inherits Rectangle {
     }
     init => { if root.visible { root.enter(); } }
     changed visible => { if root.visible { root.enter(); } }
+    private property <float> error-progress: Cron.issue != "" || Cron.error != "" ? 1 : 0;
+    animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.cron");
             Label { text: I18n.t("cron.dialect"); color: Theme.secondary; }
@@ -141,6 +164,7 @@ export component CronPage inherits Rectangle {
             }
             Button { text: I18n.t("tool.clear"); enabled: Cron.expression != "" || Cron.first != "" || Cron.second != "" || Cron.issue != "" || Cron.busy; clicked => { Cron.clear(); } }
         }
+        Rectangle { height: 8px; }
         Surface {
             height: 54px;
             HorizontalLayout {
@@ -161,10 +185,20 @@ export component CronPage inherits Rectangle {
                 }
             }
         }
-        if Cron.issue != "" || Cron.error != "": Label {
-            height: 28px;
-            text: Cron.error != "" ? Cron.error : (Cron.invalid-field == "" ? "" : I18n.t(Cron.invalid-field) + " · ") + I18n.t(Cron.issue);
+        Rectangle { height: 8px; }
+        if Cron.issue != "" || Cron.error != "" || root.error-progress > 0 : Rectangle {
+            height: 28px * root.error-progress;
+            opacity: root.error-progress;
+            clip: true;
+            Label {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 28px;
+                text: Cron.error != "" ? Cron.error : (Cron.invalid-field == "" ? "" : I18n.t(Cron.invalid-field) + " · ") + I18n.t(Cron.issue);
+            }
         }
+        Rectangle { height: 8px * root.error-progress; }
         HorizontalLayout {
             spacing: 12px;
             vertical-stretch: 1;

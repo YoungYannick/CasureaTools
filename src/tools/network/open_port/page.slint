@@ -23,6 +23,8 @@ export component PortPage inherits Rectangle {
     private property <int> pending: -1;
     private property <bool> dirty;
     private property <[string]> selected: table.current-row.cells;
+    private property <float> selection-progress: root.selected.length > 0 ? 1 : 0;
+    animate selection-progress { duration: Theme.motion-fast; easing: ease-out; }
     function run() { root.dirty = false; OpenPort.run(); }
     function clear() { root.dirty = false; OpenPort.clear(); }
     function prompt(id: int) {
@@ -32,7 +34,7 @@ export component PortPage inherits Rectangle {
         }
     }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.open_port");
             Label { text: I18n.t("port.local"); color: Theme.secondary; font-size: Theme.type-body; }
@@ -60,6 +62,7 @@ export component PortPage inherits Rectangle {
                 clicked => { root.run(); }
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             height: 36px; spacing: 12px; cross-axis-alignment: center;
             Label {
@@ -68,6 +71,7 @@ export component PortPage inherits Rectangle {
             }
             Label { text: "TCP   " + OpenPort.tcp + "      UDP   " + OpenPort.udp; font-size: Theme.type-body; }
         }
+        Rectangle { height: 8px; }
         table := ResultTable {
             vertical-stretch: 1; ports: true; locked: OpenPort.busy || root.dirty;
             rows: OpenPort.rows;
@@ -76,17 +80,27 @@ export component PortPage inherits Rectangle {
             empty: OpenPort.message == "" ? I18n.t("port.empty") : root.status;
             terminate(id) => { root.prompt(id); }
         }
-        if root.selected.length > 0: HorizontalLayout {
-            height: 46px; spacing: 8px; cross-axis-alignment: center;
-            Label { text: root.selected[5] + "   ·   PID " + root.selected[4]; max-width: root.width * 0.29; }
-            Field { text: root.selected[8]; read-only: true; horizontal-stretch: 1; }
-            Button {
-                text: I18n.t("port.copy_path"); enabled: root.selected[8] != "";
-                clicked => { Tools.copy(root.selected[8]); }
-            }
-            Button {
-                text: I18n.t("port.end"); enabled: table.can-close;
-                clicked => { root.prompt(table.current); }
+        Rectangle { height: 8px * root.selection-progress; }
+        if root.selected.length > 0 || root.selection-progress > 0 : Rectangle {
+            height: 46px * root.selection-progress;
+            opacity: root.selection-progress;
+            clip: true;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 46px;
+                spacing: 8px; cross-axis-alignment: center;
+                Label { text: root.selected[5] + "   ·   PID " + root.selected[4]; max-width: root.width * 0.29; }
+                Field { text: root.selected[8]; read-only: true; horizontal-stretch: 1; }
+                Button {
+                    text: I18n.t("port.copy_path"); enabled: root.selected[8] != "";
+                    clicked => { Tools.copy(root.selected[8]); }
+                }
+                Button {
+                    text: I18n.t("port.end"); enabled: table.can-close;
+                    clicked => { root.prompt(table.current); }
+                }
             }
         }
     }

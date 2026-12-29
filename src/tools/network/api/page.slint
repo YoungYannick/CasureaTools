@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Field, IconButton, Label, ModalBackdrop, PopupSurface, Select, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Check, Collapse, Field, IconButton, Label, ModalBackdrop, PopupSurface, Select, Surface } from "../../../ui/controls.slint";
 import { Chevron, Icons } from "../../../ui/icons.slint";
 import { ToolHeader } from "../../../ui/toolkit.slint";
 
@@ -275,6 +275,32 @@ component ApiMethod inherits Rectangle {
 
 export component ApiPage inherits Rectangle {
     private property <bool> tree-shown: root.width >= 850px;
+    private property <float> tree-progress: root.tree-shown ? 1 : 0;
+    private property <float> request-0: ApiWorkbench.request-view == 0 ? 1 : 0;
+    private property <float> request-1: ApiWorkbench.request-view == 1 ? 1 : 0;
+    private property <float> request-2: ApiWorkbench.request-view == 2 ? 1 : 0;
+    private property <float> request-3: ApiWorkbench.request-view == 3 ? 1 : 0;
+    private property <float> request-4: ApiWorkbench.request-view == 4 ? 1 : 0;
+    private property <float> body-1: ApiWorkbench.body-mode == 1 ? 1 : 0;
+    private property <float> body-rows: ApiWorkbench.body-mode == 2 || ApiWorkbench.body-mode == 3 ? 1 : 0;
+    private property <float> body-4: ApiWorkbench.body-mode == 4 ? 1 : 0;
+    private property <float> response-text: ApiWorkbench.response-view != 3 ? 1 : 0;
+    private property <float> response-image: ApiWorkbench.response-view == 3 ? 1 : 0;
+    private property <float> truncated-progress: ApiWorkbench.preview-truncated ? 1 : 0;
+    private property <float> error-progress: ApiWorkbench.error != "" ? 1 : 0;
+    animate tree-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate request-0 { duration: Theme.motion-fast; easing: ease-out; }
+    animate request-1 { duration: Theme.motion-fast; easing: ease-out; }
+    animate request-2 { duration: Theme.motion-fast; easing: ease-out; }
+    animate request-3 { duration: Theme.motion-fast; easing: ease-out; }
+    animate request-4 { duration: Theme.motion-fast; easing: ease-out; }
+    animate body-1 { duration: Theme.motion-fast; easing: ease-out; }
+    animate body-rows { duration: Theme.motion-fast; easing: ease-out; }
+    animate body-4 { duration: Theme.motion-fast; easing: ease-out; }
+    animate response-text { duration: Theme.motion-fast; easing: ease-out; }
+    animate response-image { duration: Theme.motion-fast; easing: ease-out; }
+    animate truncated-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
     private property <float> split: 0.5;
     private property <length> request-height: clamp(work.height * root.split, 170px, max(170px, work.height - 140px));
     private property <bool> objects-open: false;
@@ -336,9 +362,12 @@ export component ApiPage inherits Rectangle {
             Button { text: I18n.t("api.new_tab"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-tab"); } }
         }
         HorizontalLayout {
-            spacing: root.tree-shown ? 10px : 0px;
-            if root.tree-shown: Rectangle {
-                width: root.width < 1000px ? 184px : 208px;
+            spacing: 10px * root.tree-progress;
+            Rectangle {
+                visible: root.tree-shown || root.tree-progress > 0;
+                opacity: root.tree-progress;
+                clip: true;
+                width: (root.width < 1000px ? 184px : 208px) * root.tree-progress;
                 background: Theme.sidebar;
                 border-radius: 4px;
                 border-width: 1px;
@@ -425,7 +454,7 @@ export component ApiPage inherits Rectangle {
                 }
             }
             VerticalLayout {
-                spacing: 6px;
+                spacing: 0px;
                 horizontal-stretch: 1;
                 HorizontalLayout {
                     height: 30px; spacing: 4px;
@@ -460,18 +489,21 @@ export component ApiPage inherits Rectangle {
                         clicked => { tabs.content-x = max(tabs.visible-width - tabs.content-width, tabs.content-x - 154px); }
                     }
                 }
+                Rectangle { height: 6px; }
                 HorizontalLayout {
                     height: 34px; spacing: 6px;
                     ApiMethod { }
                     Field { min-width: 80px; horizontal-stretch: 1; text <=> ApiWorkbench.url; read-only: ApiWorkbench.read-only; placeholder: "https://"; edited(value) => { ApiWorkbench.edit("url", value); } accepted(_) => { ApiWorkbench.action("send"); } }
                     Button { width: 78px; primary: true; text: I18n.t(ApiWorkbench.busy ? "tool.stop" : "api.send"); enabled: ApiWorkbench.busy || !ApiWorkbench.read-only; clicked => { ApiWorkbench.action(ApiWorkbench.busy ? "cancel" : "send"); } }
                 }
+                Rectangle { height: 6px; }
                 HorizontalLayout {
                     height: 32px; spacing: 6px;
                     Field { min-width: 80px; horizontal-stretch: 1; text <=> ApiWorkbench.request-name; read-only: ApiWorkbench.read-only; placeholder: I18n.t("api.request_name"); edited(value) => { ApiWorkbench.edit("request-name", value); } }
                     Select { width: 150px; label: I18n.t("api.folder"); model: ApiWorkbench.folders; current-index: ApiWorkbench.folder-index; enabled: !ApiWorkbench.read-only; selected(index) => { ApiWorkbench.edit("folder-index", "" + index); } }
                     IconButton { width: 28px; height: 28px; icon: Icons.reveal; selected: ApiWorkbench.reveal-secrets; label: I18n.t("api.reveal_secrets"); clicked => { ApiWorkbench.reveal-secrets = !ApiWorkbench.reveal-secrets; ApiWorkbench.edit("reveal-secrets", ApiWorkbench.reveal-secrets ? "true" : "false"); } }
                 }
+                Rectangle { height: 6px; }
                 work := Rectangle {
                     vertical-stretch: 1;
                     Rectangle {
@@ -502,30 +534,57 @@ export component ApiPage inherits Rectangle {
                             }
                             Rectangle {
                                 vertical-stretch: 1;
-                                if ApiWorkbench.request-view == 0: ApiRows { query: true; }
-                                if ApiWorkbench.request-view == 1: ApiRows { }
-                                if ApiWorkbench.request-view == 2: VerticalLayout {
+                                ApiRows {
+                                    query: true;
+                                    visible: ApiWorkbench.request-view == 0 || root.request-0 > 0;
+                                    opacity: root.request-0;
+                                }
+                                ApiRows {
+                                    visible: ApiWorkbench.request-view == 1 || root.request-1 > 0;
+                                    opacity: root.request-1;
+                                }
+                                VerticalLayout {
+                                    visible: ApiWorkbench.request-view == 2 || root.request-2 > 0;
+                                    opacity: root.request-2;
                                     spacing: 6px;
                                     HorizontalLayout {
                                         height: 32px; spacing: 6px;
                                         Select { width: 190px; label: I18n.t("api.body"); model: [I18n.t("api.no_body"), "Raw", "x-www-form-urlencoded", "multipart/form-data", "Binary"]; current-index: ApiWorkbench.body-mode; enabled: !ApiWorkbench.read-only; selected(index) => { ApiWorkbench.edit("body-mode", "" + index); } }
                                         Rectangle { horizontal-stretch: 1; }
                                     }
-                                    if ApiWorkbench.body-mode == 0: Rectangle { vertical-stretch: 1; }
-                                    if ApiWorkbench.body-mode == 1: ApiText {
-                                        text <=> ApiWorkbench.raw-text; read-only: ApiWorkbench.read-only; label: I18n.t("api.body");
-                                        scroll-y <=> ApiWorkbench.request-scroll;
-                                        scrolled(value) => { ApiWorkbench.edit("request-scroll", "" + value); }
-                                        edited(value) => { ApiWorkbench.edit("raw-text", value); }
-                                    }
-                                    if ApiWorkbench.body-mode == 2 || ApiWorkbench.body-mode == 3: ApiRows { files: ApiWorkbench.body-mode == 3; }
-                                    if ApiWorkbench.body-mode == 4: VerticalLayout {
-                                        alignment: start; spacing: 8px;
-                                        HorizontalLayout { spacing: 8px; Button { text: I18n.t("api.choose_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("choose-binary"); } } Label { text: ApiWorkbench.attachment; horizontal-stretch: 1; min-width: 0px; } }
-                                        Rectangle { vertical-stretch: 1; }
+                                    Rectangle {
+                                        vertical-stretch: 1;
+                                        ApiText {
+                                            visible: ApiWorkbench.body-mode == 1 || root.body-1 > 0;
+                                            opacity: root.body-1;
+                                            x: 0px; y: 0px;
+                                            width: parent.width; height: parent.height;
+                                            text <=> ApiWorkbench.raw-text; read-only: ApiWorkbench.read-only; label: I18n.t("api.body");
+                                            scroll-y <=> ApiWorkbench.request-scroll;
+                                            scrolled(value) => { ApiWorkbench.edit("request-scroll", "" + value); }
+                                            edited(value) => { ApiWorkbench.edit("raw-text", value); }
+                                        }
+                                        ApiRows {
+                                            visible: ApiWorkbench.body-mode == 2 || ApiWorkbench.body-mode == 3 || root.body-rows > 0;
+                                            opacity: root.body-rows;
+                                            x: 0px; y: 0px;
+                                            width: parent.width; height: parent.height;
+                                            files: ApiWorkbench.body-mode == 3;
+                                        }
+                                        VerticalLayout {
+                                            visible: ApiWorkbench.body-mode == 4 || root.body-4 > 0;
+                                            opacity: root.body-4;
+                                            x: 0px; y: 0px;
+                                            width: parent.width; height: parent.height;
+                                            alignment: start; spacing: 8px;
+                                            HorizontalLayout { spacing: 8px; Button { text: I18n.t("api.choose_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("choose-binary"); } } Label { text: ApiWorkbench.attachment; horizontal-stretch: 1; min-width: 0px; } }
+                                            Rectangle { vertical-stretch: 1; }
+                                        }
                                     }
                                 }
-                                if ApiWorkbench.request-view == 3: VerticalLayout {
+                                VerticalLayout {
+                                    visible: ApiWorkbench.request-view == 3 || root.request-3 > 0;
+                                    opacity: root.request-3;
                                     spacing: 6px;
                                     HorizontalLayout {
                                         height: 32px; spacing: 6px;
@@ -534,7 +593,9 @@ export component ApiPage inherits Rectangle {
                                     }
                                     ApiFields { fields: ApiWorkbench.auth-fields; remember-scroll: true; edit(key, value) => { ApiWorkbench.edit(key, value); } }
                                 }
-                                if ApiWorkbench.request-view == 4: ApiFields {
+                                ApiFields {
+                                    visible: ApiWorkbench.request-view == 4 || root.request-4 > 0;
+                                    opacity: root.request-4;
                                     fields: ApiWorkbench.settings-fields; remember-scroll: true;
                                     edit(key, value) => { ApiWorkbench.edit(key, value); }
                                 }
@@ -557,38 +618,59 @@ export component ApiPage inherits Rectangle {
                         VerticalLayout {
                             x: 0px; y: 0px;
                             width: parent.width; height: parent.height;
-                            spacing: 6px;
+                            spacing: 0px;
                             HorizontalLayout {
                                 height: 32px; spacing: 5px;
                                 Select { width: 118px; label: I18n.t("api.response"); model: ["Pretty", "Raw", I18n.t("api.headers"), "Image", "Hex"]; current-index: ApiWorkbench.response-view; selected(index) => { ApiWorkbench.edit("response-view", "" + index); } }
                                 Label { text: ApiWorkbench.status; horizontal-stretch: 1; min-width: 0px; font-size: Theme.type-caption; }
                                 IconButton { width: 28px; height: 28px; icon: Icons.copy; label: I18n.t("api.copy_response"); enabled: ApiWorkbench.response-text != ""; clicked => { ApiWorkbench.action("response-copy"); } }
                             }
-                            if ApiWorkbench.response-view != 3: ApiText {
-                                text: ApiWorkbench.response-text;
-                                read-only: true;
-                                label: I18n.t("api.response");
-                                scroll-y <=> ApiWorkbench.response-scroll;
-                                scrolled(value) => { ApiWorkbench.edit("response-scroll", "" + value); }
-                            }
-                            if ApiWorkbench.response-view == 3: Surface {
+                            Rectangle { height: 6px; }
+                            Rectangle {
                                 vertical-stretch: 1;
-                                Image { x: 8px; y: 8px; width: max(0px, parent.width - 16px); height: max(0px, parent.height - 16px); source: ApiWorkbench.response-image; image-fit: contain; visible: ApiWorkbench.image-available; }
-                                if !ApiWorkbench.image-available: Label {
-                                    x: 10px;
-                                    width: parent.width - 20px;
-                                    height: parent.height;
-                                    text: I18n.t("api.no_image");
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    color: Theme.secondary;
+                                ApiText {
+                                    visible: ApiWorkbench.response-view != 3 || root.response-text > 0;
+                                    opacity: root.response-text;
+                                    x: 0px; y: 0px;
+                                    width: parent.width; height: parent.height;
+                                    text: ApiWorkbench.response-text;
+                                    read-only: true;
+                                    label: I18n.t("api.response");
+                                    scroll-y <=> ApiWorkbench.response-scroll;
+                                    scrolled(value) => { ApiWorkbench.edit("response-scroll", "" + value); }
+                                }
+                                Surface {
+                                    visible: ApiWorkbench.response-view == 3 || root.response-image > 0;
+                                    opacity: root.response-image;
+                                    x: 0px; y: 0px;
+                                    width: parent.width; height: parent.height;
+                                    Image { x: 8px; y: 8px; width: max(0px, parent.width - 16px); height: max(0px, parent.height - 16px); source: ApiWorkbench.response-image; image-fit: contain; visible: ApiWorkbench.image-available; }
+                                    Label {
+                                        visible: !ApiWorkbench.image-available;
+                                        x: 10px;
+                                        width: parent.width - 20px;
+                                        height: parent.height;
+                                        text: I18n.t("api.no_image");
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        color: Theme.secondary;
+                                    }
                                 }
                             }
-                            if ApiWorkbench.preview-truncated: Label { height: 20px; text: I18n.t("api.preview_truncated"); color: Theme.secondary; font-size: Theme.type-caption; }
+                            Rectangle { height: 6px * root.truncated-progress; }
+                            if ApiWorkbench.preview-truncated || root.truncated-progress > 0 : Collapse {
+                                progress: root.truncated-progress;
+                                row-height: 20px;
+                                Label { height: 20px; text: I18n.t("api.preview_truncated"); color: Theme.secondary; font-size: Theme.type-caption; }
+                            }
                         }
                     }
                 }
-                if ApiWorkbench.error != "": Text { text: ApiWorkbench.error; font-size: Theme.type-body; color: Theme.ink; wrap: word-wrap; }
+                Rectangle { height: 6px * root.error-progress; }
+                if ApiWorkbench.error != "" || root.error-progress > 0 : Collapse {
+                    progress: root.error-progress;
+                    Text { text: ApiWorkbench.error; font-size: Theme.type-body; color: Theme.ink; wrap: word-wrap; }
+                }
             }
         }
     }

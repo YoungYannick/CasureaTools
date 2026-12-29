@@ -132,6 +132,12 @@ export component DiffPage inherits Rectangle {
     // 等待期间保留上次对比的布局，只有与当前输入一致的结果才能展开、定位和复制
     private property <bool> ready: Diff.ready && !delay.scheduled && !Diff.busy;
     private property <int> total: Diff.marks.length;
+    private property <float> input-progress: root.expanded ? 0 : 1;
+    private property <float> result-progress: Diff.ready ? 1 : 0;
+    private property <float> status-progress: root.has-input ? 1 : 0;
+    animate input-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate result-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate status-progress { duration: Theme.motion-fast; easing: ease-out; }
     changed ready => { if root.ready { root.locate(0); } }
     wait := BusyDelay { busy: Diff.busy; }
     delay := Debounce {
@@ -163,7 +169,7 @@ export component DiffPage inherits Rectangle {
         }
     }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.diff");
             Select {
@@ -201,30 +207,41 @@ export component DiffPage inherits Rectangle {
                 }
             }
         }
+        Rectangle { height: 8px; }
         // 对比结果在输入区下方更新，计算完成不抢走编辑焦点
-        HorizontalLayout {
-            height: root.expanded ? 0px : root.has-input ? root.height * 0.42 : root.height - 52px;
-            visible: !root.expanded;
-            spacing: Tools.pane-gap;
-            Editor {
-                width: Tools.pane-width(root.width);
-                slot-id: "diff-left";
-                title: I18n.t("diff.original");
-                text <=> Diff.original;
-                encoding: Diff.encoding;
-                edited(_) => { root.edit(); }
-            }
-            Editor {
-                width: Tools.pane-width(root.width);
-                slot-id: "diff-right";
-                title: I18n.t("diff.updated");
-                text <=> Diff.updated;
-                encoding: Diff.encoding;
-                edited(_) => { root.edit(); }
+        Rectangle {
+            height: (root.has-input ? root.height * 0.42 : root.height - 52px) * root.input-progress;
+            visible: !root.expanded || root.input-progress > 0;
+            clip: true;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.has-input ? root.height * 0.42 : root.height - 52px;
+                spacing: Tools.pane-gap;
+                Editor {
+                    width: Tools.pane-width(root.width);
+                    slot-id: "diff-left";
+                    title: I18n.t("diff.original");
+                    text <=> Diff.original;
+                    encoding: Diff.encoding;
+                    edited(_) => { root.edit(); }
+                }
+                Editor {
+                    width: Tools.pane-width(root.width);
+                    slot-id: "diff-right";
+                    title: I18n.t("diff.updated");
+                    text <=> Diff.updated;
+                    encoding: Diff.encoding;
+                    edited(_) => { root.edit(); }
+                }
             }
         }
-        if root.has-input: Surface {
-            height: 38px;
+        Rectangle { height: 8px * root.status-progress; }
+        if root.has-input || root.status-progress > 0 : Surface {
+            height: 38px * root.status-progress;
+            opacity: root.status-progress;
+            clip: true;
             if !Diff.ready: Label {
                 width: parent.width - 24px;
                 color: Theme.secondary;
@@ -271,8 +288,10 @@ export component DiffPage inherits Rectangle {
                 }
             }
         }
+        Rectangle { height: 8px * root.result-progress; }
         HorizontalLayout {
-            visible: Diff.ready;
+            visible: Diff.ready || root.result-progress > 0;
+            opacity: root.result-progress;
             vertical-stretch: 1;
             spacing: Tools.pane-gap;
             left := ComparedPane {

@@ -35,13 +35,17 @@ export global Regex {
 export component RegexPage inherits Rectangle {
     private property <length> row-height: 30px;
     private property <int> first: max(0, floor(-scroll.content-y / root.row-height));
+    private property <float> matches-progress: Regex.matches.length > 0 ? 1 : 0;
+    private property <float> error-progress: Regex.error != "" || Regex.truncated ? 1 : 0;
+    animate matches-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
     function refresh() {
         delay.schedule();
     }
     wait := BusyDelay { busy: Regex.busy; }
     delay := Debounce { triggered => { Regex.run(); } }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.regex");
             Button {
@@ -66,6 +70,7 @@ export component RegexPage inherits Rectangle {
                 clicked => { Regex.copy(Regex.copy-text); }
             }
         }
+        Rectangle { height: 8px; }
         Panel {
             title: I18n.t("regex.expression");
             height: 96px;
@@ -106,6 +111,7 @@ export component RegexPage inherits Rectangle {
                 }
             }
         }
+        Rectangle { height: 8px; }
         Editor {
             height: 200px;
             title: I18n.t("regex.test_text");
@@ -114,12 +120,15 @@ export component RegexPage inherits Rectangle {
             text <=> Regex.text;
             edited(_) => { root.refresh(); }
         }
+        Rectangle { height: 8px; }
         Panel {
             vertical-stretch: 1;
             title: Regex.matches.length > 0
                 ? I18n.t("regex.matches") + " · " + Regex.matches.length
                 : I18n.t("regex.matches");
-            if Regex.matches.length == 0: Label {
+            Label {
+                visible: Regex.matches.length == 0 || root.matches-progress < 1;
+                opacity: 1 - root.matches-progress;
                 width: parent.width;
                 height: parent.height;
                 text: Regex.pattern == "" ? I18n.t("regex.empty") : I18n.t("regex.no_match");
@@ -127,7 +136,9 @@ export component RegexPage inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            if Regex.matches.length > 0: HorizontalLayout {
+            HorizontalLayout {
+                visible: Regex.matches.length > 0 || root.matches-progress > 0;
+                opacity: root.matches-progress;
                 y: 1px;
                 height: 28px;
                 padding-left: 14px;
@@ -141,14 +152,17 @@ export component RegexPage inherits Rectangle {
                 Label { width: 72px; text: I18n.t("regex.col_end"); color: Theme.secondary; font-size: Theme.type-caption; }
                 Label { width: 96px; text: I18n.t("regex.col_position"); color: Theme.secondary; font-size: Theme.type-caption; }
             }
-            if Regex.matches.length > 0: Rectangle {
+            Rectangle {
+                visible: Regex.matches.length > 0 || root.matches-progress > 0;
+                opacity: root.matches-progress;
                 y: 29px;
                 width: parent.width;
                 height: 1px;
                 background: Theme.divider;
             }
             scroll := ScrollView {
-                visible: Regex.matches.length > 0;
+                visible: Regex.matches.length > 0 || root.matches-progress > 0;
+                opacity: root.matches-progress;
                 y: 30px;
                 width: parent.width;
                 height: max(0px, parent.height - 30px);
@@ -226,13 +240,19 @@ export component RegexPage inherits Rectangle {
                 }
             }
         }
-        if Regex.error != "" || Regex.truncated: HorizontalLayout {
-            height: 24px;
+        Rectangle { height: 8px * root.error-progress; }
+        if Regex.error != "" || Regex.truncated || root.error-progress > 0 : Rectangle {
+            height: 24px * root.error-progress;
+            opacity: root.error-progress;
+            clip: true;
             HoverText {
-                horizontal-stretch: 1;
-                min-width: 0px;
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 24px;
                 text: Regex.error != "" ? Regex.error : I18n.t("regex.truncated");
                 tip: Regex.error != "" ? Regex.error : I18n.t("regex.truncated");
+                tip-enabled: root.error-progress > 0;
                 color: Regex.error != "" ? Theme.danger : Theme.secondary;
                 font-size: Theme.type-caption;
             }

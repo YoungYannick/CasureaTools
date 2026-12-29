@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Button, Check, Field, Label, Panel, Select } from "../../../ui/controls.slint";
+import { Button, Check, Collapse, Field, Label, Panel, Select } from "../../../ui/controls.slint";
 import { BusyDelay, ToolHeader, Tools } from "../../../ui/toolkit.slint";
 
 export global SshKey {
@@ -97,8 +97,12 @@ component KeyResult inherits Panel {
 
 export component SshKeyPage inherits Rectangle {
     wait := BusyDelay { busy: SshKey.busy; }
+    private property <float> algorithm-progress: SshKey.algorithm != 0 ? 1 : 0;
+    private property <float> error-progress: SshKey.error != "" || SshKey.stale || wait.show ? 1 : 0;
+    animate algorithm-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.ssh_key");
             Button {
@@ -113,6 +117,7 @@ export component SshKeyPage inherits Rectangle {
                 clicked => { if SshKey.busy { SshKey.cancel(); } else { SshKey.generate(); } }
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             spacing: 12px;
             Panel {
@@ -126,7 +131,7 @@ export component SshKeyPage inherits Rectangle {
                         width: options.visible-width;
                         height: self.preferred-height;
                         padding: 14px;
-                        spacing: 12px;
+                        spacing: 0px;
                         alignment: start;
                         VerticalLayout {
                             spacing: 4px;
@@ -142,7 +147,10 @@ export component SshKeyPage inherits Rectangle {
                                 }
                             }
                         }
-                        if SshKey.algorithm != 0: VerticalLayout {
+                        Rectangle { height: 12px; }
+                        if SshKey.algorithm != 0 || root.algorithm-progress > 0 : Collapse {
+                            progress: root.algorithm-progress;
+                            row-height: 58px;
                             spacing: 4px;
                             Label { height: 22px; text: I18n.t(SshKey.algorithm == 1 ? "ssh.curve" : "ssh.bits"); }
                             Select {
@@ -157,6 +165,7 @@ export component SshKeyPage inherits Rectangle {
                                 }
                             }
                         }
+                        Rectangle { height: 12px * root.algorithm-progress; }
                         VerticalLayout {
                             spacing: 4px;
                             Label { height: 22px; text: I18n.t("ssh.comment_label"); }
@@ -166,7 +175,9 @@ export component SshKeyPage inherits Rectangle {
                                 edited(_) => { SshKey.changed(); }
                             }
                         }
+                        Rectangle { height: 12px; }
                         Rectangle { height: 1px; background: Theme.outline; }
+                        Rectangle { height: 12px; }
                         VerticalLayout {
                             spacing: 4px;
                             Label { height: 22px; text: I18n.t("ssh.passphrase"); }
@@ -177,6 +188,7 @@ export component SshKeyPage inherits Rectangle {
                                 edited(_) => { SshKey.changed(); }
                             }
                         }
+                        Rectangle { height: 12px; }
                         VerticalLayout {
                             spacing: 4px;
                             Label { height: 22px; text: I18n.t("ssh.confirmation"); }
@@ -215,12 +227,16 @@ export component SshKeyPage inherits Rectangle {
                 }
             }
         }
-        if SshKey.error != "" || SshKey.stale || wait.show: Text {
-            text: SshKey.error != "" ? SshKey.error + (SshKey.stale ? " · " + I18n.t("ssh.stale") : "")
-                : wait.show ? I18n.t("tool.busy") : I18n.t("ssh.stale");
-            color: Theme.secondary;
-            font-size: Theme.type-body;
-            wrap: word-wrap;
+        Rectangle { height: 8px * root.error-progress; }
+        if SshKey.error != "" || SshKey.stale || wait.show || root.error-progress > 0 : Collapse {
+            progress: root.error-progress;
+            Text {
+                text: SshKey.error != "" ? SshKey.error + (SshKey.stale ? " · " + I18n.t("ssh.stale") : "")
+                    : wait.show ? I18n.t("tool.busy") : I18n.t("ssh.stale");
+                color: Theme.secondary;
+                font-size: Theme.type-body;
+                wrap: word-wrap;
+            }
         }
     }
 }

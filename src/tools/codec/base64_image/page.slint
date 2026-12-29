@@ -1,5 +1,5 @@
 import { BusyDelay, Debounce, ToolHeader, Tools } from "../../../ui/toolkit.slint";
-import { Button, Panel, Label, Action, Select } from "../../../ui/controls.slint";
+import { Button, Collapse, Panel, Label, Action, Select } from "../../../ui/controls.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Editor } from "../../../ui/editor.slint";
 
@@ -26,6 +26,12 @@ export global ImageCodec {
 
 component PicturePanel inherits Panel {
     in property <bool> show-busy;
+    private property <float> image-progress: ImageCodec.name != "" ? 1 : 0;
+    private property <float> info-progress: ImageCodec.name != "" ? 1 : 0;
+    private property <float> message-progress: ImageCodec.name != "" || ImageCodec.message != "" || ImageCodec.saving ? 1 : 0;
+    animate image-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate info-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate message-progress { duration: Theme.motion-fast; easing: ease-out; }
     title: I18n.t("picture.preview");
     HorizontalLayout {
         y: -34px;
@@ -47,10 +53,12 @@ component PicturePanel inherits Panel {
     }
     VerticalLayout {
         padding: 14px;
-        spacing: 10px;
+        spacing: 0px;
         Rectangle {
             vertical-stretch: 1;
-            if ImageCodec.name == "": Action {
+            Action {
+                visible: ImageCodec.name == "" || root.image-progress < 1;
+                opacity: 1 - root.image-progress;
                 width: parent.width;
                 height: parent.height;
                 label: I18n.t("picture.open");
@@ -66,7 +74,11 @@ component PicturePanel inherits Panel {
                     text: root.show-busy ? I18n.t("tool.busy") : I18n.t("picture.drop");
                 }
             }
-            if ImageCodec.name != "": Rectangle {
+            Rectangle {
+                visible: ImageCodec.name != "" || root.image-progress > 0;
+                opacity: root.image-progress;
+                preferred-width: 0px;
+                preferred-height: 0px;
                 private property <float> aspect: ImageCodec.preview.width / max(1, ImageCodec.preview.height);
                 width: min(parent.width, parent.height * self.aspect);
                 height: min(parent.height, parent.width / max(0.0001, self.aspect));
@@ -74,6 +86,8 @@ component PicturePanel inherits Panel {
                 Image {
                     width: parent.width;
                     height: parent.height;
+                    preferred-width: 0px;
+                    preferred-height: 0px;
                     source: ImageCodec.board;
                     horizontal-tiling: repeat;
                     vertical-tiling: repeat;
@@ -82,33 +96,44 @@ component PicturePanel inherits Panel {
                 Image {
                     width: parent.width;
                     height: parent.height;
+                    preferred-width: 0px;
+                    preferred-height: 0px;
                     source: ImageCodec.preview;
                     image-fit: contain;
                 }
             }
         }
-        if ImageCodec.name != "": HorizontalLayout {
-            spacing: 8px;
-            height: 28px;
-            Action {
-                horizontal-stretch: 1;
-                label: ImageCodec.name;
-                tip: ImageCodec.name;
-                clicked => { if !ImageCodec.busy && !ImageCodec.restoring { Tools.copy(ImageCodec.name); } }
-                Label { width: parent.width; text: ImageCodec.name; }
-            }
-            Label {
-                text: ImageCodec.details;
-                font-size: Theme.type-body;
-                horizontal-stretch: 0;
-                color: Theme.secondary;
+        Rectangle { height: 10px * root.info-progress; }
+        if ImageCodec.name != "" || root.info-progress > 0 : Collapse {
+            progress: root.info-progress;
+            row-height: 28px;
+            HorizontalLayout {
+                spacing: 8px;
+                height: 28px;
+                Action {
+                    horizontal-stretch: 1;
+                    label: ImageCodec.name;
+                    tip: ImageCodec.name;
+                    clicked => { if !ImageCodec.busy && !ImageCodec.restoring { Tools.copy(ImageCodec.name); } }
+                    Label { width: parent.width; text: ImageCodec.name; }
+                }
+                Label {
+                    text: ImageCodec.details;
+                    font-size: Theme.type-body;
+                    horizontal-stretch: 0;
+                    color: Theme.secondary;
+                }
             }
         }
-        if ImageCodec.name != "" || ImageCodec.message != "" || ImageCodec.saving: Text {
-            color: ImageCodec.message == "" ? Theme.secondary : Theme.ink;
-            font-size: Theme.type-body;
-            wrap: word-wrap;
-            text: ImageCodec.saving || root.show-busy ? I18n.t("tool.busy") : ImageCodec.message != "" ? ImageCodec.message : I18n.t("picture.replace");
+        Rectangle { height: 10px * root.message-progress; }
+        if ImageCodec.name != "" || ImageCodec.message != "" || ImageCodec.saving || root.message-progress > 0 : Collapse {
+            progress: root.message-progress;
+            Text {
+                color: ImageCodec.message == "" ? Theme.secondary : Theme.ink;
+                font-size: Theme.type-body;
+                wrap: word-wrap;
+                text: ImageCodec.saving || root.show-busy ? I18n.t("tool.busy") : ImageCodec.message != "" ? ImageCodec.message : I18n.t("picture.replace");
+            }
         }
     }
 }

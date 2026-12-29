@@ -26,6 +26,7 @@ export component Generator inherits VerticalLayout {
     in property <string> progress;
     in property <bool> busy;
     in property <bool> secret;
+    in property <length> options-spacing: 12px;
     in-out property <bool> shown;
     callback reset();
     callback generate();
@@ -54,7 +55,7 @@ export component Generator inherits VerticalLayout {
                     width: options.visible-width;
                     height: self.preferred-height;
                     padding: 14px;
-                    spacing: 12px;
+                    spacing: root.options-spacing;
                     alignment: start;
                     @children
                 }

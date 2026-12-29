@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { BusyDelay, Debounce, ToolHeader, Tools } from "../../../ui/toolkit.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Icons } from "../../../ui/icons.slint";
-import { Action, Button, Check, Field, IconButton, Label, Panel, Select } from "../../../ui/controls.slint";
+import { Action, Button, Check, Collapse, Field, IconButton, Label, Panel, Select } from "../../../ui/controls.slint";
 import { Editor } from "../../../ui/editor.slint";
 
 export struct DigestRow {
@@ -82,6 +82,8 @@ component Files inherits Panel {
 
 component Digests inherits Panel {
     in property <bool> working;
+    private property <float> empty-progress: !root.working && HashTool.rows.length == 0 ? 1 : 0;
+    animate empty-progress { duration: Theme.motion-fast; easing: ease-out; }
     title: root.working ? I18n.t("tool.busy") + (HashTool.file-mode ? "   " + HashTool.done + " / " + HashTool.files.length : "") : I18n.t("hash.results");
     HorizontalLayout {
         y: -34px;
@@ -100,7 +102,9 @@ component Digests inherits Panel {
             clicked => { HashTool.copy-all(); }
         }
     }
-    if !root.working && HashTool.rows.length == 0: Text {
+    Text {
+        visible: (!root.working && HashTool.rows.length == 0) || root.empty-progress > 0;
+        opacity: root.empty-progress;
         x: 16px;
         width: parent.width - 32px;
         height: parent.height;
@@ -186,6 +190,10 @@ component Verify inherits Panel {
 
 export component HashPage inherits Rectangle {
     wait := BusyDelay { busy: HashTool.busy; }
+    private property <float> text-progress: HashTool.file-mode ? 0 : 1;
+    private property <float> hmac-progress: HashTool.hmac ? 1 : 0;
+    animate text-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate hmac-progress { duration: Theme.motion-fast; easing: ease-out; }
     function refresh() {
         delay.cancel();
         if HashTool.file-mode ? HashTool.files.length == 0 : HashTool.text == "" {
@@ -241,26 +249,37 @@ export component HashPage inherits Rectangle {
             }
         }
         VerticalLayout {
-            spacing: 10px;
-            if HashTool.hmac: Field {
-                text <=> HashTool.key;
-                secret: true;
-                placeholder: I18n.t("hash.key");
-                edited(_) => { root.refresh(); }
+            spacing: 0px;
+            if HashTool.hmac || root.hmac-progress > 0 : Collapse {
+                progress: root.hmac-progress;
+                row-height: 32px;
+                Field {
+                    text <=> HashTool.key;
+                    secret: true;
+                    placeholder: I18n.t("hash.key");
+                    edited(_) => { root.refresh(); }
+                }
             }
+            Rectangle { height: 10px * root.hmac-progress; }
             Rectangle {
                 height: clamp(root.height * 0.28, 136px, 228px);
                 Editor {
-                    visible: !HashTool.file-mode;
+                    visible: !HashTool.file-mode || root.text-progress > 0;
+                    opacity: root.text-progress;
                     title: I18n.t("hash.input");
                     slot-id: HashTool.editor-slot;
                     encoding: HashTool.encoding;
                     text <=> HashTool.text;
                     edited(_) => { root.refresh(); }
                 }
-                Files { visible: HashTool.file-mode; }
+                Files {
+                    visible: HashTool.file-mode || root.text-progress < 1;
+                    opacity: 1 - root.text-progress;
+                }
             }
+            Rectangle { height: 10px; }
             Digests { working: wait.show; vertical-stretch: 1; }
+            Rectangle { height: 10px; }
             Verify { }
         }
     }

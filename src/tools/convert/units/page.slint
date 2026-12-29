@@ -29,6 +29,12 @@ export global Units {
 export component UnitsPage inherits Rectangle {
     private property <length> row-height: 30px;
     private property <int> first: max(0, floor(-scroll.content-y / root.row-height));
+    private property <float> error-progress: Units.error != "" ? 1 : 0;
+    private property <float> css-progress: Units.group == 2 ? 1 : 0;
+    private property <float> result-progress: Units.has-result ? 1 : 0;
+    animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate css-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate result-progress { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
         spacing: 8px;
         ToolHeader {
@@ -75,9 +81,9 @@ export component UnitsPage inherits Rectangle {
         }
         Panel {
             title: I18n.t("units.input");
-            height: Units.group == 2
-                ? (Units.error != "" ? 180px : 156px)
-                : (Units.error != "" ? 120px : 92px);
+            clip: true;
+            height: (Units.group == 2 ? 156px : 92px) + 24px * root.error-progress;
+            animate height { duration: Theme.motion-fast; easing: ease-out; }
             HorizontalLayout {
                 x: 16px;
                 y: 12px;
@@ -106,7 +112,9 @@ export component UnitsPage inherits Rectangle {
                     clicked => { Units.copy(Units.copy-text); }
                 }
             }
-            if Units.error != "": Label {
+            Label {
+                visible: Units.error != "" || root.error-progress > 0;
+                opacity: root.error-progress;
                 x: 16px;
                 y: 50px;
                 width: parent.width - 32px;
@@ -115,9 +123,11 @@ export component UnitsPage inherits Rectangle {
                 color: Theme.danger;
                 font-size: Theme.type-caption;
             }
-            if Units.group == 2: HorizontalLayout {
+            HorizontalLayout {
+                visible: Units.group == 2 || root.css-progress > 0;
+                opacity: root.css-progress;
                 x: 16px;
-                y: Units.error != "" ? 82px : 58px;
+                y: 58px + 24px * root.error-progress;
                 width: parent.width - 32px;
                 height: 50px;
                 spacing: 12px;
@@ -155,10 +165,13 @@ export component UnitsPage inherits Rectangle {
         }
         Panel {
             vertical-stretch: 1;
+            clip: true;
             title: Units.has-result
                 ? I18n.t("units.result") + " · " + Units.summary
                 : I18n.t("units.result");
-            if !Units.has-result: Label {
+            Label {
+                visible: !Units.has-result || root.result-progress > 0;
+                opacity: 1 - root.result-progress;
                 width: parent.width;
                 height: parent.height;
                 text: I18n.t("units.empty");
@@ -166,7 +179,9 @@ export component UnitsPage inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            if Units.has-result: HorizontalLayout {
+            HorizontalLayout {
+                visible: Units.has-result || root.result-progress > 0;
+                opacity: root.result-progress;
                 y: 1px;
                 height: 28px;
                 padding-left: 14px;
@@ -192,14 +207,17 @@ export component UnitsPage inherits Rectangle {
                     font-size: Theme.type-caption;
                 }
             }
-            if Units.has-result: Rectangle {
+            Rectangle {
+                visible: Units.has-result || root.result-progress > 0;
+                opacity: root.result-progress;
                 y: 29px;
                 width: parent.width;
                 height: 1px;
                 background: Theme.divider;
             }
             scroll := ScrollView {
-                visible: Units.has-result;
+                visible: Units.has-result || root.result-progress > 0;
+                opacity: root.result-progress;
                 y: 30px;
                 width: parent.width;
                 height: max(0px, parent.height - 30px);

@@ -26,8 +26,12 @@ export global Jwt {
 }
 
 export component JwtPage inherits Rectangle {
+    private property <float> decoded-progress: Jwt.decoded ? 1 : 0;
+    private property <float> error-progress: Jwt.error != "" ? 1 : 0;
+    animate decoded-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.jwt");
             Button {
@@ -35,19 +39,37 @@ export component JwtPage inherits Rectangle {
                 enabled: Jwt.token != "" || Jwt.header != "" || Jwt.payload != "" || Jwt.error != "" || Jwt.busy;
                 clicked => { Jwt.clear(); }
             }
-            if !Jwt.decoded: Button {
-                text: I18n.t("jwt.decode");
-                primary: Jwt.token != "" && !Jwt.busy;
-                enabled: Jwt.token != "" && !Jwt.busy;
-                clicked => { Jwt.decode(); }
-            }
-            if Jwt.decoded: Button {
-                text: I18n.t("jwt.reencode");
-                primary: true;
-                enabled: Jwt.decoded && !Jwt.busy;
-                clicked => { Jwt.reencode(); }
+            Rectangle {
+                width: (1 - root.decoded-progress) * decode-button.preferred-width + root.decoded-progress * reencode-button.preferred-width;
+                height: 30px;
+                animate width { duration: Theme.motion-fast; easing: ease-out; }
+                decode-button := Button {
+                    x: 0px;
+                    y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    visible: !Jwt.decoded || root.decoded-progress > 0;
+                    opacity: 1 - root.decoded-progress;
+                    text: I18n.t("jwt.decode");
+                    primary: Jwt.token != "" && !Jwt.busy;
+                    enabled: !Jwt.decoded && root.decoded-progress <= 0.5 && Jwt.token != "" && !Jwt.busy;
+                    clicked => { Jwt.decode(); }
+                }
+                reencode-button := Button {
+                    x: 0px;
+                    y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    visible: Jwt.decoded || root.decoded-progress > 0;
+                    opacity: root.decoded-progress;
+                    text: I18n.t("jwt.reencode");
+                    primary: true;
+                    enabled: Jwt.decoded && root.decoded-progress >= 0.5 && !Jwt.busy;
+                    clicked => { Jwt.reencode(); }
+                }
             }
         }
+        Rectangle { height: 8px; }
         Panel {
             title: I18n.t("jwt.token");
             height: 84px;
@@ -75,6 +97,7 @@ export component JwtPage inherits Rectangle {
                 }
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             vertical-stretch: 1;
             spacing: 12px;
@@ -97,6 +120,7 @@ export component JwtPage inherits Rectangle {
                 edited(_) => { Jwt.edited(); }
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             height: 150px;
             spacing: 12px;
@@ -177,13 +201,19 @@ export component JwtPage inherits Rectangle {
                 }
             }
         }
-        if Jwt.error != "": HorizontalLayout {
-            height: 24px;
+        Rectangle { height: 8px * root.error-progress; }
+        if Jwt.error != "" || root.error-progress > 0 : Rectangle {
+            height: 24px * root.error-progress;
+            opacity: root.error-progress;
+            clip: true;
             HoverText {
-                horizontal-stretch: 1;
-                min-width: 0px;
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 24px;
                 text: Jwt.error;
                 tip: Jwt.error;
+                tip-enabled: root.error-progress > 0;
                 color: Theme.danger;
                 font-size: Theme.type-caption;
             }

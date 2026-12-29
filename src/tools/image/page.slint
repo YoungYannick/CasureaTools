@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Action, Button, Check, Field, HoverText, IconButton, Label, Select } from "../../ui/controls.slint";
+import { Action, Button, Check, Collapse, Field, HoverText, IconButton, Label, Select } from "../../ui/controls.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { ToolHeader, Tools } from "../../ui/toolkit.slint";
 import { Icons } from "../../ui/icons.slint";
@@ -134,6 +134,8 @@ component FileQueue inherits Rectangle {
     in property <int> page-index;
     private property <ImageSession> session: ImageBatch.sessions[root.page-index];
     private property <length> row-height: 52px;
+    private property <float> empty-progress: root.session.rows.length == 0 ? 1 : 0;
+    animate empty-progress { duration: Theme.motion-fast; easing: ease-out; }
     clip: true;
     VerticalLayout {
         spacing: 0px;
@@ -197,7 +199,9 @@ component FileQueue inherits Rectangle {
             }
         }
     }
-    if root.session.rows.length == 0: Label {
+    Label {
+        visible: root.session.rows.length == 0 || root.empty-progress > 0;
+        opacity: root.empty-progress;
         y: 29px;
         width: parent.width;
         height: parent.height - 29px;
@@ -219,11 +223,34 @@ component ImageParameters inherits Rectangle {
     private property <bool> jpeg: !root.converting || root.option.format == 0;
     private property <bool> png: !root.converting || root.option.format == 1;
     private property <bool> opaque: root.converting && root.option.format == 0;
+    private property <float> converting-progress: root.converting ? 1 : 0;
+    private property <float> jpeg-progress: root.jpeg ? 1 : 0;
+    private property <float> png-progress: root.png ? 1 : 0;
+    private property <float> webp-progress: (!root.converting || root.option.format == 2) ? 1 : 0;
+    private property <float> gif-progress: root.gif ? 1 : 0;
+    private property <float> ico-progress: root.ico ? 1 : 0;
+    private property <float> dimensions-progress: !root.ico ? 1 : 0;
+    private property <float> resize-progress: (!root.ico && root.option.resize) ? 1 : 0;
+    private property <float> opaque-progress: root.opaque ? 1 : 0;
+    private property <float> metadata-progress: root.session.metadata-note != "" ? 1 : 0;
+    private property <float> directory-progress: !root.option.same-directory ? 1 : 0;
+    animate converting-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate jpeg-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate png-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate webp-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate gif-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate ico-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate dimensions-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate resize-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate opaque-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate metadata-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate directory-progress { duration: Theme.motion-fast; easing: ease-out; }
     function changed() { ImageBatch.settings(); Tools.settings(); }
     clip: true;
     Rectangle { x: 0px; y: 0px; width: 1px; height: parent.height; background: Theme.divider; }
     scroll := ScrollView {
         opacity: root.locked ? 0.6 : 1;
+        animate opacity { duration: Theme.motion-fast; easing: ease-in-out; }
         x: 12px;
         y: 0px;
         width: max(0px, parent.width - 12px);
@@ -233,38 +260,65 @@ component ImageParameters inherits Rectangle {
         horizontal-scrollbar-policy: always-off;
         controls := VerticalLayout {
             width: scroll.visible-width - 6px;
-            spacing: 5px;
+            spacing: 0px;
             padding-bottom: 10px;
             OptionHeading { text: I18n.t("image.encoding"); }
-            if root.converting: Select {
-                model: ImageBatch.formats;
-                current-index: root.option.format;
-                label: I18n.t("image.format");
-                selected(index) => { if !root.locked { ImageBatch.options[root.page-index].format = index; root.changed(); } }
-            }
-            if root.jpeg: HorizontalLayout {
-                height: 32px; spacing: 8px;
-                OptionLabel { text: I18n.t("image.jpeg_quality"); horizontal-stretch: 1; height: 32px; }
-                Field {
-                    width: 76px; text: root.option.quality; placeholder: "1–100"; read-only: root.locked;
-                    edited(value) => { ImageBatch.options[root.page-index].quality = value; root.changed(); }
-                }
-            }
-            if root.png: HorizontalLayout {
-                height: 32px; spacing: 8px;
-                OptionLabel { text: I18n.t("image.png_compression"); horizontal-stretch: 1; height: 32px; }
+            Rectangle { height: 5px; }
+            if root.converting || root.converting-progress > 0 : Collapse {
+                progress: root.converting-progress;
+                row-height: 32px;
                 Select {
-                    width: 110px; label: I18n.t("image.png_compression");
-                    model: [I18n.t("image.fast"), I18n.t("image.balanced"), I18n.t("image.best")];
-                    current-index: root.option.compression;
-                    selected(index) => { if !root.locked { ImageBatch.options[root.page-index].compression = index; root.changed(); } }
+                    model: ImageBatch.formats;
+                    current-index: root.option.format;
+                    label: I18n.t("image.format");
+                    selected(index) => { if !root.locked { ImageBatch.options[root.page-index].format = index; root.changed(); } }
                 }
             }
-            if !root.converting || root.option.format == 2: OptionLabel { text: I18n.t("image.webp_lossless"); }
-            if root.gif: Text {
-                text: I18n.t("image.gif_note"); color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap;
+            Rectangle { height: 5px * root.converting-progress; }
+            if root.jpeg || root.jpeg-progress > 0 : Collapse {
+                progress: root.jpeg-progress;
+                row-height: 32px;
+                HorizontalLayout {
+                    height: 32px; spacing: 8px;
+                    OptionLabel { text: I18n.t("image.jpeg_quality"); horizontal-stretch: 1; height: 32px; }
+                    Field {
+                        width: 76px; text: root.option.quality; placeholder: "1–100"; read-only: root.locked;
+                        edited(value) => { ImageBatch.options[root.page-index].quality = value; root.changed(); }
+                    }
+                }
             }
-            if root.ico: VerticalLayout {
+            Rectangle { height: 5px * root.jpeg-progress; }
+            if root.png || root.png-progress > 0 : Collapse {
+                progress: root.png-progress;
+                row-height: 32px;
+                HorizontalLayout {
+                    height: 32px; spacing: 8px;
+                    OptionLabel { text: I18n.t("image.png_compression"); horizontal-stretch: 1; height: 32px; }
+                    Select {
+                        width: 110px; label: I18n.t("image.png_compression");
+                        model: [I18n.t("image.fast"), I18n.t("image.balanced"), I18n.t("image.best")];
+                        current-index: root.option.compression;
+                        selected(index) => { if !root.locked { ImageBatch.options[root.page-index].compression = index; root.changed(); } }
+                    }
+                }
+            }
+            Rectangle { height: 5px * root.png-progress; }
+            if !root.converting || root.option.format == 2 || root.webp-progress > 0 : Collapse {
+                progress: root.webp-progress;
+                row-height: 22px;
+                OptionLabel { text: I18n.t("image.webp_lossless"); }
+            }
+            Rectangle { height: 5px * root.webp-progress; }
+            if root.gif || root.gif-progress > 0 : Collapse {
+                progress: root.gif-progress;
+                Text {
+                    text: I18n.t("image.gif_note"); color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap;
+                }
+            }
+            Rectangle { height: 5px * root.gif-progress; }
+            if root.ico || root.ico-progress > 0 : Collapse {
+                progress: root.ico-progress;
+                row-height: 131px;
                 spacing: 3px;
                 OptionHeading { text: I18n.t("image.ico_sizes"); }
                 HorizontalLayout {
@@ -285,14 +339,23 @@ component ImageParameters inherits Rectangle {
                     edited(value) => { ImageBatch.options[root.page-index].custom-sizes = value; root.changed(); }
                 }
             }
-            if !root.ico: VerticalLayout {
+            Rectangle { height: 5px * root.ico-progress; }
+            if !root.ico || root.dimensions-progress > 0 : Collapse {
+                progress: root.dimensions-progress;
+                row-height: 65px;
                 spacing: 5px;
                 OptionHeading { text: I18n.t("image.dimensions"); }
                 Check {
                     text: I18n.t("image.resize"); checked: root.option.resize; enabled: !root.locked;
                     toggled(value) => { ImageBatch.options[root.page-index].resize = value; root.changed(); }
                 }
-                if root.option.resize: HorizontalLayout {
+            }
+            Rectangle { height: 5px * root.dimensions-progress; }
+            if (!root.ico && root.option.resize) || root.resize-progress > 0 : Collapse {
+                progress: root.resize-progress;
+                row-height: 67px;
+                spacing: 5px;
+                HorizontalLayout {
                     height: 32px; spacing: 8px;
                     Field {
                         text: root.option.width; placeholder: I18n.t("image.width"); read-only: root.locked;
@@ -304,50 +367,69 @@ component ImageParameters inherits Rectangle {
                         edited(value) => { ImageBatch.options[root.page-index].height = value; root.changed(); }
                     }
                 }
-                if root.option.resize: Check {
+                Check {
                     text: I18n.t("image.keep_ratio"); checked: root.option.keep-ratio; enabled: !root.locked;
                     toggled(value) => { ImageBatch.options[root.page-index].keep-ratio = value; root.changed(); }
                 }
             }
-            if root.opaque: HorizontalLayout {
-                height: 32px; spacing: 8px;
-                OptionLabel { text: I18n.t("image.background"); horizontal-stretch: 1; height: 32px; }
+            Rectangle { height: 5px * root.resize-progress; }
+            if root.opaque || root.opaque-progress > 0 : Collapse {
+                progress: root.opaque-progress;
+                row-height: 32px;
                 HorizontalLayout {
-                    width: 78px; spacing: 6px;
-                    Action {
-                        width: 36px; height: 30px; framed: true; enabled: !root.locked;
-                        label: I18n.t("image.white"); tip: self.label; selected: root.option.background == 0;
-                        border-color: self.selected ? Theme.ring : Theme.control;
-                        Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 20px; height: 20px; background: #ffffff; border-color: Theme.control; border-width: 1px; }
-                        clicked => { ImageBatch.options[root.page-index].background = 0; root.changed(); }
-                    }
-                    Action {
-                        width: 36px; height: 30px; framed: true; enabled: !root.locked;
-                        label: I18n.t("image.black"); tip: self.label; selected: root.option.background == 1;
-                        border-color: self.selected ? Theme.ring : Theme.control;
-                        Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 20px; height: 20px; background: #000000; border-color: Theme.control; border-width: 1px; }
-                        clicked => { ImageBatch.options[root.page-index].background = 1; root.changed(); }
+                    height: 32px; spacing: 8px;
+                    OptionLabel { text: I18n.t("image.background"); horizontal-stretch: 1; height: 32px; }
+                    HorizontalLayout {
+                        width: 78px; spacing: 6px;
+                        Action {
+                            width: 36px; height: 30px; framed: true; enabled: !root.locked;
+                            label: I18n.t("image.white"); tip: self.label; selected: root.option.background == 0;
+                            border-color: self.selected ? Theme.ring : Theme.control;
+                            Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 20px; height: 20px; background: #ffffff; border-color: Theme.control; border-width: 1px; }
+                            clicked => { ImageBatch.options[root.page-index].background = 0; root.changed(); }
+                        }
+                        Action {
+                            width: 36px; height: 30px; framed: true; enabled: !root.locked;
+                            label: I18n.t("image.black"); tip: self.label; selected: root.option.background == 1;
+                            border-color: self.selected ? Theme.ring : Theme.control;
+                            Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 20px; height: 20px; background: #000000; border-color: Theme.control; border-width: 1px; }
+                            clicked => { ImageBatch.options[root.page-index].background = 1; root.changed(); }
+                        }
                     }
                 }
             }
+            Rectangle { height: 5px * root.opaque-progress; }
             OptionHeading { text: I18n.t("image.metadata"); }
+            Rectangle { height: 5px; }
             Check {
                 text: I18n.t("image.keep_metadata"); checked: root.option.keep-metadata; enabled: !root.locked;
                 toggled(value) => { ImageBatch.options[root.page-index].keep-metadata = value; root.changed(); }
             }
-            if root.session.metadata-note != "": Text {
-                text: root.session.metadata-note; color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap;
+            Rectangle { height: 5px; }
+            if root.session.metadata-note != "" || root.metadata-progress > 0 : Collapse {
+                progress: root.metadata-progress;
+                Text {
+                    text: root.session.metadata-note; color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap;
+                }
             }
+            Rectangle { height: 5px * root.metadata-progress; }
             OptionHeading { text: I18n.t("image.output"); }
+            Rectangle { height: 5px; }
             Check {
                 text: I18n.t("image.same_directory"); checked: root.option.same-directory; enabled: !root.locked;
                 toggled(value) => { ImageBatch.options[root.page-index].same-directory = value; root.changed(); }
             }
-            if !root.option.same-directory: HorizontalLayout {
-                spacing: 5px; height: 32px;
-                Field { text: root.session.output-directory; read-only: true; placeholder: I18n.t("image.directory"); horizontal-stretch: 1; }
-                IconButton { width: 32px; height: 32px; icon: Icons.folder; label: I18n.t("image.directory"); enabled: !root.locked; clicked => { ImageBatch.directory(root.page-index); } }
+            Rectangle { height: 5px; }
+            if !root.option.same-directory || root.directory-progress > 0 : Collapse {
+                progress: root.directory-progress;
+                row-height: 32px;
+                HorizontalLayout {
+                    spacing: 5px; height: 32px;
+                    Field { text: root.session.output-directory; read-only: true; placeholder: I18n.t("image.directory"); horizontal-stretch: 1; }
+                    IconButton { width: 32px; height: 32px; icon: Icons.folder; label: I18n.t("image.directory"); enabled: !root.locked; clicked => { ImageBatch.directory(root.page-index); } }
+                }
             }
+            Rectangle { height: 5px * root.directory-progress; }
             HorizontalLayout {
                 spacing: 8px; height: 32px;
                 OptionLabel { text: I18n.t("image.suffix"); height: 32px; }

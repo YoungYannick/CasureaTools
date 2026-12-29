@@ -133,6 +133,8 @@ component Distribution inherits Surface {
 
 export component StringsPage inherits Rectangle {
     private property <bool> statistics-open;
+    private property <float> statistics-progress: root.statistics-open ? 1 : 0;
+    animate statistics-progress { duration: Theme.motion-fast; easing: ease-out; }
     private property <int> locale-revision: I18n.revision;
     private property <[string]> transforms: [
         I18n.t("strings.sentence_case"), I18n.t("strings.lowercase"), I18n.t("strings.uppercase"),
@@ -157,7 +159,7 @@ export component StringsPage inherits Rectangle {
     wait := BusyDelay { busy: Strings.busy; }
     delay := Debounce { triggered => { if !original.composing { Strings.run(); } else { self.schedule(); } } }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.strings");
             Select {
@@ -170,6 +172,7 @@ export component StringsPage inherits Rectangle {
                 clicked => { root.statistics-open = !root.statistics-open; }
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             height: 32px; spacing: 8px; cross-axis-alignment: center;
             Select {
@@ -200,6 +203,7 @@ export component StringsPage inherits Rectangle {
                 text: wait.show ? I18n.t("tool.busy") : Strings.issue != "" ? Strings.issue : Strings.ready ? Strings.range-info : I18n.t("strings.stale");
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             vertical-stretch: 1; spacing: Tools.pane-gap;
             original := Editor {
@@ -216,34 +220,45 @@ export component StringsPage inherits Rectangle {
                 text: Strings.output; encoding: Strings.encoding; read-only: true; pending: !Strings.ready;
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             height: 24px; spacing: 12px;
             Label { text: Strings.caret-info; font-size: Theme.type-caption; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px; }
             Label { text: Strings.selection-info; font-size: Theme.type-caption; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px; }
         }
-        if root.statistics-open: HorizontalLayout {
-            height: 256px; spacing: 10px;
-            Surface {
-                width: 258px;
-                VerticalLayout {
-                    padding: 8px; spacing: 0px;
-                    HorizontalLayout {
-                        height: 28px;
-                        Label { text: I18n.t("strings.statistics"); font-weight: Theme.weight-strong; width: 98px; font-size: Theme.type-body; }
-                        Label { text: I18n.t("strings.full"); width: 70px; font-weight: Theme.weight-strong; font-size: Theme.type-body; }
-                        Label { text: I18n.t("strings.selection"); width: 70px; font-weight: Theme.weight-strong; font-size: Theme.type-body; }
-                    }
-                    for metric[index] in root.metrics: HorizontalLayout {
-                        height: 28px;
-                        Label { width: 98px; text: metric; font-size: Theme.type-caption; color: Theme.secondary; }
-                        Label { width: 70px; text: Strings.full-stats[index]; font-size: Theme.type-caption; }
-                        Label { width: 70px; text: Strings.selection-stats[index]; font-size: Theme.type-caption; }
+        Rectangle { height: 8px * root.statistics-progress; }
+        if root.statistics-open || root.statistics-progress > 0 : Rectangle {
+            height: 256px * root.statistics-progress;
+            opacity: root.statistics-progress;
+            clip: true;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 256px;
+                spacing: 10px;
+                Surface {
+                    width: 258px;
+                    VerticalLayout {
+                        padding: 8px; spacing: 0px;
+                        HorizontalLayout {
+                            height: 28px;
+                            Label { text: I18n.t("strings.statistics"); font-weight: Theme.weight-strong; width: 98px; font-size: Theme.type-body; }
+                            Label { text: I18n.t("strings.full"); width: 70px; font-weight: Theme.weight-strong; font-size: Theme.type-body; }
+                            Label { text: I18n.t("strings.selection"); width: 70px; font-weight: Theme.weight-strong; font-size: Theme.type-body; }
+                        }
+                        for metric[index] in root.metrics: HorizontalLayout {
+                            height: 28px;
+                            Label { width: 98px; text: metric; font-size: Theme.type-caption; color: Theme.secondary; }
+                            Label { width: 70px; text: Strings.full-stats[index]; font-size: Theme.type-caption; }
+                            Label { width: 70px; text: Strings.selection-stats[index]; font-size: Theme.type-caption; }
+                        }
                     }
                 }
-            }
-            Distribution {
-                horizontal-stretch: 1; locked: !Strings.analysis-ready;
-                changed-scope => { root.refresh(); }
+                Distribution {
+                    horizontal-stretch: 1; locked: !Strings.analysis-ready;
+                    changed-scope => { root.refresh(); }
+                }
             }
         }
     }

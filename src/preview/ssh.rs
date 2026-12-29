@@ -195,6 +195,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     key(app, Key::Return);
     assert_eq!(ssh.get_algorithm(), 1);
     assert_eq!(ssh.get_curve(), 0, "切换 ECDSA 后默认选择 P-256");
+    settle(jobs);
     click(app, 390., 218.);
     key(app, Key::DownArrow);
     key(app, Key::DownArrow);
@@ -208,6 +209,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     key(app, Key::Return);
     assert_eq!(ssh.get_algorithm(), 2);
     assert_eq!(ssh.get_bits(), 1, "切换 RSA 后默认选择 3072 位");
+    settle(jobs);
     click(app, 390., 218.);
     key(app, Key::DownArrow);
     key(app, Key::Return);
@@ -222,6 +224,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(ssh.get_curve(), 2, "切回 ECDSA 保留已选的 P-521");
     assert_eq!(ssh.get_bits(), 2, "切换算法保留独立的 RSA 位数");
     assert_eq!(saved.borrow().ssh_key.algorithm, SshAlgorithm::Ecdsa);
+    settle(jobs);
     click(app, 390., 148.);
     key(app, Key::DownArrow);
     key(app, Key::Return);

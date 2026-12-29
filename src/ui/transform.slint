@@ -49,6 +49,8 @@ export component TransformPage inherits Rectangle {
     private property <string> right-title: document ? (reverse ? input-name : output-name) : base64 ? "Base64" : url ? "URL" : I18n.t("codec.entities");
     private property <string> source: reverse ? right.text : left.text;
     private property <string> status: result.error != "" ? result.error : result.status;
+    private property <float> status-progress: root.status != "" ? 1 : 0;
+    animate status-progress { duration: Theme.motion-fast; easing: ease-out; }
     wait := BusyDelay { busy: root.result.busy && !delay.scheduled; }
     function output-position(format: int) -> int {
         if root.detected < 0 || format < root.detected { return format; }
@@ -100,7 +102,7 @@ export component TransformPage inherits Rectangle {
         }
     }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav." + root.id);
             if root.document: Label {
@@ -169,6 +171,7 @@ export component TransformPage inherits Rectangle {
                 clicked => { root.run(TransformAction.reset); }
             }
         }
+        Rectangle { height: 8px; }
         if root.document: HorizontalLayout {
             height: 32px;
             spacing: 8px;
@@ -186,6 +189,7 @@ export component TransformPage inherits Rectangle {
                 toggled(_) => { root.refresh(); }
             }
         }
+        Rectangle { height: root.document ? 8px : 0px; }
         HorizontalLayout {
             spacing: Tools.pane-gap;
             left := Editor {
@@ -209,12 +213,22 @@ export component TransformPage inherits Rectangle {
                 edited(_) => { root.reverse = true; root.refresh(); }
             }
         }
-        if root.status != "": HoverText {
-            height: 30px;
-            text: root.status;
-            tip: root.status;
-            color: root.result.error != "" ? Theme.danger : Theme.secondary;
-            font-size: Theme.type-caption;
+        Rectangle { height: 8px * root.status-progress; }
+        if root.status != "" || root.status-progress > 0 : Rectangle {
+            height: 30px * root.status-progress;
+            opacity: root.status-progress;
+            clip: true;
+            HoverText {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 30px;
+                text: root.status;
+                tip: root.status;
+                tip-enabled: root.status-progress > 0;
+                color: root.result.error != "" ? Theme.danger : Theme.secondary;
+                font-size: Theme.type-caption;
+            }
         }
     }
 }

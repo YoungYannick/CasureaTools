@@ -41,6 +41,10 @@ component ResultGrid inherits Rectangle {
     callback select-row(int, int, bool, bool);
     callback context-menu(int, NetworkRow, int, length, length);
     private property <[float]> manual-widths;
+    private property <float> list-progress: root.rows.length > 0 ? 1 : 0;
+    private property <float> empty-progress: root.rows.length == 0 ? 1 : 0;
+    animate list-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate empty-progress { duration: Theme.motion-fast; easing: ease-out; }
     private property <[float]> column-widths: root.manual-widths.length > 0 ? root.manual-widths
         : Results.column-widths(root.widths, max(root.minimum-columns-width, list.visible-width - 8px) / 1px);
     pure function column-width(col: int) -> length {
@@ -95,12 +99,15 @@ component ResultGrid inherits Rectangle {
             }
         }
     }
-    if root.rows.length == 0: Text {
+    Text {
+        visible: root.rows.length == 0 || root.empty-progress > 0;
+        opacity: root.empty-progress;
         x: 16px; y: 35px; height: root.height - 35px; width: parent.width - 32px;
         horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; color: Theme.secondary;
         text: root.empty;
     }
     list := ListView {
+        opacity: root.list-progress;
         x: 1px; y: 34px; width: root.width - 2px; height: root.height - 36px;
         content-width: max(self.visible-width, headings.width + 8px);
         private property <length> left-limit: self.visible-width - self.content-width;
