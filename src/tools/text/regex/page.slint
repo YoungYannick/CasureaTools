@@ -46,6 +46,7 @@ export component RegexPage inherits Rectangle {
             title: I18n.t("nav.regex");
             Button {
                 text: I18n.t("tool.clear");
+                enabled: Regex.pattern != "" || Regex.text != "" || Regex.error != "" || Regex.truncated || Regex.busy;
                 clicked => {
                     delay.cancel();
                     Regex.clear();

@@ -22,23 +22,27 @@ export component NavItem inherits Action {
     private property <length> indent: self.indented ? 14px : 0px;
     tip: root.collapsed || caption.preferred-width > caption.width ? self.label : "";
     height: 34px;
-    if self.selected: Rectangle {
+    idle-foreground: root.emphasized || root.indented ? Theme.body : Theme.secondary;
+    Rectangle {
         x: 0;
         width: 3px;
-        height: 16px;
+        height: root.selected ? 16px : 8px;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
+        animate height { duration: Theme.motion-fast; easing: ease-out; }
         border-radius: 1.5px;
         background: Theme.ink;
     }
     if root.icon == Icons.qr: QrIcon {
         x: (SidebarMetrics.icon-column - self.width) / 2 + root.indent;
-        tint: root.selected || root.hovered || root.focused ? Theme.ink : Theme.secondary;
+        tint: root.foreground;
     }
     if root.icon != Icons.qr: Icon {
         x: (SidebarMetrics.icon-column - self.width) / 2 + root.indent;
         width: 17px;
         height: 17px;
         text: root.icon;
-        color: root.selected || root.hovered || root.focused ? Theme.ink : Theme.secondary;
+        color: root.foreground;
         accessible-role: none;
     }
     caption := Label {
@@ -47,8 +51,7 @@ export component NavItem inherits Action {
         x: SidebarMetrics.icon-column + root.indent;
         width: max(0px, parent.width - self.x - 10px - trailing.width);
         text: root.label;
-        color: root.selected || root.hovered || root.focused ? Theme.ink
-            : root.emphasized || root.indented ? Theme.body : Theme.secondary;
+        color: root.foreground;
         font-weight: root.selected ? Theme.weight-strong : 400;
         accessible-role: none;
     }

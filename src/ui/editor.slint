@@ -49,8 +49,10 @@ component EditorButton inherits IconButton {
 
 component EditorMenuItem inherits Action {
     in property <bool> shown: true;
-    visible: root.shown;
     height: root.shown ? 26px : 0px;
+    clip: true;
+    enabled: root.shown;
+    animate height { duration: Theme.motion-fast; easing: ease-out; }
     Label {
         x: 10px;
         width: parent.width - 20px;
@@ -62,8 +64,8 @@ component EditorMenuItem inherits Action {
 
 component EditorMenuSeparator inherits Rectangle {
     in property <bool> shown: true;
-    visible: root.shown;
     height: root.shown ? 1px : 0px;
+    animate height { duration: Theme.motion-fast; easing: ease-out; }
     background: Theme.divider;
 }
 
@@ -101,6 +103,8 @@ export component Editor inherits Surface {
     private property <bool> wrapping: true;
     private property <bool> searching;
     private property <bool> missing;
+    private property <float> search-progress: root.searching ? 1 : 0;
+    animate search-progress { duration: Theme.motion-fast; easing: ease-out; }
     private property <bool> applying;
     private property <bool> selecting-all;
     private property <bool> large: EditorBus.large(root.slot-id, root.text);
@@ -139,6 +143,7 @@ export component Editor inherits Surface {
     vertical-stretch: 1;
     background: Theme.canvas;
     border-color: input.has-focus ? Theme.ring : Theme.outline;
+    animate border-color { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-out; }
     forward-focus: input;
     changed can-wrap => {
         if !root.can-wrap && root.wrapping { Tools.notice(I18n.t("editor.long")); }
@@ -560,29 +565,37 @@ export component Editor inherits Surface {
             }
         }
         Rectangle { y: 37px; width: parent.width - 2px; height: 1px; background: Theme.divider; }
-        search := HorizontalLayout {
-            visible: root.searching;
+        search := Rectangle {
+            x: 6px;
             y: 41px;
-            height: 32px;
             width: parent.width - 12px;
-            spacing: 4px;
-            cross-axis-alignment: center;
-            query := Field {
-                horizontal-stretch: 1;
-                placeholder: I18n.t("editor.find");
-                accepted(_) => { root.find(false); }
-                edited(_) => { root.missing = false; }
+            height: 32px;
+            opacity: root.search-progress;
+            visible: root.searching || root.search-progress > 0;
+            HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                spacing: 4px;
+                cross-axis-alignment: center;
+                query := Field {
+                    horizontal-stretch: 1;
+                    placeholder: I18n.t("editor.find");
+                    accepted(_) => { root.find(false); }
+                    edited(_) => { root.missing = false; }
+                }
+                if root.missing: Label { text: I18n.t("editor.missing"); font-size: Theme.type-body; }
+                EditorButton { icon: Icons.up; label: I18n.t("editor.previous"); clicked => { root.find(true); } }
+                EditorButton { icon: Icons.down; label: I18n.t("editor.next"); clicked => { root.find(false); } }
+                EditorButton { icon: Icons.close; label: I18n.t("search.close"); clicked => { root.searching = false; input.focus(); } }
             }
-            if root.missing: Label { text: I18n.t("editor.missing"); font-size: Theme.type-body; }
-            EditorButton { icon: Icons.up; label: I18n.t("editor.previous"); clicked => { root.find(true); } }
-            EditorButton { icon: Icons.down; label: I18n.t("editor.next"); clicked => { root.find(false); } }
-            EditorButton { icon: Icons.close; label: I18n.t("search.close"); clicked => { root.searching = false; input.focus(); } }
         }
         scroll := ScrollView {
             // 高亮层只绘制文字，鼠标事件应先到达滚动条和透明输入框
             z: 1;
             x: root.gutter + 9px;
-            y: root.searching ? 80px : 46px;
+            y: 46px + 34px * root.search-progress;
             width: max(1px, parent.width - self.x - 4px);
             height: max(1px, parent.height - self.y - 37px);
             content-width: root.wrapped ? self.visible-width : max(self.visible-width, input.preferred-width + 4px);
@@ -689,7 +702,7 @@ export component Editor inherits Surface {
         }
         Rectangle {
             x: root.gutter;
-            y: 38px + (root.searching ? 36px : 0px);
+            y: 38px + 36px * root.search-progress;
             height: parent.height - self.y - 36px;
             width: 1px;
             background: Theme.divider;
@@ -716,10 +729,12 @@ export component Editor inherits Surface {
                         font-size: Theme.type-value;
                         wrap: word-wrap;
                     }
-                    if root.error-line == i + 1: Rectangle {
+                    Rectangle {
                         x: 0; y: 0;
                         width: parent.width;
                         height: parent.height;
+                        opacity: root.error-line == i + 1 ? 1 : 0;
+                        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
                         background: Theme.danger.transparentize(0.88);
                     }
                     Text {
@@ -743,10 +758,12 @@ export component Editor inherits Surface {
                 for i in min(max(0, root.lines.length - root.first), ceil(scroll.visible-height / root.line-height) + 1): Rectangle {
                     y: scroll.content-y + (root.first + i) * root.line-height;
                     height: root.line-height;
-                    if root.error-line == root.first + i + 1: Rectangle {
+                    Rectangle {
                         x: 0; y: 0;
                         width: parent.width;
                         height: root.line-height;
+                        opacity: root.error-line == root.first + i + 1 ? 1 : 0;
+                        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
                         background: Theme.danger.transparentize(0.88);
                     }
                     Text {

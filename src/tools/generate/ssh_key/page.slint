@@ -106,7 +106,7 @@ export component SshKeyPage inherits Rectangle {
                 enabled: SshKey.has-result;
                 clicked => { SshKey.export-archive(); }
             }
-            Button { text: I18n.t("tool.clear"); clicked => { SshKey.clear(); } }
+            Button { text: I18n.t("tool.clear"); enabled: SshKey.has-result || SshKey.error != "" || SshKey.comment != "" || SshKey.passphrase != "" || SshKey.confirmation != "" || SshKey.busy; clicked => { SshKey.clear(); } }
             Button {
                 text: I18n.t(wait.show ? "tool.stop" : "tool.generate");
                 primary: true;

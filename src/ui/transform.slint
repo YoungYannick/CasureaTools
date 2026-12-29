@@ -151,6 +151,7 @@ export component TransformPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: left.text != "" || right.text != "";
                 clicked => { root.reverse = false; left.text = ""; right.text = ""; root.run(TransformAction.reset); }
             }
             if root.document && (root.detected < 0 || root.detected <= 1): Button {

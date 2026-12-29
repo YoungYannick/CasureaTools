@@ -139,7 +139,7 @@ export component CronPage inherits Rectangle {
                 current-index: Cron.dialect;
                 selected(index) => { Cron.style(index, false); }
             }
-            Button { text: I18n.t("tool.clear"); clicked => { Cron.clear(); } }
+            Button { text: I18n.t("tool.clear"); enabled: Cron.expression != "" || Cron.first != "" || Cron.second != "" || Cron.issue != "" || Cron.busy; clicked => { Cron.clear(); } }
         }
         Surface {
             height: 54px;

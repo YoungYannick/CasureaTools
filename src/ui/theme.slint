@@ -31,6 +31,8 @@ export global Theme {
     in-out property <ThemeMode> mode;
     in-out property <bool> system-dark;
     in-out property <bool> pure-black: true;
+    // 主题切换时短暂关闭颜色动画，内部状态过渡保持独立
+    in-out property <bool> color-motion: true;
     out property <bool> dark: mode == ThemeMode.system ? system-dark : mode == ThemeMode.dark;
     out property <color> canvas: !dark ? #ffffff : pure-black ? #000000 : #181818;
     out property <color> sidebar: !dark ? #f8f8f8 : pure-black ? #060606 : #1c1c1c;

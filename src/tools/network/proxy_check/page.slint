@@ -49,6 +49,7 @@ export component ProxyPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: ProxyCheck.text != "" || ProxyCheck.rows.length > 0 || ProxyCheck.message != "" || ProxyCheck.busy;
                 clicked => { ProxyCheck.reset(); ProxyCheck.text = ""; }
             }
             Button {

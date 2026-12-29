@@ -164,7 +164,7 @@ export component StringsPage inherits Rectangle {
                 width: 104px; label: I18n.t("diff.encoding"); model: Tools.encodings; current-index: Strings.encoding;
                 selected(index) => { Strings.encoding = index; Tools.settings(); }
             }
-            Button { text: I18n.t("tool.clear"); clicked => { original.replace(0, Strings.byte-length(Strings.source), ""); } }
+            Button { text: I18n.t("tool.clear"); enabled: Strings.source != ""; clicked => { original.replace(0, Strings.byte-length(Strings.source), ""); } }
             Button {
                 text: I18n.t("strings.statistics"); selected: root.statistics-open;
                 clicked => { root.statistics-open = !root.statistics-open; }

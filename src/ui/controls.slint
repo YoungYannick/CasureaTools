@@ -172,12 +172,13 @@ export component Action inherits Rectangle {
     in property <bool> primary;
     in property <bool> keyboard: true;
     in property <length> hit-width: 0px;
+    in property <color> idle-foreground: Theme.body;
     out property <bool> hovered: area.has-hover;
     out property <bool> down: area.pressed;
     out property <bool> focused: keys.has-focus;
     out property <float> pointer-x;
     out property <float> pointer-y;
-    out property <color> foreground: !enabled ? Theme.disabled : primary ? Theme.canvas : selected || hovered || focused ? Theme.ink : Theme.body;
+    out property <color> foreground: !enabled ? Theme.disabled : primary ? Theme.canvas : selected || hovered || focused ? Theme.ink : root.idle-foreground;
     callback clicked();
     callback pressed();
     callback right-clicked();
@@ -188,6 +189,9 @@ export component Action inherits Rectangle {
     background: !enabled ? (primary ? Theme.hover : framed ? Theme.card : transparent)
         : primary ? Theme.ink : area.pressed || selected ? Theme.selected : hovered ? Theme.hover : framed ? Theme.card : transparent;
     opacity: enabled && primary && area.pressed ? 0.72 : enabled && primary && hovered ? 0.88 : 1;
+    animate background { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
+    animate border-color { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
+    animate foreground { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
     animate opacity { duration: 120ms; easing: ease-in-out; }
     accessible-role: button;
     accessible-label: label;
@@ -300,11 +304,11 @@ export component Button inherits Action {
 export component IconButton inherits Action {
     in property <string> icon;
     tip: self.label;
+    idle-foreground: Theme.secondary;
     Icon {
         width: 17px;
         height: 17px;
-        color: !root.enabled ? Theme.disabled : root.primary ? root.foreground
-            : root.hovered || root.focused || root.selected ? Theme.ink : Theme.secondary;
+        color: root.foreground;
         text: root.icon;
         accessible-role: none;
     }
@@ -545,13 +549,16 @@ export component Field inherits Surface {
     callback accepted(string);
     height: 32px;
     border-color: input.has-focus ? Theme.ring : Theme.outline;
+    animate border-color { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-out; }
     forward-focus: input;
     Label {
         x: 9px;
         width: parent.width - 18px;
-        visible: root.text == "" && input.preedit-text == "";
+        opacity: root.text == "" && input.preedit-text == "" ? 1 : 0;
+        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
         text: root.placeholder;
         color: Theme.muted;
+        accessible-role: none;
     }
     input := TextInput {
         x: 9px;
@@ -596,6 +603,8 @@ export component Check inherits Action {
         border-color: Theme.ring;
         background: !root.enabled ? transparent
             : root.down ? Theme.selected : root.hovered ? Theme.hover : transparent;
+        animate background { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
+        animate border-color { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
     }
     Rectangle {
         x: 4px;
@@ -605,7 +614,19 @@ export component Check inherits Action {
         border-width: 1px;
         border-color: root.checked ? Theme.ink : Theme.control;
         background: root.checked ? Theme.ink : Theme.canvas;
-        Icon { visible: root.checked; text: Icons.check; font-size: 10px; color: Theme.canvas; }
+        animate background { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-out; }
+        animate border-color { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-out; }
+        Icon {
+            opacity: root.checked ? 1 : 0;
+            transform-scale-x: root.checked ? 1 : 0.7;
+            transform-scale-y: root.checked ? 1 : 0.7;
+            animate opacity { duration: Theme.motion-fast; easing: ease-out; }
+            animate transform-scale-x { duration: Theme.motion-fast; easing: ease-out; }
+            animate transform-scale-y { duration: Theme.motion-fast; easing: ease-out; }
+            text: Icons.check;
+            font-size: 10px;
+            color: Theme.canvas;
+        }
     }
     caption := Label {
         x: 26px;

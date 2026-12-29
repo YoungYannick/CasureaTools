@@ -60,6 +60,7 @@ export component GzipPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: plain.text != "" || compressed.text != "" || Gzip.output != "" || Gzip.error != "" || Gzip.busy;
                 clicked => {
                     delay.cancel();
                     Gzip.reset();

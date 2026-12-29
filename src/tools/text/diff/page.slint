@@ -187,6 +187,7 @@ export component DiffPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: root.has-input;
                 clicked => { Diff.original = ""; Diff.updated = ""; root.edit(); }
             }
             Button {

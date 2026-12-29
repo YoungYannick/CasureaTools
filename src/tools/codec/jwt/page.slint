@@ -32,6 +32,7 @@ export component JwtPage inherits Rectangle {
             title: I18n.t("nav.jwt");
             Button {
                 text: I18n.t("tool.clear");
+                enabled: Jwt.token != "" || Jwt.header != "" || Jwt.payload != "" || Jwt.error != "" || Jwt.busy;
                 clicked => { Jwt.clear(); }
             }
             if !Jwt.decoded: Button {

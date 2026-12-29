@@ -106,6 +106,32 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert!(!failed.error.is_empty());
     assert_eq!(failed.error_line, 3);
     snapshot(app, "structured-error-light");
+    let highlighted = app.window().take_snapshot().unwrap();
+    let items = transform.get_items();
+    let mut item = items.row_data(0).unwrap();
+    item.error_line = 0;
+    items.set_row_data(0, item);
+    frame(app, "structured-error-leaving", 60);
+    let leaving = app.window().take_snapshot().unwrap();
+    snapshot(app, "structured-error-cleared");
+    let cleared = app.window().take_snapshot().unwrap();
+    assert!(
+        changed_pixels(&highlighted, &leaving, 250, 130, 750, 350) > 20
+            && changed_pixels(&leaving, &cleared, 250, 130, 750, 350) > 20,
+        "错误行高亮应在 120ms 内淡出"
+    );
+    let mut item = items.row_data(0).unwrap();
+    item.error_line = 3;
+    items.set_row_data(0, item);
+    frame(app, "structured-error-entering", 60);
+    let entering = app.window().take_snapshot().unwrap();
+    snapshot(app, "structured-error-light");
+    let restored = app.window().take_snapshot().unwrap();
+    assert!(
+        changed_pixels(&cleared, &entering, 250, 130, 750, 350) > 20
+            && changed_pixels(&entering, &restored, 250, 130, 750, 350) > 20,
+        "错误行高亮应在 120ms 内淡入"
+    );
 
     transform.set_document_output(0);
     deliver(app, "structured_data", "when = 2026-01-02T03:04:05Z", jobs);

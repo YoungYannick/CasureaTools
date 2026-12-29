@@ -114,6 +114,7 @@ export component AsnPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: AsnCidr.input != "" || AsnCidr.asn != "" || AsnCidr.busy;
                 clicked => { AsnCidr.input = ""; AsnCidr.asn = ""; AsnCidr.reset(false); }
             }
             Button {

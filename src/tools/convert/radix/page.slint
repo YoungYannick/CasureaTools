@@ -23,7 +23,7 @@ export component RadixPage inherits Rectangle {
         ToolHeader {
             title: I18n.t("nav.radix");
             Check { text: I18n.t("tool.upper"); checked <=> Radix.upper; toggled(_) => { Radix.convert(); } }
-            Button { text: I18n.t("tool.clear"); clicked => { Radix.input = ""; Radix.convert(); } }
+            Button { text: I18n.t("tool.clear"); enabled: Radix.input != "" || Radix.busy; clicked => { Radix.input = ""; Radix.convert(); } }
         }
         Panel {
             title: I18n.t("radix.integer");

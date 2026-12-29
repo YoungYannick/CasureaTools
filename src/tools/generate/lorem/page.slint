@@ -46,7 +46,7 @@ export component LoremPage inherits Rectangle {
                 checked <=> Lorem.prefix;
                 toggled(_) => { Lorem.changed(); }
             }
-            Button { text: I18n.t("tool.clear"); clicked => { Lorem.clear(); } }
+            Button { text: I18n.t("tool.clear"); enabled: Lorem.result != "" || Lorem.error != "" || Lorem.busy; clicked => { Lorem.clear(); } }
             Button {
                 text: I18n.t(wait.show ? "tool.stop" : "tool.generate");
                 primary: true;

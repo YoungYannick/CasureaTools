@@ -137,6 +137,7 @@ export component ImageCodecPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: ImageCodec.text != "" || ImageCodec.name != "" || ImageCodec.message != "" || ImageCodec.busy;
                 clicked => { delay.cancel(); ImageCodec.reset(); ImageCodec.text = ""; }
             }
             if wait.show || (ImageCodec.message != "" && ImageCodec.name == "" && ImageCodec.text != ""): Button {

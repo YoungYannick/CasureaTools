@@ -57,6 +57,7 @@ export component ConnectionsPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: !Connections.closing && (Connections.rows.length > 0 || Connections.message != "" || Connections.active || Connections.busy);
                 clicked => { Connections.clear(); }
             }
             Button {

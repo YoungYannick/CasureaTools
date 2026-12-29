@@ -134,6 +134,9 @@ export component AppWindow inherits Window {
     private property <bool> confirmation-open: false;
     private property <bool> confirmation-is-open: confirmation.is-open;
     animate page-progress { enabled: root.entering-page; duration: Theme.page-duration; easing: ease-out; }
+    changed theme => { root.pause-color-motion(); }
+    changed pure-black => { root.pause-color-motion(); }
+    changed system-dark => { root.pause-color-motion(); }
     changed dark => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
     changed sidebar-width => { Modal.left = sidebar-width; Modal.width = root.width - sidebar-width; }
     changed width => { Modal.width = root.width - sidebar-width; }
@@ -226,6 +229,10 @@ export component AppWindow inherits Window {
         if (!search.is-open) { return; }
         root.search-progress = 0;
         if (search-close-timer.running) { search-close-timer.restart(); } else { search-close-timer.start(); }
+    }
+    function pause-color-motion() {
+        Theme.color-motion = false;
+        if (theme-motion-timer.running) { theme-motion-timer.restart(); } else { theme-motion-timer.start(); }
     }
     function confirm-action(action: Confirmation) {
         root.dialog = Confirmation.none;
@@ -405,6 +412,11 @@ export component AppWindow inherits Window {
         interval: Theme.search-duration;
         running: false;
         triggered => { self.stop(); search.close(); }
+    }
+    theme-motion-timer := Timer {
+        interval: 0ms;
+        running: false;
+        triggered => { self.stop(); Theme.color-motion = true; }
     }
     changed dialog => {
         TipOverlay.text = "";

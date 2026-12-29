@@ -232,7 +232,7 @@ export component HashPage inherits Rectangle {
                 current-index: HashTool.output;
                 selected(index) => { HashTool.output = index; Tools.settings(); }
             }
-            Button { text: I18n.t("tool.clear"); clicked => { delay.cancel(); HashTool.clear(); } }
+            Button { text: I18n.t("tool.clear"); enabled: HashTool.text != "" || HashTool.files.length > 0 || HashTool.rows.length > 0 || HashTool.error != "" || HashTool.expected != "" || HashTool.key != "" || HashTool.busy || HashTool.pending; clicked => { delay.cancel(); HashTool.clear(); } }
             Button {
                 text: I18n.t(wait.show ? "tool.stop" : "hash.compute");
                 primary: true;

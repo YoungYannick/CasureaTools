@@ -107,6 +107,7 @@ export component QrCodePage inherits Rectangle {
             }
             if QrCode.mode == 0: Button {
                 text: I18n.t("tool.clear");
+                enabled: QrCode.text != "";
                 clicked => { QrCode.text = ""; QrCode.changed(); }
             }
             if QrCode.mode == 0: Button {
@@ -123,6 +124,7 @@ export component QrCodePage inherits Rectangle {
             }
             if QrCode.mode == 1: Button {
                 text: I18n.t("tool.clear");
+                enabled: QrCode.has-source || QrCode.has-result || QrCode.result-error != "" || QrCode.message != "" || QrCode.recognizing;
                 clicked => { QrCode.clear-recognize(); }
             }
             if QrCode.mode == 1: Button {

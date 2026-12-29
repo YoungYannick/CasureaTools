@@ -506,6 +506,7 @@ CasureaTools/
 │   │   ├── images.rs               图片批处理、保存重试、ICO 图层和布局检查
 │   │   ├── jwt.rs                  JWT 解码、重编码、错误与布局检查
 │   │   ├── markdown.rs             Markdown 预览、编辑与右键菜单交互检查
+│   │   ├── motion.rs               侧栏指示条、勾选框、占位文字、查找栏与托盘悬停过渡检查
 │   │   ├── mod.rs                  离屏测试入口与主流程
 │   │   ├── network.rs              网络工具页面和结果列表交互检查
 │   │   ├── qr_code.rs              二维码生成、导出、识别与布局检查

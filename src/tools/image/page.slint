@@ -388,7 +388,7 @@ export component ImageBatchPage inherits Rectangle {
                 clicked => { ImageBatch.folder(root.page-index); }
             }
             Button {
-                text: I18n.t("tool.clear"); enabled: !root.locked && root.session.rows.length > 0;
+                text: I18n.t("tool.clear"); enabled: !root.locked && (root.session.rows.length > 0 || root.session.message != "");
                 clicked => { ImageBatch.clear(root.page-index); }
             }
             Button {

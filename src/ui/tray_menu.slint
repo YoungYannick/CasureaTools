@@ -21,14 +21,17 @@ component TrayMenuRow inherits Rectangle {
     in property <bool> submenu;
     callback clicked();
     callback hovered();
+    out property <color> foreground: !root.enabled ? Theme.disabled : root.selected || (area.has-hover && root.enabled) ? Theme.ink : Theme.body;
     height: 32px;
     border-radius: 5px;
     background: root.selected ? Theme.selected : (area.has-hover && root.enabled ? Theme.hover : transparent);
+    animate background { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
+    animate foreground { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
     Label {
         x: 10px;
         width: parent.width - (root.submenu ? 34px : 20px);
         text: root.label;
-        color: !root.enabled ? Theme.disabled : root.selected || (area.has-hover && root.enabled) ? Theme.ink : Theme.body;
+        color: root.foreground;
         font-size: Theme.type-body;
     }
     if root.submenu : Chevron {
@@ -265,12 +268,24 @@ export component TrayMenuWindow inherits Window {
         root.shown = false;
         if (open-timer.running) { open-timer.restart(); } else { open-timer.start(); }
     }
+    function pause-color-motion() {
+        Theme.color-motion = false;
+        if (theme-motion-timer.running) { theme-motion-timer.restart(); } else { theme-motion-timer.start(); }
+    }
     open-timer := Timer {
         interval: 0ms;
         running: false;
         triggered => { self.stop(); root.shown = true; }
     }
+    theme-motion-timer := Timer {
+        interval: 0ms;
+        running: false;
+        triggered => { self.stop(); Theme.color-motion = true; }
+    }
 
+    changed theme => { root.pause-color-motion(); }
+    changed pure-black => { root.pause-color-motion(); }
+    changed system-dark => { root.pause-color-motion(); }
     changed categories => {
         if root.active-category >= root.categories.length { root.active-category = 0; }
     }

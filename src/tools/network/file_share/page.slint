@@ -377,6 +377,7 @@ export component FileSharePage inherits Rectangle {
                     }
                     Button {
                         text: I18n.t("share.log_clear");
+                        enabled: FileShare.request-logs.length > 0;
                         framed: false;
                         clicked => { FileShare.action("log-clear"); }
                     }

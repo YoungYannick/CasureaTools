@@ -51,6 +51,7 @@ export component ExifPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: ImageExif.has-image || ImageExif.has-result || ImageExif.message != "" || ImageExif.loading || ImageExif.busy || ImageExif.saving;
                 clicked => { ImageExif.clear(); }
             }
             Button {

@@ -172,7 +172,31 @@ pub(super) fn check() {
     menu.set_pure_black(false);
     menu.window().request_redraw();
     slint::platform::update_timers_and_animations();
+    let light_again = menu.window().take_snapshot().unwrap();
+    assert_eq!(
+        pixel(&light_again, 100, 20),
+        vec![0xe7, 0xe7, 0xe7, 0xff],
+        "切回浅色主题后托盘菜单项背景应立即更新"
+    );
 
+    let row_position = slint::LogicalPosition::new(100., 95.);
+    menu.window().dispatch_event(WindowEvent::PointerMoved {
+        position: row_position,
+    });
+    slint::platform::update_timers_and_animations();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(60));
+    slint::platform::update_timers_and_animations();
+    let hover_mid = menu.window().take_snapshot().unwrap();
+    capture(&menu, "tray-row-hover-060ms");
+    let mid_pixel = pixel(&hover_mid, 100, 95);
+    assert!(
+        mid_pixel[0] > 0xe7 && mid_pixel[0] < 0xfc,
+        "托盘菜单行悬停背景应平滑过渡，当前 {:?}",
+        mid_pixel
+    );
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
+    slint::platform::update_timers_and_animations();
+    sync_size(&menu);
     hover(&menu, 100., 95.);
     assert_eq!(menu.get_menu_width(), 455.0, "悬停分类应展开二级菜单");
     let submenu = menu.window().take_snapshot().unwrap();

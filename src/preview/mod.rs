@@ -14,6 +14,7 @@ mod helpers;
 mod images;
 mod jwt;
 mod markdown;
+mod motion;
 mod network;
 mod qr_code;
 mod radix;
@@ -365,6 +366,17 @@ fn render_initial_pages_and_responsive_states_inner() {
         [0x1c, 0x1c, 0x1c, 0xff],
         "切换深色主题后侧栏背景应立即更新"
     );
+    assert_eq!(
+        snapshot_pixel(&app, 62, 68),
+        [0xed, 0xed, 0xed, 0xff],
+        "切换主题后侧栏文字颜色应立即更新"
+    );
+    frame(&app, "home-dark-theme-060ms", 60);
+    assert_eq!(
+        snapshot_pixel(&app, 62, 68),
+        [0xed, 0xed, 0xed, 0xff],
+        "切换主题 60ms 后侧栏文字颜色不应仍在过渡"
+    );
     app.set_collapsed(true);
     app.window().set_size(slint::LogicalSize::new(
         Window::MIN_WIDTH as f32,
@@ -427,6 +439,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     jwt::check(&app, &jobs);
     regex::check(&app, &jobs);
     structured::check(&app, &jobs);
+    motion::check(&app, &jobs);
     tray::check();
     jobs.shutdown();
     runtime.shutdown_timeout(Duration::from_secs(2));

@@ -34,7 +34,7 @@ export component Generator inherits VerticalLayout {
     pure callback render(string) -> string;
     ToolHeader {
         title: root.title;
-        Button { text: I18n.t("tool.clear"); clicked => { root.reset(); } }
+        Button { text: I18n.t("tool.clear"); enabled: root.rows.length > 0 || root.error != "" || root.busy; clicked => { root.reset(); } }
         Button {
             text: I18n.t(root.busy ? "tool.stop" : "tool.generate");
             primary: true;

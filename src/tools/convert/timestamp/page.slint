@@ -43,7 +43,7 @@ export component TimestampPage inherits Rectangle {
                 text <=> Timestamp.offset;
                 edited(_) => { Timestamp.update(TimestampAction.options); }
             }
-            Button { text: I18n.t("tool.clear"); clicked => { Timestamp.update(TimestampAction.clear); } }
+            Button { text: I18n.t("tool.clear"); enabled: Timestamp.stamp != "" || Timestamp.date != "" || Timestamp.issue != ""; clicked => { Timestamp.update(TimestampAction.clear); } }
             Button { text: I18n.t("timestamp.now"); primary: true; clicked => { Timestamp.update(TimestampAction.now); } }
         }
         Panel {

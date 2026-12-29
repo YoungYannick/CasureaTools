@@ -69,6 +69,7 @@ export component UnitsPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("tool.clear");
+                enabled: Units.value != "" || Units.has-result || Units.error != "" || Units.unit != 0 || Units.root-size != "16" || Units.parent-size != "16";
                 clicked => { Units.clear(); }
             }
         }
