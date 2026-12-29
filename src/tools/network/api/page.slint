@@ -497,7 +497,15 @@ export component ApiPage inherits Rectangle {
                             if ApiWorkbench.response-view == 3: Surface {
                                 vertical-stretch: 1;
                                 Image { x: 8px; y: 8px; width: max(0px, parent.width - 16px); height: max(0px, parent.height - 16px); source: ApiWorkbench.response-image; image-fit: contain; visible: ApiWorkbench.image-available; }
-                                if !ApiWorkbench.image-available: Label { width: parent.width - 20px; text: I18n.t("api.no_image"); horizontal-alignment: center; color: Theme.secondary; }
+                                if !ApiWorkbench.image-available: Label {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text: I18n.t("api.no_image");
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    color: Theme.secondary;
+                                }
                             }
                             if ApiWorkbench.preview-truncated: Label { height: 20px; text: I18n.t("api.preview_truncated"); color: Theme.secondary; font-size: Theme.type-caption; }
                         }

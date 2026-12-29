@@ -37,9 +37,10 @@ component Output inherits Panel {
     changed value => { scroll.content-x = 0px; scroll.content-y = 0px; }
     HorizontalLayout {
         y: -34px;
-        x: parent.width - self.width - 5px;
+        x: parent.width - self.width - 6px;
         height: 30px;
         width: self.preferred-width;
+        spacing: 4px;
         Button {
             text: I18n.t("common.copy");
             framed: false;
@@ -54,9 +55,12 @@ component Output inherits Panel {
         }
     }
     if root.value == "": Label {
+        width: parent.width;
+        height: parent.height;
         text: I18n.t("asn.empty");
         color: Theme.secondary;
         horizontal-alignment: center;
+        vertical-alignment: center;
     }
     scroll := ScrollView {
         x: 10px; y: 8px;

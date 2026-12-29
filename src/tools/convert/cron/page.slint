@@ -94,9 +94,12 @@ component Preview inherits Panel {
     wait := BusyDelay { busy: Cron.busy; }
     title: wait.show ? I18n.t("tool.busy") : I18n.t("cron.next") + " · " + I18n.t("timestamp.local");
     if Cron.times.length == 0: Label {
-        x: 12px; y: 12px; height: 36px; width: parent.width - 24px;
+        width: parent.width;
+        height: parent.height;
         text: Cron.busy ? "" : Cron.error != "" || Cron.issue != "" ? "—" : I18n.t("cron.none");
         color: Theme.secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
     for occurrence[index] in Cron.times: Rectangle {
         x: 12px; y: index * 48px;

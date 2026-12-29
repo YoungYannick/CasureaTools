@@ -83,9 +83,12 @@ export component Generator inherits VerticalLayout {
                 }
             }
             if root.rows.length == 0: Text {
+                x: 20px;
                 width: parent.width - 40px;
+                height: parent.height;
                 wrap: word-wrap;
                 horizontal-alignment: center;
+                vertical-alignment: center;
                 color: root.error != "" ? Theme.ink : Theme.secondary;
                 text: root.busy ? I18n.t("tool.busy") + root.progress
                     : root.error != "" ? root.error : I18n.t("generator.empty");

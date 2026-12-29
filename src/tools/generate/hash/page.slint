@@ -56,7 +56,14 @@ component Files inherits Panel {
     if HashTool.files.length == 0: Action {
         label: I18n.t("hash.no_files");
         clicked => { HashTool.pick(); }
-        Label { text: parent.label; color: Theme.secondary; }
+        Label {
+            width: parent.width;
+            height: parent.height;
+            text: parent.label;
+            color: Theme.secondary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     if HashTool.files.length > 0: list := ListView {
         content-width: self.visible-width;
@@ -81,7 +88,7 @@ component Digests inherits Panel {
         height: 30px;
         alignment: end;
         padding-right: 6px;
-        spacing: 10px;
+        spacing: 4px;
         if !root.working && HashTool.failures > 0: Label {
             text: I18n.t("hash.failed") + "  " + HashTool.failures + " / " + HashTool.files.length;
             color: Theme.secondary;
@@ -94,9 +101,12 @@ component Digests inherits Panel {
         }
     }
     if !root.working && HashTool.rows.length == 0: Text {
+        x: 16px;
         width: parent.width - 32px;
+        height: parent.height;
         wrap: word-wrap;
         horizontal-alignment: center;
+        vertical-alignment: center;
         color: HashTool.error != "" ? Theme.ink : Theme.secondary;
         text: HashTool.error != "" ? HashTool.error : I18n.t("hash.empty");
     }

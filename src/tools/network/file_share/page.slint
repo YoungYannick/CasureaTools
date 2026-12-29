@@ -127,8 +127,12 @@ export component FileSharePage inherits Rectangle {
                 if FileShare.shares.length == 0 : Rectangle {
                     vertical-stretch: 1;
                     Label {
+                        width: parent.width;
+                        height: parent.height;
                         text: I18n.t("share.empty");
                         color: Theme.muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
                     }
                 }
                 if FileShare.shares.length > 0 : list := ListView {

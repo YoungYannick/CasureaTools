@@ -102,9 +102,9 @@ export component MarkdownTableCellView inherits Rectangle {
         }
         Button {
             x: max(7px, parent.width - 83px);
-            y: max(4px, (parent.height - 26px) / 2);
+            y: max(4px, (parent.height - 30px) / 2);
             width: min(76px, max(54px, parent.width - 14px));
-            height: 26px;
+            height: 30px;
             text: I18n.t("markdown.allow_remote");
             clicked => { MarkdownTool.allow-image(root.cell.image-source); }
             context-menu(x, y) => {

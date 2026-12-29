@@ -105,9 +105,11 @@ export component SearchOverlay inherits Rectangle {
         Rectangle { y: 51px; height: 1px; background: Theme.divider; }
         if root.results.length == 0: Label {
             y: 58px;
+            width: parent.width;
             height: 36px;
             text: I18n.t("search.empty");
             color: Theme.secondary;
+            horizontal-alignment: center;
         }
         matches := ScrollView {
             x: 7px;

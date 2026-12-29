@@ -51,12 +51,17 @@ component PicturePanel inherits Panel {
         Rectangle {
             vertical-stretch: 1;
             if ImageCodec.name == "": Action {
+                width: parent.width;
+                height: parent.height;
                 label: I18n.t("picture.open");
                 clicked => { ImageCodec.open(); }
                 Text {
+                    x: 10px;
                     width: parent.width - 20px;
+                    height: parent.height;
                     wrap: word-wrap;
                     horizontal-alignment: center;
+                    vertical-alignment: center;
                     color: Theme.secondary;
                     text: root.show-busy ? I18n.t("tool.busy") : I18n.t("picture.drop");
                 }
