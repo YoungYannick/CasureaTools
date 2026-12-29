@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { I18n, Theme } from "theme.slint";
 import { DeviceRow, NavPage, ThemeMode, Confirmation } from "models.slint";
-import { Button, Label, Modal, PopupSurface, Surface, TipBubble, TipOverlay } from "controls.slint";
+import { Button, Label, Modal, PopupSurface, Presence, Surface, TipBubble, TipOverlay } from "controls.slint";
 import { Sidebar } from "sidebar.slint";
 import { SearchOverlay } from "search.slint";
 import { HomePage } from "../pages/home/page.slint";
@@ -61,6 +61,25 @@ export { ImageBatch, ImageSession, ImageOptions, PictureRow }
 export { ColorPicker, ColorOverlay, ColorOverlayWindow, QrCode, ImageExif, ExifRow }
 export { AboutMarkdown }
 export { I18n, Theme, DeviceRow, NavPage, ThemeMode, Confirmation }
+
+component NoticeBar inherits Rectangle {
+    in property <string> text;
+    in property <float> progress: 1;
+    in property <length> available-width;
+    in property <length> available-height;
+    width: min(message.preferred-width + 36px, root.available-width - 50px);
+    height: message.preferred-height + 20px;
+    y: root.available-height - self.height - 22px + 8px * (1 - root.progress);
+    opacity: root.progress;
+    background: Theme.ink;
+    border-radius: 6px;
+    message := Text {
+        width: parent.width - 36px;
+        text: root.text;
+        wrap: word-wrap;
+        color: Theme.canvas;
+    }
+}
 
 export component AppWindow inherits Window {
     in-out property <NavPage> page;
@@ -123,10 +142,8 @@ export component AppWindow inherits Window {
     animate search-progress { enabled: search.is-open; duration: Theme.search-duration; easing: ease-out; }
     private property <bool> search-is-open: search.is-open;
     private property <string> notice-text: "";
-    private property <bool> notice-open: false;
     private property <string> notice-source: root.status;
     private property <string> tip-text: "";
-    private property <bool> tip-open: false;
     private property <string> tip-source: TipOverlay.text;
     private property <float> page-progress: 1;
     private property <bool> entering-page;
@@ -156,17 +173,11 @@ export component AppWindow inherits Window {
     changed notice-source => {
         if (self.notice-source != "") {
             root.notice-text = self.notice-source;
-            root.notice-open = true;
-        } else {
-            root.notice-open = false;
         }
     }
     changed tip-source => {
         if (self.tip-source != "") {
             root.tip-text = self.tip-source;
-            root.tip-open = true;
-        } else {
-            root.tip-open = false;
         }
     }
     init => {
@@ -175,9 +186,7 @@ export component AppWindow inherits Window {
         Modal.width = root.width - sidebar-width;
         Modal.height = root.height;
         root.notice-text = root.status;
-        root.notice-open = root.status != "";
         root.tip-text = TipOverlay.text;
-        root.tip-open = TipOverlay.text != "";
     }
     title: product-name;
     icon: @image-url("../../assets/icons/app-mark.png");
@@ -239,8 +248,10 @@ export component AppWindow inherits Window {
         root.confirm(action);
     }
     function show-confirmation() {
+        let closing = confirmation.is-open && !root.confirmation-open;
+        confirmation-close-timer.stop();
         root.confirmation-open = true;
-        confirmation.show();
+        if (!closing) { confirmation.show(); }
     }
     function close-confirmation() {
         if (!confirmation.is-open) { return; }
@@ -369,27 +380,19 @@ export component AppWindow inherits Window {
     }
     private property <string> status: home.visible && root.busy && root.rows.length > 0
         ? I18n.t("notice.refreshing") : root.notice;
-    Rectangle {
-        width: min(message.preferred-width + 36px, root.width - 50px);
-        height: message.preferred-height + 20px;
-        y: root.height - self.height - 22px + (root.notice-open ? 0px : 8px);
-        opacity: root.notice-open ? 1 : 0;
-        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
-        animate y { duration: Theme.motion-fast; easing: ease-out; }
-        background: Theme.ink;
-        border-radius: 6px;
-        message := Text {
-            width: parent.width - 36px;
-            text: root.notice-text;
-            wrap: word-wrap;
-            color: Theme.canvas;
-        }
+    notice-presence := Presence { open: root.notice-source != ""; }
+    if notice-presence.mounted : NoticeBar {
+        text: root.notice-text;
+        progress: notice-presence.progress;
+        available-width: root.width;
+        available-height: root.height;
     }
-    tip := TipBubble {
+    tip-presence := Presence { open: root.tip-source != ""; }
+    if tip-presence.mounted : TipBubble {
         x: clamp(TipOverlay.x, 8px, max(8px, root.width - self.width - 8px));
         y: clamp(TipOverlay.y + 20px, 8px, max(8px, root.height - self.height - 8px));
         text: root.tip-text;
-        open: root.tip-open;
+        progress: tip-presence.progress;
     }
     search := PopupWindow {
         x: 0;

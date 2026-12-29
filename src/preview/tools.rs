@@ -418,6 +418,33 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                         state.get_allow_external(),
                         "模态框出现后不应触发后方控件点击"
                     );
+                    state.set_edit_open(false);
+                    frame(app, "file_share-edit-closing-zh-light", 60);
+                    let closing_edit = app.window().take_snapshot().unwrap();
+                    let closing_edit_offset = 4 * closing_edit.width() as usize * 4 + 240 * 4;
+                    let closing_mask = closing_edit.as_bytes()[closing_edit_offset];
+                    assert!(
+                        closing_mask > 0xed && closing_mask < 0xff,
+                        "模态框关闭时应先播放退场动画"
+                    );
+                    state.set_edit_open(true);
+                    frame(app, "file_share-edit-reopened-zh-light", 150);
+                    let reopened_edit = app.window().take_snapshot().unwrap();
+                    let reopened_offset = 4 * reopened_edit.width() as usize * 4 + 240 * 4;
+                    assert_eq!(
+                        reopened_edit.as_bytes()[reopened_offset..reopened_offset + 4],
+                        [0xed, 0xed, 0xed, 0xff],
+                        "模态框退场期间重新打开应取消卸载并恢复遮罩"
+                    );
+                    state.set_edit_open(false);
+                    frame(app, "file_share-edit-unmounted-zh-light", 150);
+                    let unmounted_edit = app.window().take_snapshot().unwrap();
+                    let unmounted_offset = 4 * unmounted_edit.width() as usize * 4 + 240 * 4;
+                    assert_eq!(
+                        unmounted_edit.as_bytes()[unmounted_offset..unmounted_offset + 4],
+                        [0xff, 0xff, 0xff, 0xff],
+                        "模态框卸载后不应残留遮罩"
+                    );
                     app.window()
                         .dispatch_event(WindowEvent::PointerMoved { position: neutral });
                     slint::platform::update_timers_and_animations();

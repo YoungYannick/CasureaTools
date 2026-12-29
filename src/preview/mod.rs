@@ -250,6 +250,15 @@ fn render_initial_pages_and_responsive_states_inner() {
         closing_notice[0] > 20 && closing_notice[0] < 0xed,
         "通知栏关闭时应在 120ms 内淡出"
     );
+    app.set_busy(true);
+    frame(&app, "home-notice-reopening", 60);
+    let reopened_notice = snapshot_pixel(&app, 575, 675);
+    assert!(
+        reopened_notice[0] > closing_notice[0],
+        "通知栏退场期间重新打开应取消卸载并恢复显示"
+    );
+    app.set_busy(false);
+    frame(&app, "home-notice-closing-again", 60);
     snapshot(&app, "home-notice-closed");
     assert_eq!(
         snapshot_pixel(&app, 575, 675),

@@ -214,8 +214,10 @@ export component ResultTable inherits Surface {
         if export-popup.is-open { export-popup.close(); }
     }
     function show-menu() {
+        let closing = menu.is-open && !root.menu-open;
+        menu-close-timer.stop();
         root.menu-open = true;
-        menu.show();
+        if (!closing) { menu.show(); }
     }
     function close-menu() {
         if (!menu.is-open) { return; }
@@ -228,8 +230,10 @@ export component ResultTable inherits Surface {
         if (menu.is-open) { menu.close(); }
     }
     function show-export-popup() {
+        let closing = export-popup.is-open && !root.export-open;
+        export-close-timer.stop();
         root.export-open = true;
-        export-popup.show();
+        if (!closing) { export-popup.show(); }
     }
     function close-export-popup() {
         if (!export-popup.is-open) { return; }

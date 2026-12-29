@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Collapse, Field, IconButton, Label, ModalBackdrop, PopupSurface, Select, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Check, Collapse, Field, IconButton, Label, ModalBackdrop, PopupSurface, Presence, Select, Surface } from "../../../ui/controls.slint";
 import { Chevron, Icons } from "../../../ui/icons.slint";
 import { ToolHeader } from "../../../ui/toolkit.slint";
 
@@ -216,8 +216,10 @@ component ApiMethod inherits Rectangle {
     private property <bool> methods-open: false;
     private property <bool> methods-is-open: methods.is-open;
     function show-methods() {
+        let closing = methods.is-open && !root.methods-open;
+        methods-close-timer.stop();
         root.methods-open = true;
-        methods.show();
+        if (!closing) { methods.show(); }
     }
     function close-methods() {
         if (!methods.is-open) { return; }
@@ -325,8 +327,10 @@ export component ApiPage inherits Rectangle {
         }
     }
     function show-objects() {
+        let closing = objects.is-open && !root.objects-open;
+        objects-close-timer.stop();
         root.objects-open = true;
-        objects.show();
+        if (!closing) { objects.show(); }
     }
     function close-objects() {
         if (!objects.is-open) { return; }
@@ -339,8 +343,10 @@ export component ApiPage inherits Rectangle {
         if (objects.is-open) { objects.close(); }
     }
     function show-moving() {
+        let closing = moving.is-open && !root.moving-open;
+        moving-close-timer.stop();
         root.moving-open = true;
-        moving.show();
+        if (!closing) { moving.show(); }
     }
     function close-moving() {
         if (!moving.is-open) { return; }
@@ -721,9 +727,9 @@ export component ApiPage inherits Rectangle {
             }
         }
     }
-    ModalBackdrop {
-        visible: ApiWorkbench.dialog-kind != "" || self.opacity > 0;
-        open: ApiWorkbench.dialog-kind != "";
+    dialog-presence := Presence { open: ApiWorkbench.dialog-kind != ""; }
+    if dialog-presence.mounted : ModalBackdrop {
+        progress: dialog-presence.progress;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {

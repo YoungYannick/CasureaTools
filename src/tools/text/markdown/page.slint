@@ -81,8 +81,10 @@ export component MarkdownPage inherits Rectangle {
         }
     }
     function show-empty-menu() {
+        let closing = empty-menu.is-open && !root.empty-open;
+        empty-close-timer.stop();
         root.empty-open = true;
-        empty-menu.show();
+        if (!closing) { empty-menu.show(); }
     }
     function close-empty-menu() {
         if (!empty-menu.is-open) { return; }
@@ -95,8 +97,10 @@ export component MarkdownPage inherits Rectangle {
         if (empty-menu.is-open) { empty-menu.close(); }
     }
     function show-table() {
+        let closing = table-popup.is-open && !root.table-open;
+        table-close-timer.stop();
         root.table-open = true;
-        table-popup.show();
+        if (!closing) { table-popup.show(); }
     }
     function close-table() {
         if (!table-popup.is-open) { return; }

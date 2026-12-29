@@ -157,8 +157,10 @@ export component Editor inherits Surface {
     changed anchor-byte => { root.selection-updated(); }
     changed cursor-byte => { root.selection-updated(); }
     function show-menu() {
+        let closing = menu.is-open && !root.menu-open;
+        menu-close-timer.stop();
         root.menu-open = true;
-        menu.show();
+        if (!closing) { menu.show(); }
     }
     function close-menu() {
         if (!menu.is-open) { return; }

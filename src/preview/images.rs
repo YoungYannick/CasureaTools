@@ -479,6 +479,14 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         closing_border > 0x89 && closing_border < 0xfc,
         "提示气泡关闭时应在 120ms 内淡出"
     );
+    frame(app, "image-compress-tip-unmounted-zh-light", 150);
+    let unmounted_tip = app.window().take_snapshot().unwrap();
+    let unmounted_offset = (140 * unmounted_tip.width() as usize + 500) * 4;
+    assert_eq!(
+        unmounted_tip.as_bytes()[unmounted_offset..unmounted_offset + 4],
+        [0xff, 0xff, 0xff, 0xff],
+        "提示气泡卸载后不应残留"
+    );
     language(app, 1);
     app.set_collapsed(true);
     app.set_theme(ThemeMode::Dark);

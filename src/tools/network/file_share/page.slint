@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Field, HoverText, IconButton, Label, ModalBackdrop, Select, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Check, Field, HoverText, IconButton, Label, ModalBackdrop, Presence, Select, Surface } from "../../../ui/controls.slint";
 import { Icons } from "../../../ui/icons.slint";
 import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
 import { FileShare } from "model.slint";
@@ -592,9 +592,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    ModalBackdrop {
-        visible: FileShare.edit-open || self.opacity > 0;
-        open: FileShare.edit-open;
+    edit-presence := Presence { open: FileShare.edit-open; }
+    if edit-presence.mounted : ModalBackdrop {
+        progress: edit-presence.progress;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
@@ -662,9 +662,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    ModalBackdrop {
-        visible: FileShare.rules-open || self.opacity > 0;
-        open: FileShare.rules-open;
+    rules-presence := Presence { open: FileShare.rules-open; }
+    if rules-presence.mounted : ModalBackdrop {
+        progress: rules-presence.progress;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
@@ -706,9 +706,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    ModalBackdrop {
-        visible: FileShare.upload-open || self.opacity > 0;
-        open: FileShare.upload-open;
+    upload-presence := Presence { open: FileShare.upload-open; }
+    if upload-presence.mounted : ModalBackdrop {
+        progress: upload-presence.progress;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
@@ -792,9 +792,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    ModalBackdrop {
-        visible: FileShare.confirm-stop || self.opacity > 0;
-        open: FileShare.confirm-stop;
+    stop-presence := Presence { open: FileShare.confirm-stop; }
+    if stop-presence.mounted : ModalBackdrop {
+        progress: stop-presence.progress;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
@@ -818,9 +818,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    ModalBackdrop {
-        visible: FileShare.log-detail-open || self.opacity > 0;
-        open: FileShare.log-detail-open;
+    log-detail-presence := Presence { open: FileShare.log-detail-open; }
+    if log-detail-presence.mounted : ModalBackdrop {
+        progress: log-detail-presence.progress;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {

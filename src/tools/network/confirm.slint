@@ -13,8 +13,10 @@ export component ProcessConfirmation inherits Rectangle {
     private property <bool> confirm-is-open: confirm.is-open;
     width: 0; height: 0; x: 0; y: 0;
     public function open() {
+        let closing = confirm.is-open && !root.confirm-open;
+        confirm-close-timer.stop();
         root.confirm-open = true;
-        confirm.show();
+        if (!closing) { confirm.show(); }
     }
     public function dismiss() {
         root.confirm-open = false;

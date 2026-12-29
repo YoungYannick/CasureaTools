@@ -65,8 +65,10 @@ export component PreviewBlock inherits Rectangle {
         root.toggle-task(start, end, checked);
     }
     function show-menu() {
+        let closing = menu.is-open && !root.popup-open;
+        menu-close-timer.stop();
         root.popup-open = true;
-        menu.show();
+        if (!closing) { menu.show(); }
     }
     function close-menu() {
         if (!menu.is-open) { return; }

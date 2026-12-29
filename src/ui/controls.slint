@@ -18,27 +18,59 @@ export global Modal {
 export component ModalBackdrop inherits Rectangle {
     in property <length> origin-x;
     in property <length> origin-y;
-    in property <bool> open: true;
-    private property <bool> shown: false;
+    in property <float> progress: 1;
     x: Modal.left - root.origin-x;
     y: -root.origin-y;
     width: Modal.width;
     height: Modal.height;
     background: Theme.overlay;
-    opacity: root.open && root.shown ? 1 : 0;
-    animate opacity { duration: Theme.motion-fast; easing: ease-out; }
-    Timer {
-        interval: 0ms;
-        running: true;
-        triggered => { self.stop(); root.shown = true; }
-    }
+    opacity: root.progress;
     TouchArea { }
     Rectangle {
         width: parent.width;
         height: parent.height;
-        y: root.open && root.shown ? 0px : 4px;
-        animate y { duration: Theme.motion-fast; easing: ease-out; }
+        y: 4px * (1 - root.progress);
         @children
+    }
+}
+
+// 按需挂载内容，驱动入场/退场进度并在退场结束后卸载；退场期间重新打开会取消卸载
+export component Presence inherits Rectangle {
+    in property <bool> open;
+    in property <duration> duration: Theme.motion-fast;
+    out property <bool> mounted: false;
+    out property <float> progress: root.animated-progress;
+    private property <bool> target: false;
+    private property <float> animated-progress: root.target ? 1 : 0;
+    private property <float> warm;
+    width: 0px;
+    height: 0px;
+    animate animated-progress { duration: root.duration; easing: ease-out; }
+    init => {
+        // 常驻的进度先以关闭态求值，之后打开才能从 0 开始过渡
+        root.warm = root.animated-progress;
+        if root.open {
+            root.mounted = true;
+            root.target = true;
+        }
+    }
+    changed open => {
+        if root.open {
+            close-timer.stop();
+            root.mounted = true;
+            root.target = true;
+        } else if root.mounted {
+            root.target = false;
+            if (close-timer.running) { close-timer.restart(); } else { close-timer.start(); }
+        }
+    }
+    close-timer := Timer {
+        interval: root.duration;
+        running: false;
+        triggered => {
+            self.stop();
+            root.mounted = false;
+        }
     }
 }
 
@@ -58,13 +90,27 @@ export component Surface inherits Rectangle {
 
 export component PopupSurface inherits Surface {
     in property <bool> open: true;
-    private property <bool> shown: false;
-    opacity: root.open && root.shown ? 1 : 0;
-    animate opacity { duration: Theme.motion-popup; easing: ease-out; }
-    Timer {
+    private property <bool> primed: false;
+    private property <bool> target: false;
+    private property <float> progress: root.target && root.primed ? 1 : 0;
+    private property <float> warm;
+    opacity: root.progress;
+    animate progress { duration: Theme.motion-popup; easing: ease-out; }
+    init => {
+        // 先以关闭态完成首次求值，再切到打开态触发入场动画
+        root.warm = root.progress;
+        if root.open {
+            root.target = true;
+        }
+        prime-timer.start();
+    }
+    changed open => {
+        root.target = root.open;
+    }
+    prime-timer := Timer {
         interval: 0ms;
-        running: true;
-        triggered => { self.stop(); root.shown = true; }
+        running: false;
+        triggered => { self.stop(); root.primed = true; }
     }
 }
 
@@ -88,11 +134,10 @@ export component Collapse inherits Rectangle {
 
 export component TipBubble inherits Rectangle {
     in property <string> text;
-    in property <bool> open: true;
+    in property <float> progress: 1;
     width: min(520px, hint.preferred-width + 20px);
     height: hint.preferred-height + 12px;
-    opacity: root.open ? 1 : 0;
-    animate opacity { duration: Theme.motion-fast; easing: ease-out; }
+    opacity: root.progress;
     border-width: 1px;
     border-radius: 4px;
     border-color: Theme.control;
@@ -384,8 +429,7 @@ export component Select inherits Rectangle {
             if (root.popup-open) {
                 root.close-popup();
             } else {
-                root.popup-open = true;
-                close-timer.stop();
+                root.show-popup();
             }
         } else if (root.model.length > 0) {
             root.active-index = root.current-index;
@@ -393,8 +437,10 @@ export component Select inherits Rectangle {
         }
     }
     function show-popup() {
+        let closing = popup.is-open && !root.popup-open;
+        close-timer.stop();
         root.popup-open = true;
-        popup.show();
+        if (!closing) { popup.show(); }
     }
     function close-popup() {
         if (!popup.is-open) { return; }

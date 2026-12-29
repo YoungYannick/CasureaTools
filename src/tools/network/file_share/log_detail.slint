@@ -87,8 +87,10 @@ export component EditableLogFilter inherits Rectangle {
     height: 32px;
 
     function show-popup() {
+        let closing = popup.is-open && !root.popup-open;
+        popup-close-timer.stop();
         root.popup-open = true;
-        popup.show();
+        if (!closing) { popup.show(); }
     }
     function close-popup() {
         if (!popup.is-open) { return; }
