@@ -393,7 +393,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     qr_code::check(&app, &jobs);
     exif::check(&app, &jobs);
     units::check(&app);
-    jwt::check(&app);
+    jwt::check(&app, &jobs);
     regex::check(&app, &jobs);
     structured::check(&app, &jobs);
     tray::check();

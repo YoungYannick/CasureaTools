@@ -16,6 +16,7 @@ export global Jwt {
     in property <string> exp;
     in property <string> error;
     in property <bool> decoded;
+    in property <bool> busy;
     callback decode();
     callback reencode();
     callback clear();
@@ -35,14 +36,14 @@ export component JwtPage inherits Rectangle {
             }
             if !Jwt.decoded: Button {
                 text: I18n.t("jwt.decode");
-                primary: Jwt.token != "";
-                enabled: Jwt.token != "";
+                primary: Jwt.token != "" && !Jwt.busy;
+                enabled: Jwt.token != "" && !Jwt.busy;
                 clicked => { Jwt.decode(); }
             }
             if Jwt.decoded: Button {
                 text: I18n.t("jwt.reencode");
                 primary: true;
-                enabled: Jwt.decoded;
+                enabled: Jwt.decoded && !Jwt.busy;
                 clicked => { Jwt.reencode(); }
             }
         }

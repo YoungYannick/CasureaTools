@@ -5,7 +5,7 @@ use slint::{ComponentHandle, LogicalSize};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub(super) fn check(app: &AppWindow) {
+pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
     {
         let copied = copied.clone();
@@ -30,6 +30,7 @@ pub(super) fn check(app: &AppWindow) {
     let token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZXZlbG9wZXIiLCJleHAiOjE3OTk5OTk5OTl9.4f8vQ1x7_c9e2";
     ui.set_token(token.into());
     ui.invoke_decode();
+    settle(jobs);
     assert!(ui.get_decoded());
     assert!(ui.get_header().contains("\"alg\": \"HS256\""));
     assert!(ui.get_payload().contains("\"sub\": \"developer\""));
@@ -51,6 +52,7 @@ pub(super) fn check(app: &AppWindow) {
     ui.invoke_edited();
     assert_eq!(ui.get_error(), "");
     ui.invoke_reencode();
+    settle(jobs);
     let reencoded = ui.get_token();
     assert!(reencoded.ends_with(".4f8vQ1x7_c9e2"));
     assert_eq!(reencoded.split('.').count(), 3);
@@ -58,16 +60,24 @@ pub(super) fn check(app: &AppWindow) {
     snapshot(app, "jwt-reencoded-light");
     ui.set_token(reencoded);
     ui.invoke_decode();
+    settle(jobs);
     assert!(ui.get_payload().contains("\"reviewer\""));
 
     ui.set_token("a.b".into());
     ui.invoke_decode();
+    settle(jobs);
     assert!(!ui.get_decoded());
     assert!(ui.get_error().contains("3"), "{}", ui.get_error());
     snapshot(app, "jwt-error-light");
     ui.set_token("a.b.c".into());
     ui.invoke_decode();
+    settle(jobs);
     assert!(ui.get_error().contains("Base64URL"), "{}", ui.get_error());
+    ui.set_token("a".repeat(70 * 1024).into());
+    ui.invoke_decode();
+    settle(jobs);
+    assert!(!ui.get_decoded());
+    assert!(ui.get_error().contains("64 KiB"), "{}", ui.get_error());
     ui.invoke_clear();
     assert_eq!(ui.get_token(), "");
     assert!(!ui.get_decoded());
@@ -75,6 +85,7 @@ pub(super) fn check(app: &AppWindow) {
 
     ui.set_token(token.into());
     ui.invoke_decode();
+    settle(jobs);
     app.set_theme(ThemeMode::Dark);
     snapshot(app, "jwt-dark");
     app.set_pure_black(true);
@@ -85,6 +96,7 @@ pub(super) fn check(app: &AppWindow) {
     ));
     language(app, 1);
     ui.invoke_decode();
+    settle(jobs);
     move_away(app);
     snapshot(app, "jwt-en-compact");
     language(app, 0);

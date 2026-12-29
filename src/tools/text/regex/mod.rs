@@ -54,8 +54,8 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
             JOB,
             Duration::from_secs(10),
             move |token| {
-                find_matches(&pattern, flags, &text, &|| token.check().is_err()).map_err(|error| {
-                    match error {
+                let outcome = find_matches(&pattern, flags, &text, &|| token.check().is_err())
+                    .map_err(|error| match error {
                         RegexError::Syntax {
                             line,
                             column,
@@ -65,8 +65,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                             .with("column", column)
                             .with("reason", reason),
                         other => Issue::new(other.key()),
-                    }
-                })
+                    })?;
+                if !outcome.within_group_limits() {
+                    return Err(Issue::new("regex.too_many_groups"));
+                }
+                Ok(outcome)
             },
             move |app, result| {
                 let ui = app.global::<Regex>();

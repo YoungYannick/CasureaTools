@@ -1,11 +1,15 @@
 use regex::RegexBuilder;
 use regex_syntax::ast::ErrorKind;
 use regex_syntax::ast::parse::ParserBuilder;
+use regex_syntax::ast::{self, Ast, GroupKind};
 use std::time::{Duration, Instant};
 
 pub const MAX_PATTERN_BYTES: usize = 64 * 1024;
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 pub const MAX_MATCHES: usize = 10_000;
+pub const MAX_GROUPS: usize = 128;
+pub const MAX_TOTAL_GROUPS: usize = 100_000;
+pub const MAX_GROUP_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_TIME: Duration = Duration::from_secs(5);
 const SIZE_LIMIT: usize = 10 * 1024 * 1024;
 const NEST_LIMIT: u32 = 250;
@@ -43,6 +47,27 @@ pub struct Outcome {
     pub empty_matches: usize,
 }
 
+impl Outcome {
+    pub fn group_count(&self) -> usize {
+        self.matches.iter().map(|item| item.groups.len()).sum()
+    }
+
+    pub fn group_bytes(&self) -> usize {
+        self.matches
+            .iter()
+            .flat_map(|item| item.groups.iter())
+            .map(|group| {
+                group.name.as_ref().map_or(0, String::len)
+                    + group.value.as_ref().map_or(0, String::len)
+            })
+            .sum()
+    }
+
+    pub fn within_group_limits(&self) -> bool {
+        self.group_count() <= MAX_TOTAL_GROUPS && self.group_bytes() <= MAX_GROUP_BYTES
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegexError {
     Empty,
@@ -54,6 +79,7 @@ pub enum RegexError {
         reason: &'static str,
     },
     TooBig,
+    TooManyGroups,
     Timeout,
     Cancelled,
 }
@@ -66,9 +92,32 @@ impl RegexError {
             Self::TextTooLong => "regex.text_too_long",
             Self::Syntax { .. } => "regex.syntax",
             Self::TooBig => "regex.too_big",
+            Self::TooManyGroups => "regex.too_many_groups",
             Self::Timeout => "regex.timeout",
             Self::Cancelled => "tool.cancelled",
         }
+    }
+}
+
+struct CaptureCounter {
+    count: usize,
+}
+
+impl ast::Visitor for CaptureCounter {
+    type Output = usize;
+    type Err = ();
+
+    fn finish(self) -> Result<usize, ()> {
+        Ok(self.count)
+    }
+
+    fn visit_pre(&mut self, ast: &Ast) -> Result<(), ()> {
+        if let Ast::Group(group) = ast
+            && !matches!(group.kind, GroupKind::NonCapturing(_))
+        {
+            self.count += 1;
+        }
+        Ok(())
     }
 }
 
@@ -146,14 +195,21 @@ pub fn find_matches(
         return Err(RegexError::TextTooLong);
     }
     let mut parser = ParserBuilder::new().nest_limit(NEST_LIMIT).build();
-    if let Err(error) = parser.parse(pattern) {
-        let offset = error.span().start.offset;
-        let (line, column) = position(&line_starts(pattern), pattern, offset);
-        return Err(RegexError::Syntax {
-            line,
-            column,
-            reason: reason_key(error.kind()),
-        });
+    let ast = match parser.parse(pattern) {
+        Ok(ast) => ast,
+        Err(error) => {
+            let offset = error.span().start.offset;
+            let (line, column) = position(&line_starts(pattern), pattern, offset);
+            return Err(RegexError::Syntax {
+                line,
+                column,
+                reason: reason_key(error.kind()),
+            });
+        }
+    };
+    let groups = ast::visit(&ast, CaptureCounter { count: 0 }).unwrap_or(0);
+    if groups > MAX_GROUPS {
+        return Err(RegexError::TooManyGroups);
     }
     let mut builder = RegexBuilder::new(pattern);
     builder
@@ -161,6 +217,8 @@ pub fn find_matches(
         .multi_line(flags.multi_line)
         .dot_matches_new_line(flags.dot_matches_new_line)
         .ignore_whitespace(flags.ignore_whitespace)
+        // 默认启用 CRLF 模式，多行锚点同时兼容 \n 与 \r\n
+        .crlf(true)
         .size_limit(SIZE_LIMIT)
         .dfa_size_limit(SIZE_LIMIT)
         .nest_limit(NEST_LIMIT);
@@ -187,6 +245,9 @@ pub fn find_matches(
             });
         }
     };
+    if regex.captures_len().saturating_sub(1) > MAX_GROUPS {
+        return Err(RegexError::TooManyGroups);
+    }
     let starts = line_starts(text);
     let names = regex
         .capture_names()
@@ -196,6 +257,8 @@ pub fn find_matches(
     let mut matches = Vec::new();
     let mut truncated = false;
     let mut empty_matches = 0;
+    let mut total_groups = 0usize;
+    let mut total_group_bytes = 0usize;
     for captures in regex.captures_iter(text) {
         if cancelled() {
             return Err(RegexError::Cancelled);
@@ -216,8 +279,26 @@ pub fn find_matches(
         if start == end {
             empty_matches += 1;
         }
-        let mut groups = Vec::new();
-        for index in 1..captures.len() {
+        let capture_len = captures.len();
+        let group_count = capture_len.saturating_sub(1);
+        let mut group_bytes = 0usize;
+        for index in 1..capture_len {
+            if let Some(name) = names.get(index).and_then(|name| name.as_ref()) {
+                group_bytes = group_bytes.saturating_add(name.len());
+            }
+            if let Some(value) = captures.get(index) {
+                group_bytes = group_bytes.saturating_add(value.as_str().len());
+            }
+        }
+        if total_groups.saturating_add(group_count) > MAX_TOTAL_GROUPS
+            || total_group_bytes.saturating_add(group_bytes) > MAX_GROUP_BYTES
+        {
+            return Err(RegexError::TooManyGroups);
+        }
+        total_groups += group_count;
+        total_group_bytes += group_bytes;
+        let mut groups = Vec::with_capacity(group_count);
+        for index in 1..capture_len {
             groups.push(Group {
                 index,
                 name: names.get(index).cloned().flatten(),
@@ -396,5 +477,76 @@ mod tests {
         assert!(outcome.truncated);
         let cancelled = find_matches("a", Flags::default(), "aaaa", &|| true).unwrap_err();
         assert_eq!(cancelled, RegexError::Cancelled);
+    }
+
+    #[test]
+    fn rejects_excessive_capture_groups() {
+        let allowed = format!("{}a", "()".repeat(MAX_GROUPS));
+        assert!(run(&allowed, Flags::default(), "a").is_ok());
+        let rejected = format!("{}a", "()".repeat(MAX_GROUPS + 1));
+        assert_eq!(
+            run(&rejected, Flags::default(), "a"),
+            Err(RegexError::TooManyGroups)
+        );
+    }
+
+    #[test]
+    fn rejects_excessive_total_groups() {
+        let pattern = format!("{}a", "()".repeat(11));
+        let text = "a".repeat(10_000);
+        assert_eq!(
+            run(&pattern, Flags::default(), &text),
+            Err(RegexError::TooManyGroups)
+        );
+    }
+
+    #[test]
+    fn rejects_excessive_group_bytes() {
+        let pattern = format!("{}a+{}", "(".repeat(9), ")".repeat(9));
+        let text = "a".repeat(MAX_TEXT_BYTES);
+        assert_eq!(
+            run(&pattern, Flags::default(), &text),
+            Err(RegexError::TooManyGroups)
+        );
+    }
+
+    #[test]
+    fn outcome_group_limits_accept_normal_results() {
+        let outcome = run("(a)(b)", Flags::default(), "ab").unwrap();
+        assert_eq!(outcome.group_count(), 2);
+        assert_eq!(outcome.group_bytes(), 2);
+        assert!(outcome.within_group_limits());
+    }
+
+    #[test]
+    fn matches_multiline_lines_with_crlf_and_lf() {
+        let flags = Flags {
+            case_insensitive: true,
+            multi_line: true,
+            dot_matches_new_line: true,
+            ignore_whitespace: true,
+        };
+        let pattern = r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$";
+        let lines = [
+            "user@example.com",
+            "first.last+tag@sub.example.co.uk",
+            "a_b-c%123@domain.io",
+            "USER@EXAMPLE.COM",
+            "test123@my-domain.org",
+        ];
+        for separator in ["\n", "\r\n"] {
+            let text = lines.join(separator);
+            let outcome = run(pattern, flags, &text).unwrap();
+            assert_eq!(outcome.matches.len(), lines.len(), "{separator:?}");
+            let values = outcome
+                .matches
+                .iter()
+                .map(|item| item.value.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(values, lines);
+            let trailing = format!("{text}{separator}");
+            let outcome = run(pattern, flags, &trailing).unwrap();
+            assert_eq!(outcome.matches.len(), lines.len(), "{separator:?}");
+        }
     }
 }

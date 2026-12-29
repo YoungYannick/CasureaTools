@@ -134,8 +134,8 @@ export component RegexPage inherits Rectangle {
                 spacing: 10px;
                 cross-axis-alignment: center;
                 Label { width: 44px; text: I18n.t("regex.col_index"); color: Theme.secondary; font-size: Theme.type-caption; }
-                Label { horizontal-stretch: 1; text: I18n.t("regex.col_value"); color: Theme.secondary; font-size: Theme.type-caption; }
-                Label { horizontal-stretch: 1; text: I18n.t("regex.col_groups"); color: Theme.secondary; font-size: Theme.type-caption; }
+                Label { preferred-width: 0px; horizontal-stretch: 1; text: I18n.t("regex.col_value"); color: Theme.secondary; font-size: Theme.type-caption; }
+                Label { preferred-width: 0px; horizontal-stretch: 1; text: I18n.t("regex.col_groups"); color: Theme.secondary; font-size: Theme.type-caption; }
                 Label { width: 72px; text: I18n.t("regex.col_start"); color: Theme.secondary; font-size: Theme.type-caption; }
                 Label { width: 72px; text: I18n.t("regex.col_end"); color: Theme.secondary; font-size: Theme.type-caption; }
                 Label { width: 96px; text: I18n.t("regex.col_position"); color: Theme.secondary; font-size: Theme.type-caption; }
@@ -176,6 +176,7 @@ export component RegexPage inherits Rectangle {
                             font-size: Theme.type-body;
                         }
                         HoverText {
+                            preferred-width: 0px;
                             horizontal-stretch: 1;
                             min-width: 0px;
                             text: row.item.display;
@@ -185,6 +186,7 @@ export component RegexPage inherits Rectangle {
                             font-size: Theme.type-value;
                         }
                         HoverText {
+                            preferred-width: 0px;
                             horizontal-stretch: 1;
                             min-width: 0px;
                             text: row.item.groups;

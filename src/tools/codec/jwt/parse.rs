@@ -3,6 +3,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, Local, Utc};
 use serde_json::Value;
 
+pub const MAX_TOKEN_BYTES: usize = 64 * 1024;
+pub const MAX_PART_BYTES: usize = 64 * 1024;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Claim {
     Missing,
@@ -59,6 +62,9 @@ pub enum JwtError {
         column: usize,
     },
     NotObject {
+        part: &'static str,
+    },
+    TooLong {
         part: &'static str,
     },
 }
@@ -206,6 +212,9 @@ fn pretty(value: &Value) -> String {
 }
 
 pub fn decode(token: &str) -> Result<Decoded, JwtError> {
+    if token.len() > MAX_TOKEN_BYTES {
+        return Err(JwtError::TooLong { part: "Token" });
+    }
     let token = token.trim();
     let parts = token.split('.').collect::<Vec<_>>();
     if parts.len() != 3 {
@@ -232,6 +241,15 @@ pub fn reencode(
     payload_text: &str,
     signature: &str,
 ) -> Result<Reencoded, JwtError> {
+    if header_text.len() > MAX_PART_BYTES {
+        return Err(JwtError::TooLong { part: "Header" });
+    }
+    if payload_text.len() > MAX_PART_BYTES {
+        return Err(JwtError::TooLong { part: "Payload" });
+    }
+    if signature.len() > MAX_PART_BYTES {
+        return Err(JwtError::TooLong { part: "Signature" });
+    }
     let header: Value =
         serde_json::from_str(header_text).map_err(|error| JwtError::InvalidJson {
             part: "Header",
@@ -252,8 +270,12 @@ pub fn reencode(
     }
     let header_segment = URL_SAFE_NO_PAD.encode(header_text.as_bytes());
     let payload_segment = URL_SAFE_NO_PAD.encode(payload_text.as_bytes());
+    let token = format!("{header_segment}.{payload_segment}.{signature}");
+    if token.len() > MAX_TOKEN_BYTES {
+        return Err(JwtError::TooLong { part: "Token" });
+    }
     Ok(Reencoded {
-        token: format!("{header_segment}.{payload_segment}.{signature}"),
+        token,
         header_segment,
         payload_segment,
         claims: claims_from(&payload, payload_text),
@@ -391,6 +413,37 @@ mod tests {
         assert_eq!(
             reencode(&decoded.header, "null", "sig"),
             Err(JwtError::NotObject { part: "Payload" })
+        );
+    }
+
+    #[test]
+    fn rejects_inputs_over_limit() {
+        let long = "a".repeat(MAX_TOKEN_BYTES + 1);
+        assert_eq!(decode(&long), Err(JwtError::TooLong { part: "Token" }));
+        let at_limit = "a".repeat(MAX_TOKEN_BYTES);
+        assert_eq!(decode(&at_limit), Err(JwtError::Segments(1)));
+        let raw = token(r#"{"alg":"HS256"}"#, r#"{"sub":"a"}"#, "sig");
+        let decoded = decode(&raw).unwrap();
+        let long_header = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES));
+        assert_eq!(
+            reencode(&long_header, &decoded.payload, &decoded.signature),
+            Err(JwtError::TooLong { part: "Header" })
+        );
+        let long_payload = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES));
+        assert_eq!(
+            reencode(&decoded.header, &long_payload, &decoded.signature),
+            Err(JwtError::TooLong { part: "Payload" })
+        );
+        let long_signature = "s".repeat(MAX_PART_BYTES + 1);
+        assert_eq!(
+            reencode(&decoded.header, &decoded.payload, &long_signature),
+            Err(JwtError::TooLong { part: "Signature" })
+        );
+        let big_header = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES - 16));
+        let big_payload = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES - 16));
+        assert_eq!(
+            reencode(&big_header, &big_payload, &decoded.signature),
+            Err(JwtError::TooLong { part: "Token" })
         );
     }
 }
