@@ -416,9 +416,9 @@ export component TrayMenuWindow inherits Window {
             border-bottom-left-radius: root.submenu-left ? (root.share-open ? 0px : 6px) : 0px;
             border-top-right-radius: root.submenu-left ? 0px : (root.share-open ? 0px : 6px);
             border-bottom-right-radius: root.submenu-left ? 0px : (root.share-open ? 0px : 6px);
-            animate x, y { duration: 140ms; easing: ease-out; }
-            animate opacity { duration: 140ms; easing: ease-out; }
-            animate height { duration: 140ms; easing: ease-out; }
+            animate x, y { duration: Theme.motion-popup; easing: ease-out; }
+            animate opacity { duration: Theme.motion-popup; easing: ease-out; }
+            animate height { duration: Theme.motion-popup; easing: ease-out; }
             Rectangle {
                 x: root.submenu-left ? parent.width - 1px : 0px;
                 y: 0px;
@@ -472,8 +472,8 @@ export component TrayMenuWindow inherits Window {
             border-bottom-left-radius: root.submenu-left ? 6px : 0px;
             border-top-right-radius: root.submenu-left ? 0px : 6px;
             border-bottom-right-radius: root.submenu-left ? 0px : 6px;
-            animate x, y { duration: 140ms; easing: ease-out; }
-            animate opacity { duration: 140ms; easing: ease-out; }
+            animate x, y { duration: Theme.motion-popup; easing: ease-out; }
+            animate opacity { duration: Theme.motion-popup; easing: ease-out; }
             Rectangle {
                 x: root.submenu-left ? parent.width - 1px : 0px;
                 y: 0px;

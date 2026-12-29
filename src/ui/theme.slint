@@ -23,11 +23,12 @@ export global Theme {
     out property <length> type-h1: 28px;
     out property <length> type-heading: 16px;
     out property <int> weight-strong: 600;
-    out property <duration> sidebar-duration: 180ms;
-    out property <duration> page-duration: 170ms;
-    out property <duration> search-duration: 160ms;
     out property <duration> motion-fast: 120ms;
     out property <duration> motion-popup: 140ms;
+    out property <duration> motion-layout: 180ms;
+    out property <duration> sidebar-duration: motion-layout;
+    out property <duration> page-duration: 170ms;
+    out property <duration> search-duration: 160ms;
     in-out property <ThemeMode> mode;
     in-out property <bool> system-dark;
     in-out property <bool> pure-black: true;

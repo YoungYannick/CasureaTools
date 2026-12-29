@@ -28,8 +28,8 @@ export component NavItem inherits Action {
         width: 3px;
         height: root.selected ? 16px : 8px;
         opacity: root.selected ? 1 : 0;
-        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
-        animate height { duration: Theme.motion-fast; easing: ease-out; }
+        animate opacity { duration: Theme.motion-fast; easing: ease-in-out; }
+        animate height { duration: Theme.motion-fast; easing: ease-in-out; }
         border-radius: 1.5px;
         background: Theme.ink;
     }

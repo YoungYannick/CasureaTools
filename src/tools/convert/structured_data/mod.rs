@@ -6,7 +6,7 @@ mod yaml;
 pub use model::{Action, Format};
 
 use crate::tools::Issue;
-use model::{MAX_BYTES, MAX_OUTPUT_BYTES, Value};
+use model::{MAX_BYTES, MAX_DEPTH, MAX_OUTPUT_BYTES, Value};
 
 #[derive(Debug)]
 pub struct Outcome {
@@ -78,27 +78,208 @@ fn check_output(text: &str, expected: &Value, format: Format) -> Result<(), Issu
     Ok(())
 }
 
-fn looks_like_json(text: &str) -> bool {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some('{') => matches!(
-            chars.as_str().trim_start().chars().next(),
-            Some('"') | Some('}')
-        ),
-        Some('[') => matches!(
-            chars.as_str().trim_start().chars().next(),
-            Some('"')
-                | Some('{')
-                | Some('[')
-                | Some(']')
-                | Some('-')
-                | Some('0'..='9')
-                | Some('t')
-                | Some('f')
-                | Some('n')
-        ),
-        _ => false,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JsonShape {
+    Json,
+    Yaml,
+}
+
+struct JsonShapeScanner<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl JsonShapeScanner<'_> {
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
     }
+
+    fn skip_whitespace(&mut self) {
+        while self.peek().is_some_and(|byte| byte.is_ascii_whitespace()) {
+            self.pos += 1;
+        }
+    }
+
+    fn at_token_end(&self) -> bool {
+        self.peek()
+            .is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b',' | b']' | b'}'))
+    }
+
+    fn value(&mut self, depth: usize) -> JsonShape {
+        if depth > MAX_DEPTH {
+            return JsonShape::Json;
+        }
+        self.skip_whitespace();
+        match self.peek() {
+            Some(b'{') => self.object(depth + 1),
+            Some(b'[') => self.array(depth + 1),
+            Some(b'"') => {
+                self.string();
+                JsonShape::Json
+            }
+            Some(b't') => self.literal(b"true"),
+            Some(b'f') => self.literal(b"false"),
+            Some(b'n') => self.literal(b"null"),
+            Some(b'-' | b'0'..=b'9') => self.number(),
+            _ => JsonShape::Json,
+        }
+    }
+
+    fn literal(&mut self, literal: &[u8]) -> JsonShape {
+        if !self.bytes[self.pos..].starts_with(literal) {
+            return JsonShape::Yaml;
+        }
+        self.pos += literal.len();
+        if self.at_token_end() {
+            JsonShape::Json
+        } else {
+            JsonShape::Yaml
+        }
+    }
+
+    fn string(&mut self) {
+        self.pos += 1;
+        let mut escaped = false;
+        while let Some(byte) = self.peek() {
+            self.pos += 1;
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                return;
+            }
+        }
+    }
+
+    fn number(&mut self) -> JsonShape {
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
+        match self.peek() {
+            Some(b'0') => self.pos += 1,
+            Some(b'1'..=b'9') => {
+                self.pos += 1;
+                while matches!(self.peek(), Some(b'0'..=b'9')) {
+                    self.pos += 1;
+                }
+            }
+            _ => return JsonShape::Yaml,
+        }
+        if self.peek() == Some(b'.') {
+            self.pos += 1;
+            if !matches!(self.peek(), Some(b'0'..=b'9')) {
+                return JsonShape::Yaml;
+            }
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            if !matches!(self.peek(), Some(b'0'..=b'9')) {
+                return JsonShape::Yaml;
+            }
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+        }
+        if self.at_token_end() {
+            JsonShape::Json
+        } else {
+            JsonShape::Yaml
+        }
+    }
+
+    fn object(&mut self, depth: usize) -> JsonShape {
+        self.pos += 1;
+        self.skip_whitespace();
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            return JsonShape::Json;
+        }
+        loop {
+            self.skip_whitespace();
+            match self.peek() {
+                Some(b'"') => self.string(),
+                Some(_) => return JsonShape::Yaml,
+                None => return JsonShape::Json,
+            }
+            self.skip_whitespace();
+            if self.peek() != Some(b':') {
+                return JsonShape::Json;
+            }
+            self.pos += 1;
+            if self.value(depth) == JsonShape::Yaml {
+                return JsonShape::Yaml;
+            }
+            self.skip_whitespace();
+            match self.peek() {
+                Some(b',') => {
+                    self.pos += 1;
+                    self.skip_whitespace();
+                    if self.peek() == Some(b'}') {
+                        self.pos += 1;
+                        return JsonShape::Json;
+                    }
+                }
+                Some(b'}') => {
+                    self.pos += 1;
+                    return JsonShape::Json;
+                }
+                _ => return JsonShape::Json,
+            }
+        }
+    }
+
+    fn array(&mut self, depth: usize) -> JsonShape {
+        self.pos += 1;
+        self.skip_whitespace();
+        if self.peek() == Some(b']') {
+            self.pos += 1;
+            return JsonShape::Json;
+        }
+        loop {
+            if self.value(depth) == JsonShape::Yaml {
+                return JsonShape::Yaml;
+            }
+            self.skip_whitespace();
+            match self.peek() {
+                Some(b',') => {
+                    self.pos += 1;
+                    self.skip_whitespace();
+                    if self.peek() == Some(b']') {
+                        self.pos += 1;
+                        return JsonShape::Json;
+                    }
+                }
+                Some(b']') => {
+                    self.pos += 1;
+                    return JsonShape::Json;
+                }
+                _ => return JsonShape::Json,
+            }
+        }
+    }
+}
+
+fn looks_like_json(text: &str) -> bool {
+    let text = text.trim_start();
+    if !matches!(text.as_bytes().first().copied(), Some(b'{' | b'[')) {
+        return false;
+    }
+    let mut scanner = JsonShapeScanner {
+        bytes: text.as_bytes(),
+        pos: 0,
+    };
+    if scanner.value(0) == JsonShape::Yaml {
+        return false;
+    }
+    scanner.skip_whitespace();
+    scanner.peek() != Some(b'#')
 }
 
 fn looks_like_toml(text: &str) -> bool {
@@ -109,7 +290,13 @@ fn looks_like_toml(text: &str) -> bool {
     else {
         return false;
     };
-    if line.starts_with('[') && line.ends_with(']') && !line.contains(',') {
+    if line.starts_with('[')
+        && line.ends_with(']')
+        && !line.contains(',')
+        && !line.contains('{')
+        && !line.contains('}')
+        && !line.contains(':')
+    {
         return true;
     }
     if let Some((key, _)) = line.split_once('=') {

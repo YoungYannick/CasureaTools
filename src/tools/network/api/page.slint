@@ -394,7 +394,7 @@ export component ApiPage inherits Rectangle {
                             for item in ApiWorkbench.tree: Rectangle {
                                 height: 32px + (item.expanded ? item.children.length * 32px : 0px);
                                 width: parent.width;
-                                animate height { duration: Theme.sidebar-duration; easing: ease-in-out; }
+                                animate height { duration: Theme.motion-layout; easing: ease-in-out; }
                                 group-row := Action {
                                     x: 0px; y: 0px; width: parent.width; height: 32px;
                                     label: item.label; tip: item.label;
@@ -402,7 +402,7 @@ export component ApiPage inherits Rectangle {
                                     Chevron {
                                         x: 9px; y: 9px; width: 14px; height: 14px;
                                         angle: item.expanded ? 0deg : -90deg;
-                                        duration: 180ms;
+                                        duration: Theme.motion-layout;
                                     }
                                     Label {
                                         x: 32px;

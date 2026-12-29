@@ -33,6 +33,7 @@ pub(crate) fn verify_logging_preferences() {
         closing: false,
         notice_until: None,
         geometry_changed: None,
+        geometry_notice_until: None,
         tool_settings_changed: None,
         last_geometry: None,
     }));
@@ -91,6 +92,7 @@ pub(crate) fn verify_tray_menu_open() {
         closing: false,
         notice_until: None,
         geometry_changed: None,
+        geometry_notice_until: None,
         tool_settings_changed: None,
         last_geometry: None,
     }));
@@ -140,6 +142,7 @@ pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
         closing: false,
         notice_until: None,
         geometry_changed: None,
+        geometry_notice_until: None,
         tool_settings_changed: None,
         last_geometry: None,
     }));
@@ -173,6 +176,22 @@ pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
     api_session.shutdown().unwrap();
     jobs.shutdown();
     app.window().hide().unwrap();
+}
+
+#[test]
+fn geometry_save_failure_notice_is_throttled() {
+    let now = Instant::now();
+    let mut until = None;
+    assert!(allow_geometry_notice(&mut until, now));
+    assert!(!allow_geometry_notice(
+        &mut until,
+        now + Duration::from_millis(900)
+    ));
+    assert!(allow_geometry_notice(&mut until, now + NOTICE_DURATION));
+    assert!(!allow_geometry_notice(
+        &mut until,
+        now + NOTICE_DURATION + Duration::from_millis(1)
+    ));
 }
 
 #[cfg(test)]

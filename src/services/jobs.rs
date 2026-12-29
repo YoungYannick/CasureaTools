@@ -216,7 +216,7 @@ impl Jobs {
             } else {
                 (Err(Issue::new("tool.queue")), Some("task.rejected"))
             };
-            // 基础设施失败在工作线程立即落盘，窗口退出后不依赖 UI 回调交付。
+            // 基础设施失败在工作线程立即落盘，窗口退出后不依赖 UI 回调交付
             if failure.is_some()
                 && let Some(logger) = &logger
             {

@@ -155,6 +155,26 @@ fn detects_input_format() {
 }
 
 #[test]
+fn keeps_yaml_flow_sequences_out_of_json_errors() {
+    for input in ["[foo, bar]", "[1, foo]", "[{a: 1}]", "{\"a\": foo}"] {
+        let outcome = process(input, Format::Json, Action::Convert, 2, false).unwrap();
+        assert_eq!(outcome.detected, Format::Yaml, "{input}");
+    }
+    assert_eq!(
+        process("[1, foo]", Format::Json, Action::Validate, 2, false)
+            .unwrap()
+            .output,
+        ""
+    );
+    assert_eq!(
+        process("[1, 2", Format::Yaml, Action::Validate, 2, false)
+            .unwrap_err()
+            .key(),
+        "document.json"
+    );
+}
+
+#[test]
 fn converts_between_all_formats() {
     let json = r#"{"name":"Casurea","count":2,"ratio":1.5,"enabled":true,"tags":["a","b"],"nested":{"empty":"","text":"a & <b>"}}"#;
     let toml = convert(json, Format::Toml).unwrap();

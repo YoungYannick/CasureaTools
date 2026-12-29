@@ -57,6 +57,7 @@ struct State {
     closing: bool,
     notice_until: Option<Instant>,
     geometry_changed: Option<Instant>,
+    geometry_notice_until: Option<Instant>,
     tool_settings_changed: Option<Instant>,
     last_geometry: Option<WindowConfig>,
 }
@@ -229,6 +230,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         closing: false,
         notice_until: None,
         geometry_changed: None,
+        geometry_notice_until: None,
         tool_settings_changed: None,
         last_geometry: None,
     }));
@@ -669,6 +671,14 @@ fn languages(locale: &Locale) -> ModelRc<SharedString> {
     model(locale.names().into_iter().map(SharedString::from).collect())
 }
 
+fn allow_geometry_notice(until: &mut Option<Instant>, now: Instant) -> bool {
+    if until.is_some_and(|deadline| now < deadline) {
+        return false;
+    }
+    *until = Some(now + NOTICE_DURATION);
+    true
+}
+
 fn start_timers(
     app: &AppWindow,
     shared: &SharedState,
@@ -767,16 +777,21 @@ fn start_timers(
                 {
                     if !geometry::differs(&state.config.window, candidate) {
                         state.geometry_changed = None;
+                        state.geometry_notice_until = None;
                     } else {
                         let mut next = state.config.clone();
                         next.window = candidate.clone();
                         if state.persist(&next, "window").is_ok() {
                             state.config = next;
                             state.geometry_changed = None;
+                            state.geometry_notice_until = None;
                         } else {
-                            let message = state.locale.tr("notice.save_failed");
-                            app.set_notice(message.into());
-                            state.notice_until = Some(Instant::now() + NOTICE_DURATION);
+                            let now = Instant::now();
+                            if allow_geometry_notice(&mut state.geometry_notice_until, now) {
+                                let message = state.locale.tr("notice.save_failed");
+                                app.set_notice(message.into());
+                                state.notice_until = Some(now + NOTICE_DURATION);
+                            }
                         }
                     }
                 }

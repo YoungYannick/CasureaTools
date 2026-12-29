@@ -466,6 +466,7 @@ pub(crate) fn verify_recording(app: &AppWindow) {
         closing: false,
         notice_until: None,
         geometry_changed: None,
+        geometry_notice_until: None,
         tool_settings_changed: None,
         last_geometry: None,
     }));
