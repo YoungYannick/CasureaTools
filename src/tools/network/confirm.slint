@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Button, HoverText, Label, Modal, Surface } from "../../ui/controls.slint";
+import { Button, HoverText, Label, Modal, PopupSurface, Surface } from "../../ui/controls.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 
 export component ProcessConfirmation inherits Rectangle {
@@ -9,9 +9,34 @@ export component ProcessConfirmation inherits Rectangle {
     in property <string> endpoint;
     in property <bool> enabled;
     callback confirmed();
+    private property <bool> confirm-open: false;
+    private property <bool> confirm-is-open: confirm.is-open;
     width: 0; height: 0; x: 0; y: 0;
-    public function open() { confirm.show(); }
-    public function dismiss() { if confirm.is-open { confirm.close(); } }
+    public function open() {
+        root.confirm-open = true;
+        confirm.show();
+    }
+    public function dismiss() {
+        root.confirm-open = false;
+        confirm-close-timer.stop();
+        if confirm.is-open { confirm.close(); }
+    }
+    function close-confirm() {
+        if (!confirm.is-open) { return; }
+        root.confirm-open = false;
+        if (confirm-close-timer.running) { confirm-close-timer.restart(); } else { confirm-close-timer.start(); }
+    }
+    changed confirm-is-open => {
+        if (!self.confirm-is-open) {
+            root.confirm-open = false;
+            confirm-close-timer.stop();
+        }
+    }
+    confirm-close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); confirm.close(); }
+    }
     confirm := PopupWindow {
         x: Modal.left - root.absolute-position.x;
         y: -root.absolute-position.y;
@@ -20,11 +45,12 @@ export component ProcessConfirmation inherits Rectangle {
         close-policy: no-auto-close;
         forward-focus: confirm-keys;
         confirm-keys := FocusScope {
-            key-pressed(event) => { if event.text == Key.Escape { confirm.close(); return accept; } return reject; }
+            key-pressed(event) => { if event.text == Key.Escape { root.close-confirm(); return accept; } return reject; }
             Rectangle {
                 background: Theme.overlay;
                 TouchArea { }
-                Surface {
+                PopupSurface {
+                    open: root.confirm-open;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     width: min(520px, parent.width - 16px);
@@ -45,10 +71,10 @@ export component ProcessConfirmation inherits Rectangle {
                         Text { text: I18n.t("port.impact"); color: Theme.ink; wrap: word-wrap; }
                         HorizontalLayout {
                             height: 30px; alignment: end; spacing: 10px;
-                            Button { text: I18n.t("common.cancel"); clicked => { confirm.close(); } }
+                            Button { text: I18n.t("common.cancel"); clicked => { root.close-confirm(); } }
                             Button {
                                 text: I18n.t("port.end"); primary: true; enabled: root.enabled;
-                                clicked => { confirm.close(); root.confirmed(); }
+                                clicked => { root.close-confirm(); root.confirmed(); }
                             }
                         }
                     }

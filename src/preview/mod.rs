@@ -275,6 +275,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     snapshot(&app, "log-dropdown");
     key(&app, Key::Escape);
     assert_eq!(app.get_log_level(), 2, "Esc 不应写入临时选择");
+    frame(&app, "log-dropdown-closed", 160);
     click(&app, 1154., 586.);
     key(&app, Key::DownArrow);
     key(&app, Key::Return);

@@ -208,8 +208,10 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
     };
     menu();
     click(app, 480., 325.);
+    frame(app, "connections-confirm-entering", 1);
     snapshot(app, "connections-confirm");
     key(app, Key::Escape);
+    snapshot(app, "connections-confirm-closed");
     click(app, 956., 450.);
     settle(jobs);
     assert_eq!(CONFIRMED.load(Relaxed), 0);
@@ -245,13 +247,16 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
     let selected_ids = ids();
     menu();
     click(app, 480., 294.);
+    frame(app, "connections-export-entering", 1);
     snapshot(app, "connections-export-selected");
     click(app, 950., 470.);
     assert_eq!(exports.take(), [(2, selected_ids.to_vec())]);
+    advance(160);
     click(app, 1230., 77.);
     snapshot(app, "connections-export");
     click(app, 950., 470.);
     assert_eq!(exports.take(), [(2, Vec::new())]);
+    advance(160);
     crate::tools::network::install_results(app, jobs);
 
     // 切页保留列表、搜索、选中和列宽，只暂停自动刷新

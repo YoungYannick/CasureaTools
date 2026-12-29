@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { I18n, Theme } from "theme.slint";
 import { DeviceRow, NavPage, ThemeMode, Confirmation } from "models.slint";
-import { Button, Label, Modal, Surface, TipBubble, TipOverlay } from "controls.slint";
+import { Button, Label, Modal, PopupSurface, Surface, TipBubble, TipOverlay } from "controls.slint";
 import { Sidebar } from "sidebar.slint";
 import { SearchOverlay } from "search.slint";
 import { HomePage } from "../pages/home/page.slint";
@@ -124,11 +124,19 @@ export component AppWindow inherits Window {
     private property <float> page-progress: 1;
     private property <bool> entering-page;
     private property <string> previous-page;
+    private property <bool> confirmation-open: false;
+    private property <bool> confirmation-is-open: confirmation.is-open;
     animate page-progress { enabled: root.entering-page; duration: Theme.page-duration; easing: ease-out; }
     changed dark => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
     changed sidebar-width => { Modal.left = sidebar-width; Modal.width = root.width - sidebar-width; }
     changed width => { Modal.width = root.width - sidebar-width; }
     changed height => { Modal.height = root.height; }
+    changed confirmation-is-open => {
+        if (!self.confirmation-is-open) {
+            root.confirmation-open = false;
+            confirmation-close-timer.stop();
+        }
+    }
     init => {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
         Modal.left = sidebar-width;
@@ -179,6 +187,15 @@ export component AppWindow inherits Window {
     function confirm-action(action: Confirmation) {
         root.dialog = Confirmation.none;
         root.confirm(action);
+    }
+    function show-confirmation() {
+        root.confirmation-open = true;
+        confirmation.show();
+    }
+    function close-confirmation() {
+        if (!confirmation.is-open) { return; }
+        root.confirmation-open = false;
+        if (confirmation-close-timer.running) { confirmation-close-timer.restart(); } else { confirmation-close-timer.start(); }
     }
     shortcuts := FocusScope {
         focus-on-tab-navigation: false;
@@ -340,8 +357,20 @@ export component AppWindow inherits Window {
         TipOverlay.text = "";
         if (root.dialog != Confirmation.none) {
             if (search.is-open) { search.close(); }
-            if (!confirmation.is-open) { confirmation.show(); }
-        } else if (confirmation.is-open) { confirmation.close(); }
+            if (!confirmation.is-open) {
+                root.show-confirmation();
+            } else {
+                root.confirmation-open = true;
+                confirmation-close-timer.stop();
+            }
+        } else if (confirmation.is-open) {
+            root.close-confirmation();
+        }
+    }
+    confirmation-close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); confirmation.close(); }
     }
     confirmation := PopupWindow {
         x: Modal.left;
@@ -363,7 +392,8 @@ export component AppWindow inherits Window {
             Rectangle {
                 background: Theme.overlay;
                 TouchArea { }
-                Surface {
+                PopupSurface {
+                    open: root.confirmation-open;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     width: min(430px, parent.width - 16px);

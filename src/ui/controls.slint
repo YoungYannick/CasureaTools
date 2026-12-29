@@ -18,13 +18,28 @@ export global Modal {
 export component ModalBackdrop inherits Rectangle {
     in property <length> origin-x;
     in property <length> origin-y;
+    in property <bool> open: true;
+    private property <bool> shown: false;
     x: Modal.left - root.origin-x;
     y: -root.origin-y;
     width: Modal.width;
     height: Modal.height;
     background: Theme.overlay;
+    opacity: root.open && root.shown ? 1 : 0;
+    animate opacity { duration: Theme.motion-fast; easing: ease-out; }
+    Timer {
+        interval: 0ms;
+        running: true;
+        triggered => { self.stop(); root.shown = true; }
+    }
     TouchArea { }
-    @children
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        y: root.open && root.shown ? 0px : 4px;
+        animate y { duration: Theme.motion-fast; easing: ease-out; }
+        @children
+    }
 }
 
 export component Label inherits Text {
@@ -39,6 +54,18 @@ export component Surface inherits Rectangle {
     border-width: 1px;
     border-radius: 6px;
     background: Theme.card;
+}
+
+export component PopupSurface inherits Surface {
+    in property <bool> open: true;
+    private property <bool> shown: false;
+    opacity: root.open && root.shown ? 1 : 0;
+    animate opacity { duration: Theme.motion-popup; easing: ease-out; }
+    Timer {
+        interval: 0ms;
+        running: true;
+        triggered => { self.stop(); root.shown = true; }
+    }
 }
 
 export component TipBubble inherits Rectangle {
@@ -317,38 +344,62 @@ export component Select inherits Rectangle {
     callback open-search();
     private property <int> active-index;
     private property <length> item-height: 34px;
+    private property <bool> popup-open: false;
+    private property <bool> popup-is-open: popup.is-open;
     height: 32px;
     accessible-role: combobox;
     accessible-enabled: root.enabled;
     accessible-label: label;
     accessible-value: root.model.length > 0 ? root.model[root.current-index] : "";
     accessible-expandable: true;
-    accessible-expanded: popup.is-open;
+    accessible-expanded: root.popup-open;
     accessible-action-expand => { root.toggle(); }
     forward-focus: selector;
 
     function toggle() {
         if (!root.enabled) { return; }
         if (popup.is-open) {
-            popup.close();
+            if (root.popup-open) {
+                root.close-popup();
+            } else {
+                root.popup-open = true;
+                close-timer.stop();
+            }
         } else if (root.model.length > 0) {
             root.active-index = root.current-index;
-            popup.show();
+            root.show-popup();
         }
+    }
+    function show-popup() {
+        root.popup-open = true;
+        popup.show();
+    }
+    function close-popup() {
+        if (!popup.is-open) { return; }
+        root.popup-open = false;
+        if (close-timer.running) { close-timer.restart(); } else { close-timer.start(); }
     }
     function choose(index: int) {
         if (!root.enabled) { return; }
+        root.popup-open = false;
+        close-timer.stop();
         if (popup.is-open) { popup.close(); }
         selector.focus();
         if (index >= 0 && index < root.model.length && index != root.current-index) {
             root.selected(index);
         }
     }
+    changed popup-is-open => {
+        if (!self.popup-is-open) {
+            root.popup-open = false;
+            close-timer.stop();
+        }
+    }
 
     Surface {
         width: parent.width;
         height: parent.height;
-        border-color: selector.has-focus || popup.is-open ? Theme.ring : Theme.outline;
+        border-color: selector.has-focus || root.popup-open ? Theme.ring : Theme.outline;
         background: area.has-hover ? Theme.hover : Theme.card;
         animate border-color, background { duration: 110ms; easing: ease-out; }
         Label {
@@ -362,7 +413,7 @@ export component Select inherits Rectangle {
             y: 7px;
             width: 16px;
             height: 16px;
-            angle: popup.is-open ? 180deg : 0deg;
+            angle: root.popup-open ? 180deg : 0deg;
             color: Theme.secondary;
         }
     }
@@ -393,6 +444,11 @@ export component Select inherits Rectangle {
             return reject;
         }
     }
+    close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); popup.close(); }
+    }
     popup := PopupWindow {
         x: 0;
         y: root.height + 4px;
@@ -403,11 +459,11 @@ export component Select inherits Rectangle {
         popup-keys := FocusScope {
             KeyBinding {
                 keys: @keys(Control + K);
-                activated => { popup.close(); root.open-search(); }
+                activated => { root.close-popup(); root.open-search(); }
             }
             key-pressed(event) => {
                 if (event.text == Key.Escape) {
-                    popup.close();
+                    root.close-popup();
                     return accept;
                 }
                 if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
@@ -421,7 +477,8 @@ export component Select inherits Rectangle {
                 }
                 return reject;
             }
-            Surface {
+            PopupSurface {
+                open: root.popup-open;
                 width: parent.width;
                 height: parent.height;
                 background: Theme.card;

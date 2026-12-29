@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Action, Button, Check, Field, Label, Modal, Select, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Check, Field, Label, Modal, PopupSurface, Select, Surface } from "../../../ui/controls.slint";
 import { Editor } from "../../../ui/editor.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { BusyDelay, Debounce, Tools, ToolHeader } from "../../../ui/toolkit.slint";
@@ -31,6 +31,10 @@ export component MarkdownPage inherits Rectangle {
     private property <int> extension-count: (MarkdownTool.forum ? 7 : 0) + (MarkdownTool.ansi ? 1 : 0);
     private property <length> empty-menu-x;
     private property <length> empty-menu-y;
+    private property <bool> empty-open: false;
+    private property <bool> empty-is-open: empty-menu.is-open;
+    private property <bool> table-open: false;
+    private property <bool> table-is-open: table-popup.is-open;
     init => { if MarkdownTool.view != 1 { delay.schedule(); } }
     function insert(kind: int) {
         if MarkdownTool.view != 2 {
@@ -60,6 +64,41 @@ export component MarkdownPage inherits Rectangle {
             Tools.notice(I18n.t(edit.replacement));
         }
     }
+    function show-empty-menu() {
+        root.empty-open = true;
+        empty-menu.show();
+    }
+    function close-empty-menu() {
+        if (!empty-menu.is-open) { return; }
+        root.empty-open = false;
+        if (empty-close-timer.running) { empty-close-timer.restart(); } else { empty-close-timer.start(); }
+    }
+    function close-empty-menu-now() {
+        root.empty-open = false;
+        empty-close-timer.stop();
+        if (empty-menu.is-open) { empty-menu.close(); }
+    }
+    function show-table() {
+        root.table-open = true;
+        table-popup.show();
+    }
+    function close-table() {
+        if (!table-popup.is-open) { return; }
+        root.table-open = false;
+        if (table-close-timer.running) { table-close-timer.restart(); } else { table-close-timer.start(); }
+    }
+    changed empty-is-open => {
+        if (!self.empty-is-open) {
+            root.empty-open = false;
+            empty-close-timer.stop();
+        }
+    }
+    changed table-is-open => {
+        if (!self.table-is-open) {
+            root.table-open = false;
+            table-close-timer.stop();
+        }
+    }
     function open-table(start: int, end: int, editor: bool) {
         root.table-start = start;
         root.table-end = end;
@@ -67,7 +106,7 @@ export component MarkdownPage inherits Rectangle {
         root.table-rows-text = "3";
         root.table-columns-text = "3";
         root.table-error = "";
-        table-popup.show();
+        root.show-table();
         root.table-request += 1;
     }
     function confirm-table() {
@@ -80,7 +119,7 @@ export component MarkdownPage inherits Rectangle {
         if edit.start < 0 {
             root.table-error = edit.replacement;
         } else {
-            table-popup.close();
+            root.close-table();
             if root.table-editor {
                 source.replace-selection(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
             } else {
@@ -363,7 +402,7 @@ export component MarkdownPage inherits Rectangle {
                         if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
                             root.empty-menu-x = self.absolute-position.x + self.mouse-x - root.absolute-position.x;
                             root.empty-menu-y = self.absolute-position.y + self.mouse-y - root.absolute-position.y;
-                            empty-menu.show();
+                            root.show-empty-menu();
                         }
                     }
                 }
@@ -399,6 +438,16 @@ export component MarkdownPage inherits Rectangle {
             }
         }
     }
+        empty-close-timer := Timer {
+            interval: Theme.motion-popup;
+            running: false;
+            triggered => { self.stop(); empty-menu.close(); }
+        }
+        table-close-timer := Timer {
+            interval: Theme.motion-popup;
+            running: false;
+            triggered => { self.stop(); table-popup.close(); }
+        }
         empty-menu := PopupWindow {
             x: clamp(root.empty-menu-x, 0px, max(0px, root.width - self.width));
             y: clamp(root.empty-menu-y, 0px, max(0px, root.height - self.height));
@@ -409,12 +458,13 @@ export component MarkdownPage inherits Rectangle {
             empty-keys := FocusScope {
                 key-pressed(event) => {
                     if event.text == Key.Escape {
-                        empty-menu.close();
+                        root.close-empty-menu();
                         return accept;
                     }
                     return reject;
                 }
-                Surface {
+                PopupSurface {
+                    open: root.empty-open;
                     drop-shadow-offset-y: 4px;
                     drop-shadow-blur: 16px;
                     drop-shadow-color: Theme.shadow;
@@ -424,19 +474,19 @@ export component MarkdownPage inherits Rectangle {
                         width: root.extension-count > 0 ? 232px : parent.width - 10px;
                         height: parent.height - 10px;
                         spacing: 0px;
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_heading"); clicked => { empty-menu.close(); root.insert-preview(0, 0); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_bold"); clicked => { empty-menu.close(); root.insert-preview(0, 1); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_italic"); clicked => { empty-menu.close(); root.insert-preview(0, 2); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_strike"); clicked => { empty-menu.close(); root.insert-preview(0, 3); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_code"); clicked => { empty-menu.close(); root.insert-preview(0, 4); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_link"); clicked => { empty-menu.close(); root.insert-preview(0, 5); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_image"); clicked => { empty-menu.close(); root.insert-preview(0, 6); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_quote"); clicked => { empty-menu.close(); root.insert-preview(0, 7); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_list"); clicked => { empty-menu.close(); root.insert-preview(0, 8); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_ordered"); clicked => { empty-menu.close(); root.insert-preview(0, 9); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_task"); clicked => { empty-menu.close(); root.insert-preview(0, 10); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_table"); clicked => { empty-menu.close(); root.open-table(0, 0, false); } }
-                        MarkdownMenuItem { label: I18n.t("markdown.insert_rule"); clicked => { empty-menu.close(); root.insert-preview(0, 12); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_heading"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 0); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_bold"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 1); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_italic"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 2); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_strike"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 3); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_code"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 4); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_link"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 5); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_image"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 6); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_quote"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 7); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_list"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 8); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_ordered"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 9); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_task"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 10); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_table"); clicked => { root.close-empty-menu-now(); root.open-table(0, 0, false); } }
+                        MarkdownMenuItem { label: I18n.t("markdown.insert_rule"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 12); } }
                     }
                     Rectangle {
                         x: 238px;
@@ -451,15 +501,15 @@ export component MarkdownPage inherits Rectangle {
                         width: max(0px, parent.width - 245px);
                         height: parent.height - 10px;
                         spacing: 0px;
-                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_note"); clicked => { empty-menu.close(); root.insert-preview(0, 13); } }
-                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_tip"); clicked => { empty-menu.close(); root.insert-preview(0, 14); } }
-                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_important"); clicked => { empty-menu.close(); root.insert-preview(0, 15); } }
-                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_warning"); clicked => { empty-menu.close(); root.insert-preview(0, 16); } }
-                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_critical"); clicked => { empty-menu.close(); root.insert-preview(0, 17); } }
-                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.details"); clicked => { empty-menu.close(); root.insert-preview(0, 18); } }
-                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.tabs"); clicked => { empty-menu.close(); root.insert-preview(0, 19); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_note"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 13); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_tip"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 14); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_important"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 15); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_warning"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 16); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.callout_critical"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 17); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.details"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 18); } }
+                        MarkdownMenuItem { shown: MarkdownTool.forum; label: I18n.t("markdown.tabs"); clicked => { root.close-empty-menu-now(); root.insert-preview(0, 19); } }
                         MarkdownMenuSeparator { shown: MarkdownTool.forum && MarkdownTool.ansi; }
-                        MarkdownMenuItem { shown: MarkdownTool.ansi; label: "ANSI"; clicked => { empty-menu.close(); root.insert-preview(0, 20); } }
+                        MarkdownMenuItem { shown: MarkdownTool.ansi; label: "ANSI"; clicked => { root.close-empty-menu-now(); root.insert-preview(0, 20); } }
                     }
                 }
             }
@@ -476,7 +526,7 @@ export component MarkdownPage inherits Rectangle {
                 changed request => { table-rows-field.focus(); }
                 key-pressed(event) => {
                     if event.text == Key.Escape {
-                        table-popup.close();
+                        root.close-table();
                         return accept;
                     }
                     if event.text == Key.Return {
@@ -487,8 +537,9 @@ export component MarkdownPage inherits Rectangle {
                 }
                 Rectangle {
                     background: Theme.overlay;
-                    TouchArea { clicked => { table-popup.close(); } }
-                    Surface {
+                    TouchArea { clicked => { root.close-table(); } }
+                    PopupSurface {
+                        open: root.table-open;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                         width: min(440px, max(320px, parent.width - 36px));
@@ -544,7 +595,7 @@ export component MarkdownPage inherits Rectangle {
                                 Rectangle { horizontal-stretch: 1; height: 1px; background: transparent; }
                                 Button {
                                     text: I18n.t("common.cancel");
-                                    clicked => { table-popup.close(); }
+                                    clicked => { root.close-table(); }
                                 }
                                 Button {
                                     text: I18n.t("common.confirm");

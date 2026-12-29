@@ -148,7 +148,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     set_markdown_preview(app, jobs, "alpha\n", 0);
     click(app, 330., 143.);
     right_click(app, 360., 150.);
-    capture(app, "markdown-editor-menu-zh-light");
+    snapshot(app, "markdown-editor-menu-zh-light");
     click(app, 700., 168.);
     settle(jobs);
     assert!(
@@ -296,7 +296,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         set_markdown_preview(app, jobs, table, 2);
         right_click(app, 300., 158.);
         if action == 0 {
-            capture(app, "markdown-table-menu-zh-light");
+            snapshot(app, "markdown-table-menu-zh-light");
         }
         click(app, 400., 154. + action as f32 * 26.);
         settle(jobs);
@@ -354,7 +354,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         set_markdown_preview(app, jobs, source, 2);
         right_click(app, 600., 120.);
         if name == "带链接标题" {
-            capture(app, "markdown-block-menu-zh-light");
+            snapshot(app, "markdown-block-menu-zh-light");
         }
         click(app, 650., 130.);
         select_all(app);
@@ -395,7 +395,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         set_markdown_preview(app, jobs, "正文\n", 2);
         right_click(app, 400., 122.);
         if menu_index == 1 {
-            capture(app, "markdown-paragraph-menu-zh-light");
+            snapshot(app, "markdown-paragraph-menu-zh-light");
         }
         click(app, 700., 127. + (menu_index - 1) as f32 * 26.);
         settle(jobs);
@@ -451,7 +451,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     set_markdown_preview(app, jobs, "正文\n", 2);
     right_click(app, 400., 122.);
     click(app, 700., 413.);
-    capture(app, "markdown-insert-table-zh-light");
+    snapshot(app, "markdown-insert-table-zh-light");
     assert_eq!(
         state.get_text().as_str(),
         "正文\n",

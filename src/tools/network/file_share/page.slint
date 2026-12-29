@@ -554,7 +554,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.edit-open : ModalBackdrop {
+    ModalBackdrop {
+        visible: FileShare.edit-open || self.opacity > 0;
+        open: FileShare.edit-open;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
@@ -622,7 +624,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.rules-open : ModalBackdrop {
+    ModalBackdrop {
+        visible: FileShare.rules-open || self.opacity > 0;
+        open: FileShare.rules-open;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
@@ -664,7 +668,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.upload-open : ModalBackdrop {
+    ModalBackdrop {
+        visible: FileShare.upload-open || self.opacity > 0;
+        open: FileShare.upload-open;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
@@ -748,7 +754,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.confirm-stop : ModalBackdrop {
+    ModalBackdrop {
+        visible: FileShare.confirm-stop || self.opacity > 0;
+        open: FileShare.confirm-stop;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
@@ -772,7 +780,9 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    if FileShare.log-detail-open : ModalBackdrop {
+    ModalBackdrop {
+        visible: FileShare.log-detail-open || self.opacity > 0;
+        open: FileShare.log-detail-open;
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {

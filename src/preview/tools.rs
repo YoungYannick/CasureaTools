@@ -252,7 +252,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                         dark_pixels(app, 274, 538, 370, 568) > 40,
                         "请求方式下拉应显示可见的选项文字"
                     );
-                    capture(app, "file_share-log-method-menu-zh-light");
+                    snapshot(app, "file_share-log-method-menu-zh-light");
                     click(app, 300., 512.);
                     assert_eq!(
                         app.global::<crate::FileShare>().get_log_method(),
@@ -266,7 +266,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                         dark_pixels(app, 406, 538, 490, 568) > 40,
                         "状态码下拉应显示可见的选项文字"
                     );
-                    capture(app, "file_share-log-status-menu-zh-light");
+                    snapshot(app, "file_share-log-status-menu-zh-light");
                     click(app, 430., 512.);
                     assert_eq!(
                         app.global::<crate::FileShare>().get_log_status(),
@@ -380,7 +380,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                     state.set_edit_enabled(true);
                     state.set_edit_open(true);
                     app.window().request_redraw();
-                    capture(app, "file_share-edit-zh-light");
+                    snapshot(app, "file_share-edit-zh-light");
                     let modal = app.window().take_snapshot().unwrap();
                     let pixel = |x: usize, y: usize| {
                         let offset = (y * modal.width() as usize + x) * 4;
@@ -422,6 +422,8 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                     app.window()
                         .dispatch_event(WindowEvent::PointerMoved { position: neutral });
                     slint::platform::update_timers_and_animations();
+                    state.set_status(0);
+                    state.set_active_downloads(0);
                     state.set_edit_open(false);
                     state.set_edit_can_upload(false);
                     state.set_edit_upload_enabled(false);
@@ -433,11 +435,11 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                     state.set_upload_error("".into());
                     state.set_upload_open(true);
                     app.window().request_redraw();
-                    capture(app, "file_share-upload-zh-light");
+                    snapshot(app, "file_share-upload-zh-light");
                     state.set_upload_open(false);
                     state.set_log_detail_open(true);
                     app.window().request_redraw();
-                    capture(app, "file_share-log-detail-zh-light");
+                    snapshot(app, "file_share-log-detail-zh-light");
                     state.set_status(1);
                     state.set_active_downloads(0);
                     let detail_pointer = slint::LogicalPosition::new(700., 423.);
@@ -488,8 +490,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                     state.set_visitors(0);
                     state.set_active_downloads(0);
                     state.set_message("".into());
-                    app.window().request_redraw();
-                    capture(app, "file_share-stopped-zh-light");
+                    snapshot(app, "file_share-stopped-zh-light");
                 }
             } else {
                 snapshot(app, &name);

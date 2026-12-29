@@ -217,6 +217,7 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     open_menu();
     snapshot(app, "ports-menu");
     click(app, 709., 369.);
+    frame(app, "ports-confirm-entering", 1);
     snapshot(app, "ports-confirm");
     assert_eq!(confirmed.get(), -1, "选择菜单项不能直接结束进程");
     click(app, 956., 450.);
@@ -225,19 +226,23 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
         2,
         "倒序后右键结束进程应传递选中行的原始标识"
     );
+    frame(app, "ports-confirm-confirmed", 160);
     let bottom_action_y = window.size().to_logical(window.scale_factor()).height - 39.;
     click(app, 1218., bottom_action_y);
     snapshot(app, "ports-confirm-button");
     key(app, Key::Escape);
+    snapshot(app, "ports-confirm-closed");
     click(app, 956., 450.);
     assert_eq!(confirmed.get(), -1, "Esc 应关闭确认框");
     click(app, 1218., bottom_action_y);
     click(app, 875., 450.);
+    frame(app, "ports-confirm-cancelled", 160);
     click(app, 956., 450.);
     assert_eq!(confirmed.get(), -1, "取消后不能再确认");
     click(app, 1218., bottom_action_y);
     click(app, 956., 450.);
     assert_eq!(confirmed.replace(-1), 2, "底部按钮应提交同一行");
+    frame(app, "ports-confirm-submitted", 160);
 
     // 拦截文件选择前的导出请求，核对右键菜单与工具栏的导出范围
     let exports = Rc::new(RefCell::new(Vec::new()));
@@ -252,9 +257,11 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let export_action_y = window.size().to_logical(window.scale_factor()).height - 254.;
     open_menu();
     click(app, 709., 338.);
+    frame(app, "ports-export-entering", 1);
     snapshot(app, "ports-export-selected");
     click(app, 950., export_action_y);
     assert_eq!(exports.take(), [(1, vec![2])]);
+    frame(app, "ports-export-closed", 160);
     click(app, 1225., 121.);
     snapshot(app, "ports-export");
     click(app, 950., export_action_y);

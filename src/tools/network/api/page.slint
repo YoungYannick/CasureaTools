@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Field, IconButton, Label, ModalBackdrop, Select, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Check, Field, IconButton, Label, ModalBackdrop, PopupSurface, Select, Surface } from "../../../ui/controls.slint";
 import { Chevron, Icons } from "../../../ui/icons.slint";
 import { ToolHeader } from "../../../ui/toolkit.slint";
 
@@ -213,6 +213,28 @@ component ApiMenuItem inherits Action {
 
 component ApiMethod inherits Rectangle {
     width: 104px; height: 32px;
+    private property <bool> methods-open: false;
+    private property <bool> methods-is-open: methods.is-open;
+    function show-methods() {
+        root.methods-open = true;
+        methods.show();
+    }
+    function close-methods() {
+        if (!methods.is-open) { return; }
+        root.methods-open = false;
+        if (methods-close-timer.running) { methods-close-timer.restart(); } else { methods-close-timer.start(); }
+    }
+    function close-methods-now() {
+        root.methods-open = false;
+        methods-close-timer.stop();
+        if (methods.is-open) { methods.close(); }
+    }
+    changed methods-is-open => {
+        if (!self.methods-is-open) {
+            root.methods-open = false;
+            methods-close-timer.stop();
+        }
+    }
     Field {
         width: root.width;
         text <=> ApiWorkbench.method;
@@ -224,13 +246,19 @@ component ApiMethod inherits Rectangle {
         x: parent.width - 32px; width: 32px; height: 32px;
         icon: Icons.chevron-down; label: I18n.t("api.method");
         enabled: !ApiWorkbench.read-only;
-        clicked => { methods.show(); }
+        clicked => { root.show-methods(); }
+    }
+    methods-close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); methods.close(); }
     }
     methods := PopupWindow {
         x: 0px; y: root.height + 4px;
         width: 130px; height: 250px;
         close-policy: close-on-click-outside;
-        Surface {
+        PopupSurface {
+            open: root.methods-open;
             list := ListView {
                 x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
                 content-width: self.visible-width;
@@ -238,7 +266,7 @@ component ApiMethod inherits Rectangle {
                 for method in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "COPY", "PROPFIND", "MKCOL", "LOCK", "UNLOCK"]: ApiMenuItem {
                     width: list.visible-width; label: method;
                     selected: ApiWorkbench.method == method;
-                    clicked => { methods.close(); ApiWorkbench.method = method; ApiWorkbench.edit("method", method); }
+                    clicked => { root.close-methods-now(); ApiWorkbench.method = method; ApiWorkbench.edit("method", method); }
                 }
             }
         }
@@ -249,6 +277,55 @@ export component ApiPage inherits Rectangle {
     private property <bool> tree-shown: root.width >= 850px;
     private property <float> split: 0.5;
     private property <length> request-height: clamp(work.height * root.split, 170px, max(170px, work.height - 140px));
+    private property <bool> objects-open: false;
+    private property <bool> objects-is-open: objects.is-open;
+    private property <bool> moving-open: false;
+    private property <bool> moving-is-open: moving.is-open;
+    private property <string> dialog-kind-shown: "";
+    private property <string> dialog-kind-now: ApiWorkbench.dialog-kind;
+    changed dialog-kind-now => {
+        if (self.dialog-kind-now != "") { root.dialog-kind-shown = self.dialog-kind-now; }
+    }
+    changed objects-is-open => {
+        if (!self.objects-is-open) {
+            root.objects-open = false;
+            objects-close-timer.stop();
+        }
+    }
+    changed moving-is-open => {
+        if (!self.moving-is-open) {
+            root.moving-open = false;
+            moving-close-timer.stop();
+        }
+    }
+    function show-objects() {
+        root.objects-open = true;
+        objects.show();
+    }
+    function close-objects() {
+        if (!objects.is-open) { return; }
+        root.objects-open = false;
+        if (objects-close-timer.running) { objects-close-timer.restart(); } else { objects-close-timer.start(); }
+    }
+    function close-objects-now() {
+        root.objects-open = false;
+        objects-close-timer.stop();
+        if (objects.is-open) { objects.close(); }
+    }
+    function show-moving() {
+        root.moving-open = true;
+        moving.show();
+    }
+    function close-moving() {
+        if (!moving.is-open) { return; }
+        root.moving-open = false;
+        if (moving-close-timer.running) { moving-close-timer.restart(); } else { moving-close-timer.start(); }
+    }
+    function close-moving-now() {
+        root.moving-open = false;
+        moving-close-timer.stop();
+        if (moving.is-open) { moving.close(); }
+    }
     changed visible => { if self.visible { ApiWorkbench.action("refresh"); } }
     VerticalLayout {
         spacing: 8px;
@@ -272,7 +349,7 @@ export component ApiPage inherits Rectangle {
                         height: 28px; spacing: 2px;
                         IconButton { width: 28px; height: 28px; icon: Icons.add; label: I18n.t("api.new_folder"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-folder"); } }
                         IconButton { width: 28px; height: 28px; icon: Icons.open; label: I18n.t("api.new_request"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.action("new-request"); } }
-                        IconButton { width: 28px; height: 28px; icon: Icons.more; label: I18n.t("api.object_actions"); enabled: ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1; clicked => { ApiWorkbench.menu-x = 20; ApiWorkbench.menu-y = 88; objects.show(); } }
+                        IconButton { width: 28px; height: 28px; icon: Icons.more; label: I18n.t("api.object_actions"); enabled: ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1; clicked => { ApiWorkbench.menu-x = 20; ApiWorkbench.menu-y = 88; root.show-objects(); } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     browser := ScrollView {
@@ -312,7 +389,7 @@ export component ApiPage inherits Rectangle {
                                         ApiWorkbench.menu-x = (group-row.absolute-position.x - root.absolute-position.x) / 1px + pointer-x;
                                         ApiWorkbench.menu-y = (group-row.absolute-position.y - root.absolute-position.y) / 1px + pointer-y;
                                         ApiWorkbench.context-node(item.id);
-                                        objects.show();
+                                        root.show-objects();
                                     }
                                 }
                                 Rectangle {
@@ -338,7 +415,7 @@ export component ApiPage inherits Rectangle {
                                             ApiWorkbench.menu-x = (child-row.absolute-position.x - root.absolute-position.x) / 1px + pointer-x;
                                             ApiWorkbench.menu-y = (child-row.absolute-position.y - root.absolute-position.y) / 1px + pointer-y;
                                             ApiWorkbench.context-node(child.id);
-                                            objects.show();
+                                            root.show-objects();
                                         }
                                     }
                                 }
@@ -515,18 +592,29 @@ export component ApiPage inherits Rectangle {
             }
         }
     }
+    objects-close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); objects.close(); }
+    }
+    moving-close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); moving.close(); }
+    }
     objects := PopupWindow {
         x: clamp(ApiWorkbench.menu-x * 1px, 8px, max(8px, root.width - 192px));
         y: clamp(ApiWorkbench.menu-y * 1px, 8px, max(8px, root.height - 150px));
         width: 184px; height: 138px;
         close-policy: close-on-click-outside;
-        Surface {
+        PopupSurface {
+            open: root.objects-open;
             VerticalLayout {
                 padding: 6px; spacing: 1px;
-                ApiMenuItem { label: I18n.t("api.rename"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { objects.close(); ApiWorkbench.action("rename-node"); } }
-                ApiMenuItem { label: I18n.t("api.move"); enabled: !ApiWorkbench.read-only && ApiWorkbench.move-available; clicked => { objects.close(); ApiWorkbench.action("prepare-move"); if ApiWorkbench.move-options.length > 0 { moving.show(); } } }
-                ApiMenuItem { label: I18n.t("api.duplicate"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { objects.close(); ApiWorkbench.action("duplicate-node"); } }
-                ApiMenuItem { label: I18n.t("api.delete"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { objects.close(); ApiWorkbench.action("delete-node"); } }
+                ApiMenuItem { label: I18n.t("api.rename"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { root.close-objects-now(); ApiWorkbench.action("rename-node"); } }
+                ApiMenuItem { label: I18n.t("api.move"); enabled: !ApiWorkbench.read-only && ApiWorkbench.move-available; clicked => { root.close-objects-now(); ApiWorkbench.action("prepare-move"); if ApiWorkbench.move-options.length > 0 { root.show-moving(); } } }
+                ApiMenuItem { label: I18n.t("api.duplicate"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { root.close-objects-now(); ApiWorkbench.action("duplicate-node"); } }
+                ApiMenuItem { label: I18n.t("api.delete"); enabled: !ApiWorkbench.read-only && (ApiWorkbench.selected-kind == 0 || ApiWorkbench.selected-kind == 1); clicked => { root.close-objects-now(); ApiWorkbench.action("delete-node"); } }
             }
         }
     }
@@ -536,7 +624,8 @@ export component ApiPage inherits Rectangle {
         width: 220px;
         height: min(290px, max(42px, ApiWorkbench.move-options.length * 32px + 10px));
         close-policy: close-on-click-outside;
-        Surface {
+        PopupSurface {
+            open: root.moving-open;
             list := ListView {
                 x: 5px; y: 5px;
                 width: parent.width - 10px; height: parent.height - 10px;
@@ -545,24 +634,26 @@ export component ApiPage inherits Rectangle {
                 for option in ApiWorkbench.move-options: ApiMenuItem {
                     width: list.visible-width;
                     label: option.label;
-                    clicked => { moving.close(); ApiWorkbench.action("move-to:" + option.id); }
+                    clicked => { root.close-moving-now(); ApiWorkbench.action("move-to:" + option.id); }
                 }
             }
         }
     }
-    if ApiWorkbench.dialog-kind != "": ModalBackdrop {
+    ModalBackdrop {
+        visible: ApiWorkbench.dialog-kind != "" || self.opacity > 0;
+        open: ApiWorkbench.dialog-kind != "";
         origin-x: root.absolute-position.x;
         origin-y: root.absolute-position.y;
         Surface {
             x: max(8px, (parent.width - self.width) / 2);
             y: max(8px, (parent.height - self.height) / 2);
             width: min(520px, parent.width - 16px);
-            height: ApiWorkbench.dialog-kind == "delete-node" ? 190px : 170px;
+            height: root.dialog-kind-shown == "delete-node" ? 190px : 170px;
             VerticalLayout {
                 padding: 16px; spacing: 10px;
                 Label { height: 26px; text: ApiWorkbench.dialog-title; font-size: Theme.type-heading; font-weight: Theme.weight-strong; }
                 if ApiWorkbench.dialog-text != "": Label { text: ApiWorkbench.dialog-text; wrap: word-wrap; color: Theme.secondary; }
-                if ApiWorkbench.dialog-kind != "delete-node": Field { text <=> ApiWorkbench.dialog-input; edited(value) => { ApiWorkbench.edit("dialog-input", value); } accepted(_) => { ApiWorkbench.action("dialog-confirm"); } }
+                if root.dialog-kind-shown != "delete-node": Field { text <=> ApiWorkbench.dialog-input; edited(value) => { ApiWorkbench.edit("dialog-input", value); } accepted(_) => { ApiWorkbench.action("dialog-confirm"); } }
                 Rectangle { vertical-stretch: 1; }
                 HorizontalLayout {
                     height: 32px; spacing: 8px;

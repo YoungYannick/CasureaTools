@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Action, Surface, Field, IconButton, Check, Label } from "controls.slint";
+import { Action, Surface, Field, IconButton, Check, Label, PopupSurface } from "controls.slint";
 import { Theme, I18n } from "theme.slint";
 import { Tools } from "toolkit.slint";
 import { Icons } from "icons.slint";
@@ -111,6 +111,8 @@ export component Editor inherits Surface {
     private property <int> revision: EditorBus.revision;
     private property <length> menu-x;
     private property <length> menu-y;
+    private property <bool> menu-open: false;
+    private property <bool> menu-is-open: menu.is-open;
     private property <int> menu-left-items: 6
         + (root.markdown-forum ? 7 : 0) + (root.markdown-ansi ? 1 : 0);
     private property <int> menu-left-separators: 1
@@ -150,6 +152,26 @@ export component Editor inherits Surface {
     changed revision => { if !root.read-only { root.receive(EditorBus.take(root.slot-id)); } }
     changed anchor-byte => { root.selection-updated(); }
     changed cursor-byte => { root.selection-updated(); }
+    function show-menu() {
+        root.menu-open = true;
+        menu.show();
+    }
+    function close-menu() {
+        if (!menu.is-open) { return; }
+        root.menu-open = false;
+        if (menu-close-timer.running) { menu-close-timer.restart(); } else { menu-close-timer.start(); }
+    }
+    function close-menu-now() {
+        root.menu-open = false;
+        menu-close-timer.stop();
+        if (menu.is-open) { menu.close(); }
+    }
+    changed menu-is-open => {
+        if (!self.menu-is-open) {
+            root.menu-open = false;
+            menu-close-timer.stop();
+        }
+    }
     function watch-selection() {
         if !root.large { root.anchor-byte = input.anchor-position-byte-offset; }
         if !root.large { root.cursor-byte = input.cursor-position-byte-offset; }
@@ -662,7 +684,7 @@ export component Editor inherits Surface {
                 if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
                     root.menu-x = self.absolute-position.x + self.mouse-x - root.absolute-position.x;
                     root.menu-y = self.absolute-position.y + self.mouse-y - root.absolute-position.y;
-                    menu.show();
+                    root.show-menu();
                 }
             }
         }
@@ -790,6 +812,11 @@ export component Editor inherits Surface {
             }
         }
     }
+    menu-close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); menu.close(); }
+    }
     menu := PopupWindow {
         x: clamp(root.menu-x, 0px, max(0px, root.width - self.width));
         y: clamp(root.menu-y, 0px, max(0px, root.height - self.height));
@@ -800,12 +827,13 @@ export component Editor inherits Surface {
         menu-keys := FocusScope {
             key-pressed(event) => {
                 if event.text == Key.Escape {
-                    menu.close();
+                    root.close-menu();
                     return accept;
                 }
                 return reject;
             }
-            Surface {
+            PopupSurface {
+                open: root.menu-open;
                 drop-shadow-offset-y: 4px;
                 drop-shadow-blur: 16px;
                 drop-shadow-color: Theme.shadow;
@@ -820,42 +848,42 @@ export component Editor inherits Surface {
                         spacing: 0px;
                         EditorMenuItem {
                             label: I18n.t("editor.undo") + "  Ctrl+Z";
-                            clicked => { menu.close(); input.focus(); root.travel(false); }
+                            clicked => { root.close-menu-now(); input.focus(); root.travel(false); }
                         }
                         EditorMenuItem {
                             label: I18n.t("editor.redo") + "  Ctrl+Y";
-                            clicked => { menu.close(); input.focus(); root.travel(true); }
+                            clicked => { root.close-menu-now(); input.focus(); root.travel(true); }
                         }
                         EditorMenuSeparator {}
                         EditorMenuItem {
                             label: I18n.t("editor.cut") + "  Ctrl+X";
                             enabled: input.has-selection || root.selecting-all;
-                            clicked => { menu.close(); input.focus(); root.cut(); }
+                            clicked => { root.close-menu-now(); input.focus(); root.cut(); }
                         }
                         EditorMenuItem {
                             label: I18n.t("common.copy") + "  Ctrl+C";
                             enabled: input.has-selection || root.selecting-all;
-                            clicked => { menu.close(); input.focus(); root.copy(); }
+                            clicked => { root.close-menu-now(); input.focus(); root.copy(); }
                         }
                         EditorMenuItem {
                             label: I18n.t("tool.paste") + "  Ctrl+V";
-                            clicked => { menu.close(); input.focus(); root.paste(); }
+                            clicked => { root.close-menu-now(); input.focus(); root.paste(); }
                         }
                         EditorMenuItem {
                             label: I18n.t("editor.select_all") + "  Ctrl+A";
                             enabled: root.text != "";
-                            clicked => { menu.close(); input.focus(); root.select-all(); }
+                            clicked => { root.close-menu-now(); input.focus(); root.select-all(); }
                         }
                         EditorMenuSeparator { shown: root.markdown-forum; }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_note"); clicked => { menu.close(); input.focus(); root.markdown-command(13); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_tip"); clicked => { menu.close(); input.focus(); root.markdown-command(14); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_important"); clicked => { menu.close(); input.focus(); root.markdown-command(15); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_warning"); clicked => { menu.close(); input.focus(); root.markdown-command(16); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_critical"); clicked => { menu.close(); input.focus(); root.markdown-command(17); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.details"); clicked => { menu.close(); input.focus(); root.markdown-command(18); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.tabs"); clicked => { menu.close(); input.focus(); root.markdown-command(19); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_note"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(13); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_tip"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(14); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_important"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(15); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_warning"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(16); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_critical"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(17); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.details"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(18); } }
+                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.tabs"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(19); } }
                         EditorMenuSeparator { shown: root.markdown-ansi; }
-                        EditorMenuItem { shown: root.markdown-ansi; label: "ANSI"; clicked => { menu.close(); input.focus(); root.markdown-command(20); } }
+                        EditorMenuItem { shown: root.markdown-ansi; label: "ANSI"; clicked => { root.close-menu-now(); input.focus(); root.markdown-command(20); } }
                     }
                     Rectangle {
                         width: 1px;
@@ -865,19 +893,19 @@ export component Editor inherits Surface {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 0px;
-                        EditorMenuItem { label: I18n.t("markdown.insert_heading"); clicked => { menu.close(); input.focus(); root.markdown-command(0); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_bold"); clicked => { menu.close(); input.focus(); root.markdown-command(1); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_italic"); clicked => { menu.close(); input.focus(); root.markdown-command(2); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_strike"); clicked => { menu.close(); input.focus(); root.markdown-command(3); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_code"); clicked => { menu.close(); input.focus(); root.markdown-command(4); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_link"); clicked => { menu.close(); input.focus(); root.markdown-command(5); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_image"); clicked => { menu.close(); input.focus(); root.markdown-command(6); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_quote"); clicked => { menu.close(); input.focus(); root.markdown-command(7); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_list"); clicked => { menu.close(); input.focus(); root.markdown-command(8); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_ordered"); clicked => { menu.close(); input.focus(); root.markdown-command(9); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_task"); clicked => { menu.close(); input.focus(); root.markdown-command(10); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_table"); clicked => { menu.close(); input.focus(); root.markdown-command(11); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_rule"); clicked => { menu.close(); input.focus(); root.markdown-command(12); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_heading"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(0); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_bold"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(1); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_italic"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(2); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_strike"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(3); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_code"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(4); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_link"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(5); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_image"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(6); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_quote"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(7); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_list"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(8); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_ordered"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(9); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_task"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(10); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_table"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(11); } }
+                        EditorMenuItem { label: I18n.t("markdown.insert_rule"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(12); } }
                     }
                 }
             }

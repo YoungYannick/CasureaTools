@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Action, Button, Label, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Label, PopupSurface, Surface } from "../../../ui/controls.slint";
 import { Chevron, Icon, Icons } from "../../../ui/icons.slint";
 import { MarkdownBlock, MarkdownTabItem } from "../../../ui/markdown.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
@@ -41,6 +41,7 @@ export component PreviewBlock inherits Rectangle {
     private property <bool> context-pass: true;
     private property <bool> edit-pending;
     private property <bool> menu-open: menu.is-open;
+    private property <bool> popup-open: false;
     private property <bool> multiline: root.block.kind == 2 || root.block.kind == 6
         || root.block.kind == 9 || root.block.kind == 12;
     private property <bool> menu-table: root.menu-row >= 0 && root.block.table-columns > 0;
@@ -63,21 +64,35 @@ export component PreviewBlock inherits Rectangle {
     function run-toggle-task(start: int, end: int, checked: bool) {
         root.toggle-task(start, end, checked);
     }
+    function show-menu() {
+        root.popup-open = true;
+        menu.show();
+    }
+    function close-menu() {
+        if (!menu.is-open) { return; }
+        root.popup-open = false;
+        if (menu-close-timer.running) { menu-close-timer.restart(); } else { menu-close-timer.start(); }
+    }
+    function close-menu-now() {
+        root.popup-open = false;
+        menu-close-timer.stop();
+        if (menu.is-open) { menu.close(); }
+    }
     function open-menu(x: length, y: length, row: int, column: int) {
         root.menu-x = x - root.absolute-position.x;
         root.menu-y = y - root.absolute-position.y;
         root.menu-row = row;
         root.menu-column = column;
-        menu.show();
+        root.show-menu();
     }
     function table-operation(action: int) {
         let row = root.menu-row;
         let column = root.menu-column;
-        menu.close();
+        root.close-menu-now();
         root.table-action(row, column, action, "");
     }
     function insert-command(kind: int) {
-        menu.close();
+        root.close-menu-now();
         if kind == 11 {
             root.create-table(root.block.source-end);
         } else {
@@ -254,9 +269,13 @@ export component PreviewBlock inherits Rectangle {
         if !root.editing { root.draft = root.block.raw; }
     }
     changed menu-open => {
-        if !root.menu-open && root.edit-pending {
-            root.edit-pending = false;
-            if root.editing { edit-input.focus(); }
+        if !root.menu-open {
+            root.popup-open = false;
+            menu-close-timer.stop();
+            if root.edit-pending {
+                root.edit-pending = false;
+                if root.editing { edit-input.focus(); }
+            }
         }
     }
     // 位于块内容下层，只接住未被文本或交互控件处理的右键，不遮挡左键操作
@@ -754,6 +773,11 @@ export component PreviewBlock inherits Rectangle {
             }
         }
     }
+    menu-close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); menu.close(); }
+    }
     menu := PopupWindow {
         x: clamp(root.menu-x, 0px, max(0px, root.width - self.width));
         y: clamp(root.menu-y, 0px, max(0px, root.block-height - self.height));
@@ -764,12 +788,13 @@ export component PreviewBlock inherits Rectangle {
         menu-keys := FocusScope {
             key-pressed(event) => {
                 if event.text == Key.Escape {
-                    menu.close();
+                    root.close-menu();
                     return accept;
                 }
                 return reject;
             }
-            Surface {
+            PopupSurface {
+                open: root.popup-open;
                 drop-shadow-offset-y: 4px;
                 drop-shadow-blur: 16px;
                 drop-shadow-color: Theme.shadow;
@@ -787,7 +812,7 @@ export component PreviewBlock inherits Rectangle {
                             label: I18n.t("markdown.edit_block");
                             clicked => {
                                 root.begin-edit(true);
-                                menu.close();
+                                root.close-menu-now();
                             }
                         }
                         MarkdownMenuSeparator { shown: root.block.raw != "" && root.menu-table; }

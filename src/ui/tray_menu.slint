@@ -99,6 +99,7 @@ export component TrayMenuWindow inherits Window {
     private property <int> focus-column: 0;
     private property <int> focus-index: 0;
     private property <int> share-page-index: 0;
+    private property <bool> shown: true;
     private property <[TrayMenuPage]> active-pages:
         root.categories.length > 0 && root.active-category >= 0 && root.active-category < root.categories.length
             ? root.categories[root.active-category].pages : [];
@@ -261,6 +262,15 @@ export component TrayMenuWindow inherits Window {
     public function focus-menu() {
         keys.focus();
     }
+    public function play-open() {
+        root.shown = false;
+        if (open-timer.running) { open-timer.restart(); } else { open-timer.start(); }
+    }
+    open-timer := Timer {
+        interval: 0ms;
+        running: false;
+        triggered => { self.stop(); root.shown = true; }
+    }
 
     changed categories => {
         if root.active-category >= root.categories.length { root.active-category = 0; }
@@ -316,6 +326,8 @@ export component TrayMenuWindow inherits Window {
         width: parent.width;
         height: parent.height;
         background: transparent;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Theme.motion-popup; easing: ease-out; }
 
         TrayMenuPanel {
             x: root.main-x;

@@ -68,7 +68,6 @@ fn close_dialog(app: &AppWindow, session: &Session) {
     session.lock().dialog.clear();
     let ui = app.global::<ApiWorkbench>();
     ui.set_dialog_kind(Default::default());
-    ui.set_dialog_text(Default::default());
 }
 
 fn commit<T>(
@@ -308,7 +307,6 @@ fn confirm_dialog(app: &AppWindow, session: &Session) {
     state.dialog.clear();
     let ui = app.global::<ApiWorkbench>();
     ui.set_dialog_kind(Default::default());
-    ui.set_dialog_text(Default::default());
     finish_persist(app, session, &mut state, "api.workspace.save", result);
 }
 

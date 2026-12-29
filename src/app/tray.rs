@@ -633,6 +633,7 @@ pub(super) fn open_tray_menu(
         );
         return;
     }
+    menu.invoke_play_open();
     configure_menu_window(menu.window());
     menu.invoke_focus_menu();
     menu.window()

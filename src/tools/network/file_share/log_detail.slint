@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Action, Field, IconButton, Label, Surface, ValueCell } from "../../../ui/controls.slint";
+import { Action, Field, IconButton, Label, PopupSurface, Surface, ValueCell } from "../../../ui/controls.slint";
 import { Icons } from "../../../ui/icons.slint";
 import { Theme } from "../../../ui/theme.slint";
 import { Tools } from "../../../ui/toolkit.slint";
@@ -82,8 +82,25 @@ export component EditableLogFilter inherits Rectangle {
     in property <[string]> options;
     callback edited(string);
     callback picked(string);
+    private property <bool> popup-open: false;
+    private property <bool> popup-is-open: popup.is-open;
     height: 32px;
 
+    function show-popup() {
+        root.popup-open = true;
+        popup.show();
+    }
+    function close-popup() {
+        if (!popup.is-open) { return; }
+        root.popup-open = false;
+        if (popup-close-timer.running) { popup-close-timer.restart(); } else { popup-close-timer.start(); }
+    }
+    changed popup-is-open => {
+        if (!self.popup-is-open) {
+            root.popup-open = false;
+            popup-close-timer.stop();
+        }
+    }
     Field {
         width: parent.width;
         text <=> root.text;
@@ -97,7 +114,12 @@ export component EditableLogFilter inherits Rectangle {
         height: 32px;
         icon: Icons.chevron-down;
         label: root.label;
-        clicked => { popup.show(); }
+        clicked => { root.show-popup(); }
+    }
+    popup-close-timer := Timer {
+        interval: Theme.motion-popup;
+        running: false;
+        triggered => { self.stop(); popup.close(); }
     }
     popup := PopupWindow {
         x: 0px;
@@ -105,7 +127,8 @@ export component EditableLogFilter inherits Rectangle {
         width: max(root.width, 132px);
         height: min(root.options.length, 8) * 32px + 8px;
         close-policy: close-on-click-outside;
-        Surface {
+        PopupSurface {
+            open: root.popup-open;
             list := ListView {
                 x: 4px;
                 y: 4px;
@@ -121,7 +144,9 @@ export component EditableLogFilter inherits Rectangle {
                     clicked => {
                         // 关闭弹层会销毁选项组件，先回传选择结果
                         root.picked(option);
-                        popup.close();
+                        root.popup-open = false;
+                        popup-close-timer.stop();
+                        if (popup.is-open) { popup.close(); }
                     }
                     Label {
                         x: 10px;
