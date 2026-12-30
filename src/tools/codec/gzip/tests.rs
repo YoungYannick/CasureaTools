@@ -11,14 +11,25 @@ fn decompress(input: &str, encoding: i32) -> Result<Output, Issue> {
 #[test]
 fn deterministic_round_trips_cover_empty_encodings_and_level_edges() {
     for encoding in 0..4 {
-        for text in ["", "中文 + abc\r\n\t"] {
+        for text in [
+            "",
+            "中文 + abc\r\n\t",
+            if encoding == 3 {
+                "\u{feff}正文"
+            } else {
+                "abc"
+            },
+        ] {
             for level in [1, 6, 9] {
                 let result = compress(text, encoding, level);
                 assert_eq!(result.text, compress(text, encoding, level).text);
                 assert!(!result.text.contains(['\r', '\n']));
                 assert_eq!(result.base64_chars % 4, 0);
                 assert_eq!(decompress(&result.text, encoding).unwrap().text, text);
-                assert_eq!(result.plain_bytes, encode(text, encoding).unwrap().len());
+                assert_eq!(
+                    result.plain_bytes,
+                    encode_text(text, encoding).unwrap().len()
+                );
                 let bytes = STANDARD.decode(&result.text).unwrap();
                 assert_eq!(&bytes[4..8], &[0, 0, 0, 0]);
                 assert_eq!(bytes[3], 0);

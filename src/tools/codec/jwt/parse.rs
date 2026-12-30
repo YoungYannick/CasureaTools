@@ -207,8 +207,25 @@ fn claims_from(payload: &Value, payload_text: &str) -> Claims {
     }
 }
 
-fn pretty(value: &Value) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_default()
+fn pretty(value: &Value, original: String) -> String {
+    let mut buffer = vec![0; MAX_PART_BYTES];
+    let mut writer = std::io::Cursor::new(buffer.as_mut_slice());
+    if serde_json::to_writer_pretty(&mut writer, value).is_err() {
+        return original;
+    }
+    let size = writer.position() as usize;
+    buffer.truncate(size);
+    let significant = |byte: &u8| !byte.is_ascii_whitespace();
+    if buffer
+        .iter()
+        .copied()
+        .filter(significant)
+        .eq(original.bytes().filter(significant))
+    {
+        String::from_utf8(buffer).unwrap_or(original)
+    } else {
+        original
+    }
 }
 
 pub fn decode(token: &str) -> Result<Decoded, JwtError> {
@@ -223,12 +240,23 @@ pub fn decode(token: &str) -> Result<Decoded, JwtError> {
     let raw_header = parts[0];
     let raw_payload = parts[1];
     let signature = parts[2];
-    let (header, _) = parse_part("Header", raw_header)?;
+    let (header, header_text) = parse_part("Header", raw_header)?;
     let (payload, payload_text) = parse_part("Payload", raw_payload)?;
     let claims = claims_from(&payload, &payload_text);
+    let formatted_header = pretty(&header, header_text.clone());
+    let formatted_payload = pretty(&payload, payload_text.clone());
+    let encoded_size = formatted_header.len().saturating_mul(4).div_ceil(3)
+        + formatted_payload.len().saturating_mul(4).div_ceil(3)
+        + signature.len()
+        + 2;
+    let (header, payload) = if encoded_size > MAX_TOKEN_BYTES {
+        (header_text, payload_text)
+    } else {
+        (formatted_header, formatted_payload)
+    };
     Ok(Decoded {
-        header: pretty(&header),
-        payload: pretty(&payload),
+        header,
+        payload,
         raw_header: raw_header.to_owned(),
         raw_payload: raw_payload.to_owned(),
         signature: signature.to_owned(),
@@ -414,6 +442,28 @@ mod tests {
             reencode(&decoded.header, "null", "sig"),
             Err(JwtError::NotObject { part: "Payload" })
         );
+    }
+
+    #[test]
+    fn editing_preserves_large_numbers_duplicate_fields_and_oversized_indentation() {
+        let nested = format!("{{\"a\":[{}0]}}", "1,".repeat(15_000));
+        let expanded = format!("{{\"a\":[{}0]}}", "1,".repeat(8_000));
+        for data in [
+            r#"{"n":99999999999999999999}"#,
+            r#"{"x":1,"x":2}"#,
+            &nested,
+            &expanded,
+        ] {
+            let raw = token("{}", data, "sig");
+            let decoded = decode(&raw).unwrap();
+            assert_eq!(decoded.payload, data);
+            assert_eq!(
+                reencode(&decoded.header, &decoded.payload, "sig")
+                    .unwrap()
+                    .token,
+                raw
+            );
+        }
     }
 
     #[test]

@@ -24,7 +24,7 @@ struct Computed {
     end: Position,
     actual: Option<(Position, Position)>,
     output: String,
-    frequencies: Vec<Frequency>,
+    frequencies: Result<Vec<Frequency>, Issue>,
 }
 
 #[derive(Clone)]
@@ -187,6 +187,7 @@ pub(crate) fn self_check() -> Result<(), Issue> {
 }
 
 fn render(app: &AppWindow, jobs: &Jobs, shared: &Arc<Mutex<State>>) {
+    jobs.cancel("strings.copy");
     let ui = app.global::<Strings>();
     let data = {
         let state = lock_unpoisoned(shared);
@@ -254,6 +255,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_invalidate(move || {
         queue.cancel("strings");
         queue.cancel("strings.distribution");
+        queue.cancel("strings.copy");
         lock_unpoisoned(&state).fresh = false;
         if let Some(app) = weak.upgrade() {
             let ui = app.global::<Strings>();
@@ -270,6 +272,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     ui.on_run(move || {
         let Some(app) = weak.upgrade() else { return };
         queue.cancel("strings.distribution");
+        queue.cancel("strings.copy");
         lock_unpoisoned(&state).fresh = false;
         let ui = app.global::<Strings>();
         let source = ui.get_source().to_string();
@@ -314,7 +317,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                     &source
                 };
                 let frequencies =
-                    core::distribution(text, words, distribution_case, || token.check())?;
+                    core::distribution(text, words, distribution_case, || token.check());
                 let actual = preview.as_ref().ok().map(|preview| {
                     (
                         core::position(&source, preview.range.start),
@@ -395,10 +398,21 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                                 ui.set_range_info(Default::default());
                             }
                         }
-                        {
-                            let mut state = lock_unpoisoned(&state);
-                            state.frequencies = Arc::new(data.frequencies);
-                            state.fresh = true;
+                        match data.frequencies {
+                            Ok(rows) => {
+                                let mut state = lock_unpoisoned(&state);
+                                state.frequencies = Arc::new(rows);
+                                state.fresh = true;
+                            }
+                            Err(issue) => {
+                                *lock_unpoisoned(&state) = State::default();
+                                ui.set_rows(Default::default());
+                                ui.set_selected_row(-1);
+                                if ui.get_ready() {
+                                    ui.set_issue(issue.text(app));
+                                }
+                                return;
+                            }
                         }
                         render(app, &renderer, &state);
                     }

@@ -229,7 +229,9 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         } else {
             Source::Text(ui.get_text().into(), ui.get_encoding())
         };
-        let key = ui.get_hmac().then(|| ui.get_key().to_string());
+        let key = ui
+            .get_hmac()
+            .then(|| zeroize::Zeroizing::new(ui.get_key().to_string()));
         ui.set_busy(true);
         let logger = jobs.clone();
         jobs.run(
@@ -296,6 +298,13 @@ mod tests {
         let out = source.compute(None, |_| Ok(())).ok().unwrap();
         assert!(out[0].is_none());
         assert!(out[1].is_some());
+        for key in [None, Some(b"test".as_slice())] {
+            let file = Source::Files(vec![path.clone()])
+                .compute(key, |_| Ok(()))
+                .unwrap();
+            let memory = digest::compute(&vec![0xff; 300_000][..], key, || Ok(())).unwrap();
+            assert_eq!(file[0], memory);
+        }
         let mut checks = 0;
         let cancelled = Source::Files(vec![path]).compute(None, |_| {
             checks += 1;

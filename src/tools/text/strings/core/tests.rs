@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn dense_lines_and_distinct_words_fail_without_partial_results() {
+    let dense = "\r\n".repeat(MAX_SORT_LINES + 1);
+    assert_eq!(
+        sort(&dense, 0, false, &|| Ok(())).unwrap_err().key(),
+        "strings.sort_limit"
+    );
+    assert_eq!(lines(&dense).count(), MAX_SORT_LINES + 1);
+    let words: String = (0..=MAX_DISTINCT)
+        .map(|index| format!("w{index} "))
+        .collect();
+    assert_eq!(
+        distribution(&words, true, false, || Ok(()))
+            .unwrap_err()
+            .key(),
+        "strings.distinct_limit"
+    );
+}
+
 fn converted(text: &str, index: usize) -> String {
     preview(text, None, Operation::Transform(index), true, || Ok(()))
         .unwrap()

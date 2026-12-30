@@ -109,6 +109,16 @@ fn validates_without_converting_and_reports_positions() {
 }
 
 #[test]
+fn toml_readback_ignores_only_key_order() {
+    let source = r#"{"nested":{"b":1,"a":[1,2]},"name":"test"}"#;
+    let value = parse(source, Format::Json, Format::Toml).unwrap();
+    for (array, valid) in [("1,2", true), ("2,1", false), ("1,2.0", false)] {
+        let toml = format!("name='test'\n[nested]\na=[{array}]\nb=1");
+        assert_eq!(check_output(&toml, &value, Format::Toml).is_ok(), valid);
+    }
+}
+
+#[test]
 fn detects_input_format() {
     assert_eq!(
         process(r#"{"a":1}"#, Format::Yaml, Action::Convert, 2, false)
@@ -243,6 +253,31 @@ fn toml_keeps_mixed_arrays_and_nested_tables() {
     assert!(back.contains("port = 8080"));
     assert!(back.contains("users"));
     assert_eq!(convert(&back, Format::Json).unwrap(), json);
+}
+
+#[test]
+fn validates_decimal_spelling_before_rounding_and_separates_output_budget() {
+    for input in [
+        "[table]\nx = [1.00000000000000001]",
+        "x = -1e-555",
+        "x = 9223372036854775808",
+    ] {
+        assert_eq!(
+            convert(input, Format::Json).unwrap_err().key(),
+            "document.number"
+        );
+    }
+    let json = convert("x = [+1_000.5, -0.025, 0xFF]", Format::Json).unwrap();
+    assert!(json.contains("1000.5") && json.contains("-0.025") && json.contains("255"));
+    let compact = format!("[\"{}\",0]", "a".repeat(MAX_BYTES - 6));
+    let formatted = process(&compact, Format::Json, Action::Format, 8, false)
+        .unwrap()
+        .output;
+    assert!(formatted.len() > MAX_BYTES);
+    assert_eq!(
+        convert(&formatted, Format::Yaml).unwrap_err().key(),
+        "document.limit"
+    );
 }
 
 #[test]

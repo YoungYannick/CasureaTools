@@ -97,6 +97,25 @@ impl Budget {
     }
 }
 
+pub(super) fn decimal(raw: &str) -> Option<(String, i32)> {
+    let raw = raw.strip_prefix(['+', '-']).unwrap_or(raw);
+    let (mantissa, exponent) = match raw.split_once(['e', 'E']) {
+        Some((s, e)) => (s, e.parse::<i32>().ok()?),
+        None => (raw, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    let significant = digits.trim_end_matches('0');
+    if significant.is_empty() {
+        return Some((String::new(), 0));
+    }
+    let scale = whole.len() as i32 - significant.len() as i32;
+    Some((
+        significant.trim_start_matches('0').into(),
+        exponent.checked_add(scale)?,
+    ))
+}
+
 pub fn child_path(parent: &str, key: &str) -> String {
     let simple = !key.is_empty()
         && key

@@ -1,4 +1,4 @@
-use crate::tools::{Issue, decode, encode};
+use crate::tools::{Issue, TEXT_LIMIT, decode};
 use base64::{
     Engine,
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD},
@@ -36,7 +36,13 @@ pub fn process(
         })?;
         decode(&bytes, encoding)
     } else {
-        let data = engine.encode(encode(input, encoding)?);
+        let bytes = super::encode_text(input, encoding)?;
+        let size = base64::encoded_len(bytes.len(), pad).ok_or_else(|| Issue::new("tool.limit"))?;
+        let breaks = size.saturating_sub(1).checked_div(columns).unwrap_or(0);
+        if size.saturating_add(breaks) > TEXT_LIMIT {
+            return Err(Issue::new("tool.limit"));
+        }
+        let data = engine.encode(bytes);
         if columns == 0 {
             return Ok(data);
         }
@@ -54,6 +60,19 @@ pub fn process(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn utf16_markers_and_wrapped_output_budget() {
+        for text in ["\u{feff}abc", "\u{fffe}中文"] {
+            let encoded = process(text, false, 3, false, true, 0).unwrap();
+            assert_eq!(process(&encoded, true, 3, false, true, 0).unwrap(), text);
+        }
+        let text = "a".repeat(TEXT_LIMIT / 4 * 3);
+        assert_eq!(
+            process(&text, false, 0, false, true, 76).unwrap_err().key(),
+            "tool.limit"
+        );
+    }
+
     #[test]
     fn strict_alphabet_and_padding() {
         for bad in ["AA=A", "Zg=", "Zg===", "Zh==", "Zg", "AA__", "Z g==", "A"] {

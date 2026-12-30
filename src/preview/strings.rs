@@ -172,6 +172,11 @@ fn statistics_and_distribution(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     assert_eq!(copied.borrow()[0], "A\t1\t20.00%\na\t1\t20.00%");
     assert_eq!(copied.borrow()[1], "a\t1\t20.00%");
+    ui.invoke_copy_distribution(false);
+    ui.invoke_invalidate();
+    settle(jobs);
+    assert_eq!(copied.borrow().len(), 2);
+    assert!(!ui.get_analysis_ready() && !ui.get_busy() && !ui.get_ready());
     ui.set_distribution_case(true);
     ui.invoke_run();
     settle(jobs);

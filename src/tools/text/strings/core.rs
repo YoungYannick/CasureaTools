@@ -52,36 +52,28 @@ impl Line<'_> {
     }
 }
 
-fn lines(text: &str) -> Vec<Line<'_>> {
-    let mut result = Vec::new();
-    let bytes = text.as_bytes();
+fn lines(text: &str) -> impl Iterator<Item = Line<'_>> {
     let mut start = 0;
-    let mut cursor = 0;
-    while cursor < bytes.len() {
-        if matches!(bytes[cursor], b'\r' | b'\n') {
-            let end = cursor;
-            cursor += 1;
-            if bytes[end] == b'\r' && bytes.get(cursor) == Some(&b'\n') {
-                cursor += 1;
-            }
-            result.push(Line {
-                start,
-                content: &text[start..end],
-                separator: &text[end..cursor],
-            });
-            start = cursor;
-        } else {
-            cursor += 1;
+    std::iter::from_fn(move || {
+        if start >= text.len() {
+            return None;
         }
-    }
-    if start < text.len() || result.is_empty() {
-        result.push(Line {
+        let end = text[start..]
+            .find(['\r', '\n'])
+            .map_or(text.len(), |offset| start + offset);
+        let next = if text[end..].starts_with("\r\n") {
+            end + 2
+        } else {
+            end + usize::from(end < text.len())
+        };
+        let line = Line {
             start,
-            content: &text[start..],
-            separator: "",
-        });
-    }
-    result
+            content: &text[start..end],
+            separator: &text[end..next],
+        };
+        start = next;
+        Some(line)
+    })
 }
 
 // 选区向外贴齐完整字素，避免截断 UTF-8、组合音标、emoji 或 CRLF
@@ -135,16 +127,16 @@ pub fn position(text: &str, byte: usize) -> Position {
 }
 
 fn line_range(text: &str, range: Range<usize>) -> Range<usize> {
-    let records = lines(text);
-    let start = records
-        .iter()
-        .rfind(|line| line.start <= range.start)
-        .map_or(0, |line| line.start);
-    let end = records
-        .iter()
-        .find(|line| line.end() >= range.end)
-        .map_or(text.len(), |line| line.end());
-    start..end
+    let mut start = 0;
+    for line in lines(text) {
+        if line.start <= range.start {
+            start = line.start;
+        }
+        if line.end() >= range.end {
+            return start..line.end();
+        }
+    }
+    start..text.len()
 }
 
 fn cased(ch: char) -> bool {
@@ -329,6 +321,9 @@ fn transform(
     Ok(result)
 }
 
+const MAX_SORT_LINES: usize = 131_072;
+const MAX_DISTINCT: usize = 131_072;
+
 fn sort(
     text: &str,
     operation: usize,
@@ -338,10 +333,12 @@ fn sort(
     if operation > 4 {
         return Err(Issue::new("strings.invalid_operation"));
     }
-    let records = lines(text);
-    let mut contents = Vec::with_capacity(records.len());
-    for line in &records {
+    let mut contents = Vec::new();
+    for line in lines(text) {
         check()?;
+        if contents.len() == MAX_SORT_LINES {
+            return Err(Issue::new("strings.sort_limit").with("max", MAX_SORT_LINES));
+        }
         let key = if matches!(operation, 2 | 3) {
             line.content
                 .unicode_words()
@@ -378,7 +375,7 @@ fn sort(
     check()?;
     let mut result = String::with_capacity(text.len());
     // 换行属于行槽位，排序只移动内容，保持原分隔符序列与尾换行状态
-    for (line, (content, _, _)) in records.iter().zip(contents) {
+    for (line, (content, _, _)) in lines(text).zip(contents) {
         result.push_str(content);
         result.push_str(line.separator);
     }
@@ -488,6 +485,9 @@ pub fn distribution(
             value.to_owned()
         };
         *counts.entry(value).or_default() += 1;
+        if counts.len() > MAX_DISTINCT {
+            return Err(Issue::new("strings.distinct_limit").with("max", MAX_DISTINCT));
+        }
         total += 1;
     }
     let mut result: Vec<_> = counts

@@ -49,10 +49,12 @@ fn same_value(left: &Value, right: &Value, ordered: bool) -> bool {
                         left_key == right_key && same_value(left_value, right_value, ordered)
                     })
             } else {
-                left.iter().all(|(left_key, left_value)| {
-                    right.iter().any(|(right_key, right_value)| {
-                        left_key == right_key && same_value(left_value, right_value, ordered)
-                    })
+                let by_key: std::collections::HashMap<_, _> =
+                    right.iter().map(|(key, value)| (key, value)).collect();
+                left.iter().all(|(key, value)| {
+                    by_key
+                        .get(key)
+                        .is_some_and(|other| same_value(value, other, ordered))
                 })
             }
         }
@@ -306,33 +308,22 @@ fn looks_like_toml(text: &str) -> bool {
     false
 }
 
-fn detect(text: &str, target: Format) -> Result<Format, Issue> {
-    let json_error = json::parse(text, Format::Json, target).err();
-    if json_error.is_none() {
-        return Ok(Format::Json);
-    }
-    let toml_error = toml_doc::parse(text, Format::Toml, target).err();
-    if toml_error.is_none() {
-        return Ok(Format::Toml);
-    }
-    let yaml_error = yaml::parse(text, Format::Yaml, target).err();
-    if yaml_error.is_none() {
-        let trimmed = text.trim_start();
-        if looks_like_json(trimmed) {
-            return Err(json_error.unwrap_or_else(|| Issue::new("document.json")));
-        }
-        if looks_like_toml(trimmed) {
-            return Err(toml_error.unwrap_or_else(|| Issue::new("document.toml_syntax")));
-        }
-        return Ok(Format::Yaml);
-    }
+fn detect(text: &str, target: Format) -> Result<(Format, Value), Issue> {
+    let json_error = match parse(text, Format::Json, target) {
+        Ok(value) => return Ok((Format::Json, value)),
+        Err(error) => error,
+    };
+    let toml_error = match parse(text, Format::Toml, target) {
+        Ok(value) => return Ok((Format::Toml, value)),
+        Err(error) => error,
+    };
     let trimmed = text.trim_start();
     if looks_like_json(trimmed) {
-        Err(json_error.unwrap_or_else(|| Issue::new("document.json")))
+        Err(json_error)
     } else if looks_like_toml(trimmed) {
-        Err(toml_error.unwrap_or_else(|| Issue::new("document.toml_syntax")))
+        Err(toml_error)
     } else {
-        Err(yaml_error.unwrap_or_else(|| Issue::new("document.syntax")))
+        parse(text, Format::Yaml, target).map(|value| (Format::Yaml, value))
     }
 }
 
@@ -349,21 +340,16 @@ pub fn process(
     if !matches!(indent, 2 | 4 | 8) || text.trim().is_empty() {
         return Err(Issue::new("tool.invalid"));
     }
-    let input = detect(text, output)?;
+    let (input, value) = detect(text, output)?;
     let output_text = match action {
-        Action::Validate => {
-            parse(text, input, output)?;
-            String::new()
-        }
+        Action::Validate => String::new(),
         Action::Format => match input {
             Format::Json => {
-                let value = parse(text, input, output)?;
                 let result = json::serialize(&value, indent, compact, input, output)?;
                 check_output(&result, &value, Format::Json)?;
                 result
             }
             Format::Yaml => {
-                let value = parse(text, input, output)?;
                 let result = yaml::format(text, indent)?;
                 check_output(&result, &value, Format::Yaml)?;
                 result
@@ -373,7 +359,6 @@ pub fn process(
             }
         },
         Action::Convert => {
-            let value = parse(text, input, output)?;
             if input == output {
                 return Ok(Outcome {
                     output: text.to_string(),

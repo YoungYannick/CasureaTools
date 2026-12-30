@@ -56,6 +56,13 @@ fn preserves_comment_public_key_and_fingerprint_through_encryption() {
 
 #[test]
 fn rejects_invalid_comments_and_oversized_passphrases_before_randomness() {
+    assert_eq!(
+        generate(Algorithm::Ed25519, "", "a\0b", || Ok(()))
+            .err()
+            .unwrap()
+            .key,
+        "ssh.passphrase_nul"
+    );
     for comment in ["line\nbreak", "line\rbreak", "nul\0byte", &"x".repeat(1025)] {
         assert_eq!(
             generate(Algorithm::Ed25519, comment, "", || Ok(()))
@@ -134,6 +141,14 @@ fn independent_openssh_compatibility_all_parameters_and_passphrases() {
                 .path()
                 .join(format!("key-{index}-{}", passphrase.len()));
             super::super::files::save(&path, pair.private_key.as_bytes(), true, || Ok(())).unwrap();
+            let exported = PrivateKey::read_openssh_file(&path).unwrap();
+            assert_eq!(exported.is_encrypted(), !passphrase.is_empty());
+            let exported = if exported.is_encrypted() {
+                exported.decrypt(passphrase).unwrap()
+            } else {
+                exported
+            };
+            assert_eq!(exported.public_key().to_openssh().unwrap(), pair.public_key);
             let public = Command::new("ssh-keygen")
                 .args(["-y", "-P", passphrase, "-f"])
                 .arg(&path)
@@ -176,16 +191,20 @@ fn independent_openssh_compatibility_all_parameters_and_passphrases() {
                 "{algorithm:?} 重写口令失败: {}",
                 String::from_utf8_lossy(&rewritten.stderr)
             );
-            let rewritten = PrivateKey::read_openssh_file(&path)
-                .unwrap()
-                .decrypt("replacement-test")
+            let rewritten = PrivateKey::read_openssh_file(&path).unwrap();
+            assert!(rewritten.is_encrypted());
+            let reopened = Command::new("ssh-keygen")
+                .args(["-y", "-P", "replacement-test", "-f"])
+                .arg(&path)
+                .output()
                 .unwrap();
+            assert!(reopened.status.success(), "{algorithm:?} 新口令回读失败");
             assert_eq!(
                 rewritten.fingerprint(HashAlg::Sha256).to_string(),
                 expected_fingerprint
             );
             assert_eq!(
-                rewritten.public_key().to_openssh().unwrap(),
+                String::from_utf8(reopened.stdout).unwrap().trim_end(),
                 pair.public_key
             );
             eprintln!(

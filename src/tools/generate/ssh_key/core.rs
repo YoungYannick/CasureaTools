@@ -122,6 +122,9 @@ fn with_rng<R: RngCore + CryptoRng, F: Fn() -> Result<(), Issue>>(
     if comment.len() > COMMENT_LIMIT || comment.contains(['\r', '\n', '\0']) {
         return Err(Issue::new("ssh.comment"));
     }
+    if passphrase.contains('\0') {
+        return Err(Issue::new("ssh.passphrase_nul"));
+    }
     if passphrase.len() > PASSPHRASE_LIMIT {
         return Err(Issue::new("ssh.passphrase_limit"));
     }

@@ -1,4 +1,4 @@
-use crate::tools::{Issue, TEXT_LIMIT, encode};
+use crate::tools::{Issue, TEXT_LIMIT, codec::encode_text};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use encoding_rs::{DecoderResult, GB18030, GBK, UTF_8, UTF_16BE, UTF_16LE};
 use flate2::{Compression, GzBuilder, bufread::MultiGzDecoder};
@@ -149,7 +149,7 @@ pub(super) fn process(
         if !(1..=9).contains(&level) {
             return Err(Issue::new("gzip.level_invalid"));
         }
-        let bytes = encode(input, encoding)?;
+        let bytes = encode_text(input, encoding)?;
         check()?;
         let mut encoder = GzBuilder::new()
             .mtime(0)

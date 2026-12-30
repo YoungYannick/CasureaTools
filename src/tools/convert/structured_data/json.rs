@@ -1,28 +1,8 @@
 use super::model::{
-    Budget, Format, MAX_BYTES, MAX_DEPTH, MAX_OUTPUT_BYTES, Value, at, child_path, index_path,
-    issue,
+    Budget, Format, MAX_DEPTH, MAX_OUTPUT_BYTES, Value, at, child_path, decimal, index_path, issue,
 };
 use crate::tools::Issue;
 use std::collections::HashSet;
-
-// 把小数和科学计数法化为有效数字与十进制指数，避免用已舍入的浮点数互相比较
-fn decimal(raw: &str) -> Option<(String, i32)> {
-    let (mantissa, exponent) = match raw.split_once(['e', 'E']) {
-        Some((s, e)) => (s, e.parse::<i32>().ok()?),
-        None => (raw, 0),
-    };
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let digits = format!("{whole}{fraction}");
-    let significant = digits.trim_end_matches('0');
-    if significant.is_empty() {
-        return Some((String::new(), 0));
-    }
-    let scale = whole.len() as i32 - significant.len() as i32;
-    Some((
-        significant.trim_start_matches('0').into(),
-        exponent.checked_add(scale)?,
-    ))
-}
 
 struct Parser<'a> {
     text: &'a str,
@@ -219,7 +199,7 @@ impl<'a> Parser<'a> {
 }
 
 pub fn parse(text: &str, _source: Format, _target: Format) -> Result<Value, Issue> {
-    if text.len() > MAX_BYTES {
+    if text.len() > MAX_OUTPUT_BYTES {
         return Err(Issue::new("document.limit"));
     }
     serde_json::from_str::<&serde_json::value::RawValue>(text)

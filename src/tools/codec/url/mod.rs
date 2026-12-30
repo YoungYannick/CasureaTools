@@ -1,11 +1,11 @@
-use crate::tools::{Issue, decode, encode};
+use crate::tools::{Issue, TEXT_LIMIT, decode, encode};
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
 pub fn process(input: &str, reverse: bool, encoding: i32, mode: i32) -> Result<String, Issue> {
     let form = mode == 2;
     if !reverse {
         let mut out = String::new();
-        for b in encode(input, encoding)? {
+        for b in super::encode_text(input, encoding)? {
             if form && b == b' ' {
                 out.push('+');
             } else if b.is_ascii_alphanumeric()
@@ -18,6 +18,9 @@ pub fn process(input: &str, reverse: bool, encoding: i32, mode: i32) -> Result<S
                 out.push('%');
                 out.push(HEX[(b >> 4) as usize] as char);
                 out.push(HEX[(b & 15) as usize] as char);
+            }
+            if out.len() > TEXT_LIMIT {
+                return Err(Issue::new("tool.limit"));
             }
         }
         return Ok(out);
@@ -50,6 +53,9 @@ mod tests {
     use super::*;
     #[test]
     fn forms_and_components_are_distinct() {
+        let raw = "\u{fffe}中文";
+        let encoded = process(raw, false, 3, 1).unwrap();
+        assert_eq!(process(&encoded, true, 3, 1).unwrap(), raw);
         assert_eq!(process("a +/", false, 0, 2).unwrap(), "a+%2B%2F");
         assert_eq!(process("a +/", false, 0, 1).unwrap(), "a%20%2B%2F");
         assert_eq!(

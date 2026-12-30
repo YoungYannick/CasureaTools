@@ -38,6 +38,7 @@ fn generate(
     mut check: impl FnMut() -> Result<(), Issue>,
 ) -> Result<Vec<String>, Issue> {
     if version == 1 {
+        check()?;
         if name.len() > 1024 * 1024 {
             return Err(Issue::new("tool.limit"));
         }
@@ -138,6 +139,12 @@ mod tests {
     #[test]
     fn v5_matches_dns_example_and_keeps_identity_across_styles() {
         let ns = Uuid::NAMESPACE_DNS.to_string();
+        assert_eq!(
+            generate(1, "1", &ns, "abc", || Err(Issue::new("tool.cancelled")))
+                .unwrap_err()
+                .key(),
+            "tool.cancelled"
+        );
         let rows = generate(1, "2", &ns, "www.widgets.com", || Ok(()))
             .ok()
             .unwrap();

@@ -160,23 +160,14 @@ fn reason_key(kind: &ErrorKind) -> &'static str {
     }
 }
 
-fn line_starts(text: &str) -> Vec<usize> {
-    let mut starts = vec![0];
-    for (index, byte) in text.bytes().enumerate() {
-        if byte == b'\n' {
-            starts.push(index + 1);
-        }
+fn advance((line, column): (usize, usize), text: &str) -> (usize, usize) {
+    match text.rsplit_once('\n') {
+        Some((before, tail)) => (
+            line + 1 + before.bytes().filter(|&byte| byte == b'\n').count(),
+            tail.chars().count() + 1,
+        ),
+        None => (line, column + text.chars().count()),
     }
-    starts
-}
-
-fn position(starts: &[usize], text: &str, offset: usize) -> (usize, usize) {
-    let index = starts
-        .partition_point(|&start| start <= offset)
-        .saturating_sub(1);
-    let line = index + 1;
-    let column = text[starts[index]..offset].chars().count() + 1;
-    (line, column)
 }
 
 pub fn find_matches(
@@ -194,12 +185,26 @@ pub fn find_matches(
     if text.len() > MAX_TEXT_BYTES {
         return Err(RegexError::TextTooLong);
     }
-    let mut parser = ParserBuilder::new().nest_limit(NEST_LIMIT).build();
+    let started = Instant::now();
+    let check = || {
+        if cancelled() {
+            Err(RegexError::Cancelled)
+        } else if started.elapsed() > MAX_TIME {
+            Err(RegexError::Timeout)
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    let mut parser = ParserBuilder::new()
+        .ignore_whitespace(flags.ignore_whitespace)
+        .nest_limit(NEST_LIMIT)
+        .build();
     let ast = match parser.parse(pattern) {
         Ok(ast) => ast,
         Err(error) => {
             let offset = error.span().start.offset;
-            let (line, column) = position(&line_starts(pattern), pattern, offset);
+            let (line, column) = advance((1, 1), &pattern[..offset]);
             return Err(RegexError::Syntax {
                 line,
                 column,
@@ -211,6 +216,7 @@ pub fn find_matches(
     if groups > MAX_GROUPS {
         return Err(RegexError::TooManyGroups);
     }
+    check()?;
     let mut builder = RegexBuilder::new(pattern);
     builder
         .case_insensitive(flags.case_insensitive)
@@ -248,24 +254,20 @@ pub fn find_matches(
     if regex.captures_len().saturating_sub(1) > MAX_GROUPS {
         return Err(RegexError::TooManyGroups);
     }
-    let starts = line_starts(text);
+    check()?;
     let names = regex
         .capture_names()
         .map(|name| name.map(str::to_owned))
         .collect::<Vec<_>>();
-    let started = Instant::now();
+    let mut previous = 0;
+    let mut position = (1, 1);
     let mut matches = Vec::new();
     let mut truncated = false;
     let mut empty_matches = 0;
     let mut total_groups = 0usize;
     let mut total_group_bytes = 0usize;
     for captures in regex.captures_iter(text) {
-        if cancelled() {
-            return Err(RegexError::Cancelled);
-        }
-        if started.elapsed() > MAX_TIME {
-            return Err(RegexError::Timeout);
-        }
+        check()?;
         if matches.len() >= MAX_MATCHES {
             truncated = true;
             break;
@@ -275,7 +277,9 @@ pub fn find_matches(
         };
         let start = full.start();
         let end = full.end();
-        let (line, column) = position(&starts, text, start);
+        position = advance(position, &text[previous..start]);
+        previous = start;
+        let (line, column) = position;
         if start == end {
             empty_matches += 1;
         }
@@ -315,6 +319,7 @@ pub fn find_matches(
             groups,
         });
     }
+    check()?;
     Ok(Outcome {
         matches,
         truncated,
@@ -477,6 +482,25 @@ mod tests {
         assert!(outcome.truncated);
         let cancelled = find_matches("a", Flags::default(), "aaaa", &|| true).unwrap_err();
         assert_eq!(cancelled, RegexError::Cancelled);
+    }
+
+    #[test]
+    fn comments_positions_and_no_match_cancellation_follow_search_flags() {
+        let flags = Flags {
+            ignore_whitespace: true,
+            ..Flags::default()
+        };
+        let result = run("a # (ignored\n", flags, "中aa\r\n\n🙂a").unwrap();
+        let positions: Vec<_> = result
+            .matches
+            .iter()
+            .map(|item| (item.line, item.column))
+            .collect();
+        assert_eq!(positions, [(1, 2), (1, 3), (3, 2)]);
+        assert_eq!(
+            find_matches("z", flags, "aaa", &|| true),
+            Err(RegexError::Cancelled)
+        );
     }
 
     #[test]
