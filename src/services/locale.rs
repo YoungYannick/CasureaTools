@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
+use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use serde::Deserialize;
@@ -7,6 +9,10 @@ use serde::Deserialize;
 use super::path_service::Paths;
 
 const SOURCES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/locales.rs"));
+const MAX_EXTERNAL_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_EXTERNAL_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_EXTERNAL_FILES: usize = 64;
+const MAX_EXTERNAL_ENTRIES: usize = 1024;
 static BUILTINS: LazyLock<Vec<Pack>> =
     LazyLock::new(|| parse_builtins(SOURCES).unwrap_or_else(|error| panic!("{error}")));
 type Messages = BTreeMap<String, String>;
@@ -341,6 +347,28 @@ pub struct Locale {
     selected: usize,
 }
 
+fn read_external(paths: &Paths, path: &Path, read_bytes: &mut u64) -> Result<String, &'static str> {
+    paths.check_file(path).map_err(|_| "locale.read")?;
+    let file = fs::File::open(path).map_err(|_| "locale.read")?;
+    if file.metadata().map_err(|_| "locale.read")?.len() > MAX_EXTERNAL_FILE_BYTES {
+        return Err("locale.file_limit");
+    }
+    let remaining = MAX_EXTERNAL_TOTAL_BYTES.saturating_sub(*read_bytes);
+    let mut bytes = Vec::new();
+    let read = file
+        .take(MAX_EXTERNAL_FILE_BYTES.min(remaining) + 1)
+        .read_to_end(&mut bytes);
+    *read_bytes += bytes.len() as u64;
+    if *read_bytes > MAX_EXTERNAL_TOTAL_BYTES {
+        return Err("locale.total_limit");
+    }
+    read.map_err(|_| "locale.read")?;
+    if bytes.len() as u64 > MAX_EXTERNAL_FILE_BYTES {
+        return Err("locale.file_limit");
+    }
+    String::from_utf8(bytes).map_err(|_| "locale.read")
+}
+
 impl Locale {
     pub fn builtins() -> Self {
         Self {
@@ -374,8 +402,12 @@ impl Locale {
             issues.push(("data/locales".into(), "locale.read"));
             return;
         };
-        let mut groups: BTreeMap<String, Vec<(String, Pack)>> = BTreeMap::new();
-        for entry in entries {
+        let mut files = Vec::new();
+        for (index, entry) in entries.enumerate() {
+            if index >= MAX_EXTERNAL_ENTRIES {
+                issues.push(("data/locales".into(), "locale.scan_limit"));
+                return;
+            }
             let Ok(entry) = entry else {
                 issues.push(("data/locales".into(), "locale.read"));
                 continue;
@@ -388,10 +420,17 @@ impl Locale {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            let loaded = paths
-                .check_file(&path)
-                .and_then(|_| fs::read_to_string(&path))
-                .map_err(|_| "locale.read")
+            if files.len() >= MAX_EXTERNAL_FILES {
+                issues.push(("data/locales".into(), "locale.count_limit"));
+                return;
+            }
+            files.push((name, path));
+        }
+        files.sort();
+        let mut groups: BTreeMap<String, Vec<(String, Pack)>> = BTreeMap::new();
+        let mut read_bytes = 0;
+        for (name, path) in files {
+            let loaded = read_external(paths, &path, &mut read_bytes)
                 .and_then(|source| Pack::parse_for(&source, &BUILTINS[0].text))
                 .and_then(|pack| {
                     pack.validate(&BUILTINS[0].text)?;
@@ -402,6 +441,10 @@ impl Locale {
                     .entry(pack.code.clone())
                     .or_default()
                     .push((name, pack)),
+                Err("locale.total_limit") => {
+                    issues.push(("data/locales".into(), "locale.total_limit"));
+                    return;
+                }
                 Err(key) => issues.push((name, key)),
             }
         }
@@ -541,6 +584,97 @@ mod tests {
         assert!(parse_builtins(&[("a", &default), ("b", &second_default)]).is_err());
         let duplicate = dictionary("it-IT", "Avvio");
         assert!(parse_builtins(&[("a", &default), ("b", &duplicate)]).is_err());
+    }
+
+    #[test]
+    fn oversized_external_pack_is_skipped_without_disabling_valid_packs() {
+        let (_dir, paths) = fixture();
+        let code = external_code();
+        fs::write(paths.locales.join("good.toml"), dictionary(&code, "Start")).unwrap();
+        fs::File::create(paths.locales.join("large.toml"))
+            .unwrap()
+            .set_len(MAX_EXTERNAL_FILE_BYTES + 1)
+            .unwrap();
+
+        let (locale, warnings) = Locale::load(&paths, &code);
+        assert_eq!(locale.code(), code);
+        assert_eq!(locale.tr("nav.home"), "Start");
+        assert!(warnings.iter().any(|warning| {
+            warning.contains("large.toml") && warning.contains(&locale.tr("locale.file_limit"))
+        }));
+    }
+
+    #[test]
+    fn total_external_read_budget_discards_every_external_override() {
+        let (_dir, paths) = fixture();
+        fs::write(
+            paths.locales.join("00-override.toml"),
+            dictionary(default_locale(), "Changed"),
+        )
+        .unwrap();
+        for index in 0..MAX_EXTERNAL_TOTAL_BYTES / MAX_EXTERNAL_FILE_BYTES {
+            fs::File::create(paths.locales.join(format!("10-budget-{index}.toml")))
+                .unwrap()
+                .set_len(MAX_EXTERNAL_FILE_BYTES)
+                .unwrap();
+        }
+
+        let (locale, warnings) = Locale::load(&paths, default_locale());
+        assert_eq!(locale.names(), Locale::builtins().names());
+        assert_eq!(locale.tr("nav.home"), default_text("nav.home"));
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains(&locale.tr("locale.total_limit")))
+        );
+    }
+
+    #[test]
+    fn too_many_external_files_discard_every_external_override() {
+        let (_dir, paths) = fixture();
+        fs::write(
+            paths.locales.join("override.toml"),
+            dictionary(default_locale(), "Changed"),
+        )
+        .unwrap();
+        for index in 0..MAX_EXTERNAL_FILES {
+            fs::write(
+                paths.locales.join(format!("extra-{index}.toml")),
+                dictionary(&format!("qaa-x-{index}"), "Start"),
+            )
+            .unwrap();
+        }
+
+        let (locale, warnings) = Locale::load(&paths, default_locale());
+        assert_eq!(locale.names(), Locale::builtins().names());
+        assert_eq!(locale.tr("nav.home"), default_text("nav.home"));
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains(&locale.tr("locale.count_limit")))
+        );
+    }
+
+    #[test]
+    fn directory_entry_budget_discards_every_external_override() {
+        let (_dir, paths) = fixture();
+        fs::write(
+            paths.locales.join("override.toml"),
+            dictionary(default_locale(), "Changed"),
+        )
+        .unwrap();
+        for index in 0..MAX_EXTERNAL_ENTRIES {
+            fs::write(paths.locales.join(format!("extra-{index}.txt")), []).unwrap();
+        }
+
+        let (locale, warnings) = Locale::load(&paths, default_locale());
+        assert_eq!(locale.names(), Locale::builtins().names());
+        assert_eq!(locale.tr("nav.home"), default_text("nav.home"));
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains(&locale.tr("locale.scan_limit")))
+        );
     }
 
     #[test]

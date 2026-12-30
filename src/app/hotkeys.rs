@@ -300,8 +300,16 @@ impl HotkeyRuntime {
             }
         };
         if !saved {
-            if let Some(service) = self.state.borrow_mut().service.as_mut() {
-                let _ = service.apply(action, old);
+            if let Some(service) = self.state.borrow_mut().service.as_mut()
+                && let Err(error) = service.apply(action, old)
+            {
+                // 旧组合可能已被其他程序占用，回滚失败也不能留下未保存的新绑定
+                let _ = service.apply(action, None);
+                shared.borrow().log(
+                    LogLevel::Warn,
+                    "hotkey.rollback.failed",
+                    &[("action", action.config_key()), ("reason", error.key())],
+                );
             }
             return Err("hotkey.save_failed");
         }
@@ -428,7 +436,7 @@ pub(crate) fn verify_recording(app: &AppWindow) {
 
     #[derive(Default, Clone)]
     struct Fake {
-        conflict: Option<Hotkey>,
+        conflict: Rc<RefCell<Option<Hotkey>>>,
         calls: Rc<RefCell<Vec<String>>>,
     }
 
@@ -437,7 +445,7 @@ pub(crate) fn verify_recording(app: &AppWindow) {
             self.calls
                 .borrow_mut()
                 .push(format!("register:{}:{hotkey}", action.config_key()));
-            if self.conflict == Some(hotkey) {
+            if *self.conflict.borrow() == Some(hotkey) {
                 Err(HotkeyError::Conflict)
             } else {
                 Ok(())
@@ -468,11 +476,12 @@ pub(crate) fn verify_recording(app: &AppWindow) {
         geometry_changed: None,
         geometry_notice_until: None,
         tool_settings_changed: None,
+        tool_settings_notice_until: None,
         last_geometry: None,
     }));
     initialize_window(app, &state);
     let fake = Fake {
-        conflict: Some(Hotkey::parse("Ctrl+Shift+C").unwrap()),
+        conflict: Rc::new(RefCell::new(Some(Hotkey::parse("Ctrl+Shift+C").unwrap()))),
         calls: Rc::new(RefCell::new(Vec::new())),
     };
     let fake_calls = fake.clone();
@@ -529,6 +538,49 @@ pub(crate) fn verify_recording(app: &AppWindow) {
     );
     assert_eq!(app.get_color_hotkey(), "F9");
     assert_eq!(state.borrow().config.hotkeys.color_picker, "F9");
+    let config_bytes = std::fs::read(&paths.config).unwrap();
+    std::fs::write(&paths.config, "version = 999999\n").unwrap();
+    runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
+    press(&runtime, Modifiers::NONE, KeyCode::F10);
+    assert_eq!(app.get_hotkey_error(), "hotkey.save_failed");
+    assert_eq!(app.get_color_hotkey(), "F9");
+    assert_eq!(state.borrow().config.hotkeys.color_picker, "F9");
+    assert_eq!(
+        runtime
+            .state
+            .borrow()
+            .service
+            .as_ref()
+            .unwrap()
+            .active(HotkeyAction::ColorPicker),
+        Hotkey::parse("F9")
+    );
+    *fake_calls.conflict.borrow_mut() = Hotkey::parse("F9");
+    runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
+    press(&runtime, Modifiers::NONE, KeyCode::F10);
+    assert_eq!(app.get_hotkey_error(), "hotkey.save_failed");
+    assert_eq!(app.get_recording_hotkey(), -1);
+    assert_eq!(app.get_color_hotkey(), "F9");
+    assert_eq!(state.borrow().config.hotkeys.color_picker, "F9");
+    assert_eq!(
+        runtime
+            .state
+            .borrow()
+            .service
+            .as_ref()
+            .unwrap()
+            .active(HotkeyAction::ColorPicker),
+        None
+    );
+    assert_eq!(
+        std::fs::read_to_string(&paths.config).unwrap(),
+        "version = 999999\n"
+    );
+    let log = std::fs::read_to_string(paths.logs.join("CasureaTools.log")).unwrap();
+    assert!(log.contains(
+        "[Warn] hotkey.rollback.failed action=\"color_picker\" reason=\"hotkey.conflict\""
+    ));
+    std::fs::write(&paths.config, config_bytes).unwrap();
     runtime.clear(app, &state, HotkeyAction::ColorPicker);
     assert_eq!(app.get_color_hotkey(), "");
     assert!(state.borrow().config.hotkeys.color_picker.is_empty());

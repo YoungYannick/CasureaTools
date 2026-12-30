@@ -171,6 +171,7 @@ failed = "Could not start. Check the application folder and settings, then try a
 no_directory = "Could not locate the application folder"
 directory = "Could not use the application folder {path}. Check the path and write permissions ({error})"
 invalid_path = "The path {path} is redirected or has the wrong type. Check the file or folder"
+file_too_large = "The data file exceeds the read limit; the original file has been preserved"
 
 [config]
 recovered = "Defaults restored. Original settings backed up to {path}"
@@ -181,6 +182,10 @@ unsupported = "Cannot save settings created by a newer version"
 
 [locale]
 read = "Could not read the language pack"
+file_limit = "Language pack exceeds 2 MiB and has been skipped"
+total_limit = "External language packs exceeded the 16 MiB read budget; all external packs have been disabled and built-in languages are in use"
+count_limit = "More than 64 TOML language packs were found; all external packs have been disabled and built-in languages are in use"
+scan_limit = "The language directory contains more than 1024 entries; all external packs have been disabled and built-in languages are in use"
 format = "Check the TOML syntax, metadata and translation types"
 meta = "Invalid language name or identifier"
 schema = "Unsupported language pack version"

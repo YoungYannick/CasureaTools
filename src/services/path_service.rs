@@ -1,5 +1,5 @@
 use super::locale::default_text;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -83,6 +83,27 @@ impl Paths {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    pub(crate) fn read_limited(&self, path: &Path, maximum: u64) -> io::Result<Vec<u8>> {
+        self.check_file(path)?;
+        let file = fs::File::open(path)?;
+        let too_large = || {
+            io::Error::new(
+                ErrorKind::InvalidData,
+                default_text("startup.file_too_large"),
+            )
+        };
+        if file.metadata()?.len() > maximum {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::new();
+        file.take(maximum.saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > maximum {
+            return Err(too_large());
+        }
+        Ok(bytes)
     }
 }
 

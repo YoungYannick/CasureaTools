@@ -172,6 +172,7 @@ failed = "启动失败，请检查程序文件夹和配置后重试（{error}）
 no_directory = "无法确定程序文件夹"
 directory = "无法使用程序文件夹 {path}，请检查路径和写入权限（{error}）"
 invalid_path = "路径 {path} 已重定向或类型不符，请检查文件和文件夹"
+file_too_large = "数据文件超过读取上限，原文件已保留"
 
 [config]
 recovered = "已恢复默认设置，原配置备份于 {path}"
@@ -182,6 +183,10 @@ unsupported = "配置版本过高，无法保存"
 
 [locale]
 read = "无法读取语言包"
+file_limit = "语言包超过 2 MiB，已跳过此文件"
+total_limit = "本次外置语言包读取总量超过 16 MiB，已停用全部外置语言包并使用内置语言"
+count_limit = "TOML 语言包超过 64 个，已停用全部外置语言包并使用内置语言"
+scan_limit = "语言包目录条目超过 1024 个，已停用全部外置语言包并使用内置语言"
 format = "请检查 TOML 格式、元数据和词条类型"
 meta = "语言名称或标识无效"
 schema = "不支持此语言包版本"

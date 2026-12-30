@@ -35,6 +35,7 @@ pub(crate) fn verify_logging_preferences() {
         geometry_changed: None,
         geometry_notice_until: None,
         tool_settings_changed: None,
+        tool_settings_notice_until: None,
         last_geometry: None,
     }));
     let app = AppWindow::new().unwrap();
@@ -62,7 +63,43 @@ pub(crate) fn verify_logging_preferences() {
     assert_eq!(app.get_log_level(), 1);
     assert_eq!(state.borrow().config.log_level, LogLevel::Warn);
     assert!(!logger.enabled(LogLevel::Debug));
+    // 自动保存失败后保留待保存状态，恢复可写时由定时器重试，连续失败不覆盖其他提示
+    let case_insensitive = !state.borrow().config.tools.regex.case_insensitive;
+    app.global::<crate::Regex>()
+        .set_case_insensitive(case_insensitive);
+    preferences::save_tool_preferences(&app, &state);
+    assert!(state.borrow().tool_settings_changed.is_some());
+    assert_ne!(
+        state.borrow().config.tools.regex.case_insensitive,
+        case_insensitive
+    );
+    app.set_notice("keep current notice".into());
+    preferences::save_tool_preferences(&app, &state);
+    assert_eq!(app.get_notice(), "keep current notice");
+    state.borrow_mut().config.locale = "qaa-x-missing".into();
+    rescan_locales(&app, &state, &lifecycle);
+    assert_eq!(
+        state.borrow().locale.code(),
+        crate::services::locale::default_locale()
+    );
+    assert_eq!(state.borrow().config.locale, "qaa-x-missing");
+    assert!(
+        app.get_notice()
+            .contains(&state.borrow().locale.tr("notice.save_failed"))
+    );
     fs::remove_dir(&paths.config).unwrap();
+    state.borrow_mut().tool_settings_changed = Some(Instant::now() - Duration::from_secs(1));
+    let (_sender, receiver) = mpsc::unbounded_channel();
+    let timer = start_timers(&app, &state, receiver);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+    slint::platform::update_timers_and_animations();
+    assert!(state.borrow().tool_settings_changed.is_none());
+    assert!(state.borrow().tool_settings_notice_until.is_none());
+    assert_eq!(
+        Config::load(&paths).unwrap().0.tools.regex.case_insensitive,
+        case_insensitive
+    );
+    drop(timer);
     reset_preferences(&app, &state, &lifecycle);
     assert_eq!(app.get_log_level(), 2);
     assert!(logger.enabled(LogLevel::Info));
@@ -94,6 +131,7 @@ pub(crate) fn verify_tray_menu_open() {
         geometry_changed: None,
         geometry_notice_until: None,
         tool_settings_changed: None,
+        tool_settings_notice_until: None,
         last_geometry: None,
     }));
     let app = AppWindow::new().unwrap();
@@ -148,12 +186,13 @@ pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
         geometry_changed: None,
         geometry_notice_until: None,
         tool_settings_changed: None,
+        tool_settings_notice_until: None,
         last_geometry: None,
     }));
     let app = AppWindow::new().unwrap();
     initialize_window(&app, &state);
     let jobs = Jobs::new(&app, runtime.clone()).with_logger(logger);
-    let (sender, _receiver) = mpsc::unbounded_channel();
+    let (sender, receiver) = mpsc::unbounded_channel();
     register_tool_callbacks(&app, &state);
     let (tools_session, api_session) = install_tool_sessions(
         &app,
@@ -171,11 +210,66 @@ pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
         tray: Rc::new(RefCell::new(TrayRuntime::default())),
         exit_from_hidden: Rc::new(Cell::new(false)),
     };
-    register_callbacks(&app, &state, runtime.clone(), sender, lifecycle);
+    register_callbacks(&app, &state, runtime.clone(), sender.clone(), lifecycle);
     assert!(
         state.borrow().tool_settings_changed.is_some(),
         "时间戳工具安装时应通知设置已变更"
     );
+    // 采集超时后不重入底层采集，迟到结果及退出后的结果都不能覆盖当前首页
+    {
+        let mut state = state.borrow_mut();
+        state.generation = 7;
+        state.collector_in_flight = true;
+        state.busy = true;
+    }
+    app.set_busy(true);
+    app.set_machine("current hardware".into());
+    let timer = start_timers(&app, &state, receiver);
+    sender
+        .send(RefreshResult {
+            generation: 7,
+            snapshot: None,
+            timed_out: true,
+            finished: false,
+        })
+        .unwrap();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+    slint::platform::update_timers_and_animations();
+    assert_eq!(state.borrow().generation, 8);
+    assert!(state.borrow().collector_in_flight);
+    assert!(!state.borrow().busy);
+    assert!(!app.get_busy());
+    request_refresh(&app, &state, runtime.clone(), sender.clone());
+    assert_eq!(state.borrow().generation, 8);
+    let mut late = HardwareSnapshot::default();
+    late.model = "late hardware".into();
+    sender
+        .send(RefreshResult {
+            generation: 7,
+            snapshot: Some(late.clone()),
+            timed_out: false,
+            finished: true,
+        })
+        .unwrap();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+    slint::platform::update_timers_and_animations();
+    assert!(!state.borrow().collector_in_flight);
+    assert!(state.borrow().snapshot.is_none());
+    assert_eq!(app.get_machine(), "current hardware");
+    state.borrow_mut().closing = true;
+    sender
+        .send(RefreshResult {
+            generation: 8,
+            snapshot: Some(late),
+            timed_out: false,
+            finished: true,
+        })
+        .unwrap();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+    slint::platform::update_timers_and_animations();
+    assert!(state.borrow().snapshot.is_none());
+    assert_eq!(app.get_machine(), "current hardware");
+    drop(timer);
     tools_session.shutdown();
     api_session.shutdown().unwrap();
     jobs.shutdown();
@@ -183,16 +277,16 @@ pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
 }
 
 #[test]
-fn geometry_save_failure_notice_is_throttled() {
+fn save_failure_notice_is_throttled() {
     let now = Instant::now();
     let mut until = None;
-    assert!(allow_geometry_notice(&mut until, now));
-    assert!(!allow_geometry_notice(
+    assert!(allow_save_notice(&mut until, now));
+    assert!(!allow_save_notice(
         &mut until,
         now + Duration::from_millis(900)
     ));
-    assert!(allow_geometry_notice(&mut until, now + NOTICE_DURATION));
-    assert!(!allow_geometry_notice(
+    assert!(allow_save_notice(&mut until, now + NOTICE_DURATION));
+    assert!(!allow_save_notice(
         &mut until,
         now + NOTICE_DURATION + Duration::from_millis(1)
     ));

@@ -3,8 +3,8 @@ use super::theme::apply_native_theme;
 use super::tray::{close_action_value, persisted_close_to_tray, sync_tray};
 use super::window::current_geometry;
 use super::{
-    LOG_LEVELS, Lifecycle, NOTICE_DURATION, SharedState, State, bind_language, device_rows,
-    format_uptime, model,
+    LOG_LEVELS, Lifecycle, NOTICE_DURATION, SharedState, State, allow_save_notice, bind_language,
+    device_rows, format_uptime, model,
 };
 use crate::platform::system_info::uptime_seconds;
 use crate::services::config::{Config, LogLevel, Theme};
@@ -75,19 +75,29 @@ pub(super) fn save_preferences(app: &AppWindow, shared: &SharedState, lifecycle:
 }
 
 pub(super) fn save_tool_preferences(app: &AppWindow, shared: &SharedState) {
-    let mut state = shared.borrow_mut();
-    state.tool_settings_changed = None;
+    persist_tool_preferences(app, &mut shared.borrow_mut());
+}
+
+pub(super) fn persist_tool_preferences(app: &AppWindow, state: &mut State) {
     let mut next = state.config.clone();
     crate::tools::update_preferences(app, &mut next.tools);
     if next.tools == state.config.tools {
+        state.tool_settings_changed = None;
+        state.tool_settings_notice_until = None;
         return;
     }
     if state.persist(&next, "tools").is_ok() {
         state.config = next;
+        state.tool_settings_changed = None;
+        state.tool_settings_notice_until = None;
     } else {
-        let message = state.locale.tr("notice.save_failed");
-        app.set_notice(message.into());
-        state.notice_until = Some(Instant::now() + NOTICE_DURATION);
+        let now = Instant::now();
+        state.tool_settings_changed = Some(now);
+        if allow_save_notice(&mut state.tool_settings_notice_until, now) {
+            let message = state.locale.tr("notice.save_failed");
+            app.set_notice(message.into());
+            state.notice_until = Some(now + NOTICE_DURATION);
+        }
     }
 }
 
@@ -145,7 +155,7 @@ pub(super) fn select_language(
 
 pub(super) fn rescan_locales(app: &AppWindow, shared: &SharedState, lifecycle: &Lifecycle) {
     let mut state = shared.borrow_mut();
-    let (locale, warnings) = Locale::load(&state.paths, &state.config.locale);
+    let (locale, mut warnings) = Locale::load(&state.paths, &state.config.locale);
     let missing = !locale.code().eq_ignore_ascii_case(&state.config.locale);
     state.locale = locale;
     if missing {
@@ -153,6 +163,8 @@ pub(super) fn rescan_locales(app: &AppWindow, shared: &SharedState, lifecycle: &
         next.locale = state.locale.code().to_owned();
         if state.persist(&next, "locale_fallback").is_ok() {
             state.config = next;
+        } else {
+            warnings.push(state.locale.tr("notice.save_failed"));
         }
     }
     sync_locale(app, &state);

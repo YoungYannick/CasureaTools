@@ -171,6 +171,7 @@ failed = "啟動失敗，請檢查程式資料夾與設定後再試（{error}）
 no_directory = "無法判斷程式資料夾"
 directory = "無法使用程式資料夾 {path}，請檢查路徑與寫入權限（{error}）"
 invalid_path = "路徑 {path} 已重新導向或類型不符，請檢查檔案與資料夾"
+file_too_large = "資料檔案超過讀取上限，原檔案已保留"
 
 [config]
 recovered = "已還原預設設定，原設定已備份於 {path}"
@@ -181,6 +182,10 @@ unsupported = "設定版本過高，無法儲存"
 
 [locale]
 read = "無法讀取語言套件"
+file_limit = "語言套件超過 2 MiB，已略過此檔案"
+total_limit = "本次外置語言套件讀取總量超過 16 MiB，已停用全部外置語言套件並使用內建語言"
+count_limit = "TOML 語言套件超過 64 個，已停用全部外置語言套件並使用內建語言"
+scan_limit = "語言套件目錄項目超過 1024 個，已停用全部外置語言套件並使用內建語言"
 format = "請檢查 TOML 格式、中繼資料與項目類型"
 meta = "語言名稱或識別碼無效"
 schema = "不支援此語言套件版本"

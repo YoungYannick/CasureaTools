@@ -59,6 +59,7 @@ struct State {
     geometry_changed: Option<Instant>,
     geometry_notice_until: Option<Instant>,
     tool_settings_changed: Option<Instant>,
+    tool_settings_notice_until: Option<Instant>,
     last_geometry: Option<WindowConfig>,
 }
 
@@ -180,19 +181,24 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     let selected = locale.code().to_owned();
     let locale_was_missing = !selected.eq_ignore_ascii_case(&config.locale);
-    if locale_was_missing {
+    let locale_save_failed = if locale_was_missing {
         config.locale = selected;
-        config.save(&paths).inspect_err(|error| {
-            let _ = logger.write(
-                LogLevel::Error,
-                "config.save.failed",
-                &[
-                    ("section", "locale_fallback"),
-                    ("error_kind", &format!("{:?}", error.kind())),
-                ],
-            );
-        })?;
-    }
+        config
+            .save(&paths)
+            .inspect_err(|error| {
+                let _ = logger.write(
+                    LogLevel::Error,
+                    "config.save.failed",
+                    &[
+                        ("section", "locale_fallback"),
+                        ("error_kind", &format!("{:?}", error.kind())),
+                    ],
+                );
+            })
+            .is_err()
+    } else {
+        false
+    };
     let (file_share_settings, file_share_warning) = match file_share_store::load(&paths) {
         Ok(result) => result,
         Err(error) => {
@@ -234,6 +240,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         geometry_changed: None,
         geometry_notice_until: None,
         tool_settings_changed: None,
+        tool_settings_notice_until: None,
         last_geometry: None,
     }));
 
@@ -292,6 +299,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         notify(&app, &state, warning);
     } else if let Some(warning) = file_share_warning_text {
         notify(&app, &state, warning);
+    } else if locale_save_failed {
+        let mut warnings = locale_warning_text;
+        if !warnings.is_empty() {
+            warnings.push('\n');
+        }
+        warnings.push_str(&state.borrow().locale.tr("notice.save_failed"));
+        notify(&app, &state, warnings);
     } else if !locale_warning_text.is_empty() {
         notify(&app, &state, locale_warning_text);
     } else if locale_was_missing {
@@ -327,6 +341,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _timer = start_timers(&app, &state, receiver);
     let _tray_timer = start_tray_timer(&app, &state, &lifecycle);
     let result = slint::run_event_loop_until_quit();
+    {
+        let mut state = state.borrow_mut();
+        state.closing = true;
+        state.generation = state.generation.wrapping_add(1);
+    }
+    lifecycle.hotkeys.shutdown();
     shutdown_tray_runtime(&state, &lifecycle);
     jobs.shutdown();
     tools_session.shutdown();
@@ -672,7 +692,7 @@ fn languages(locale: &Locale) -> ModelRc<SharedString> {
     model(locale.names().into_iter().map(SharedString::from).collect())
 }
 
-fn allow_geometry_notice(until: &mut Option<Instant>, now: Instant) -> bool {
+fn allow_save_notice(until: &mut Option<Instant>, now: Instant) -> bool {
     if until.is_some_and(|deadline| now < deadline) {
         return false;
     }
@@ -741,18 +761,7 @@ fn start_timers(
                 .tool_settings_changed
                 .is_some_and(|changed| changed.elapsed() >= Duration::from_millis(450))
             {
-                state.tool_settings_changed = None;
-                let mut next = state.config.clone();
-                crate::tools::update_preferences(&app, &mut next.tools);
-                if next.tools != state.config.tools {
-                    if state.persist(&next, "tools").is_ok() {
-                        state.config = next;
-                    } else {
-                        let message = state.locale.tr("notice.save_failed");
-                        app.set_notice(message.into());
-                        state.notice_until = Some(Instant::now() + NOTICE_DURATION);
-                    }
-                }
+                preferences::persist_tool_preferences(&app, &mut state);
             }
             if state.instance.take_activation().unwrap_or(false) {
                 state.log(LogLevel::Debug, "application.activated", &[]);
@@ -788,7 +797,7 @@ fn start_timers(
                             state.geometry_notice_until = None;
                         } else {
                             let now = Instant::now();
-                            if allow_geometry_notice(&mut state.geometry_notice_until, now) {
+                            if allow_save_notice(&mut state.geometry_notice_until, now) {
                                 let message = state.locale.tr("notice.save_failed");
                                 app.set_notice(message.into());
                                 state.notice_until = Some(now + NOTICE_DURATION);

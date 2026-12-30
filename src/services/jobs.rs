@@ -77,7 +77,9 @@ impl Jobs {
     }
 
     pub fn spawn(&self, future: impl std::future::Future<Output = ()> + Send + 'static) {
-        self.runtime.spawn(future);
+        if !self.queue.is_closed() {
+            self.runtime.spawn(future);
+        }
     }
 
     pub fn log(&self, level: LogLevel, event: &'static str, fields: &[(&'static str, &str)]) {
@@ -95,35 +97,50 @@ impl Jobs {
     }
 
     fn stop(&self, id: &str, reason: &'static str) {
-        let running = lock_unpoisoned(&self.active).remove(id);
+        let running = {
+            let mut active = lock_unpoisoned(&self.active);
+            let running = active.remove(id);
+            if let Some(running) = &running {
+                running.cancelled.store(true, Ordering::Release);
+            }
+            running
+        };
         if let Some(running) = running {
-            running.cancelled.store(true, Ordering::Release);
-            let level = if reason == "superseded" {
-                LogLevel::Debug
-            } else {
-                completion_level(id)
-            };
-            self.log(
-                level,
-                "task.cancelled",
-                &[
-                    ("task", id),
-                    ("reason", reason),
-                    (
-                        "elapsed_ms",
-                        &running.started.elapsed().as_millis().to_string(),
-                    ),
-                ],
-            );
+            self.log_cancelled(id, &running, reason);
         }
+    }
+
+    fn log_cancelled(&self, id: &str, running: &Running, reason: &'static str) {
+        let level = if reason == "superseded" {
+            LogLevel::Debug
+        } else {
+            completion_level(id)
+        };
+        self.log(
+            level,
+            "task.cancelled",
+            &[
+                ("task", id),
+                ("reason", reason),
+                (
+                    "elapsed_ms",
+                    &running.started.elapsed().as_millis().to_string(),
+                ),
+            ],
+        );
     }
 
     pub fn shutdown(&self) {
         self.queue.close();
         lock_unpoisoned(&self.files).clear();
-        let running = std::mem::take(&mut *lock_unpoisoned(&self.active));
-        for (id, task) in running {
-            task.cancelled.store(true, Ordering::Release);
+        let running = {
+            let mut active = lock_unpoisoned(&self.active);
+            for task in active.values() {
+                task.cancelled.store(true, Ordering::Release);
+            }
+            std::mem::take(&mut *active)
+        };
+        for (id, _) in running {
             self.log(
                 LogLevel::Debug,
                 "task.cancelled",
@@ -137,11 +154,18 @@ impl Jobs {
         id: &'static str,
         f: impl Fn(&AppWindow, Vec<PathBuf>) + Send + Sync + 'static,
     ) {
-        lock_unpoisoned(&self.files).insert(id, Arc::new(f));
+        let mut files = lock_unpoisoned(&self.files);
+        if !self.queue.is_closed() {
+            files.insert(id, Arc::new(f));
+        }
     }
 
     pub fn dispatch(&self, app: &AppWindow, id: &str, paths: Vec<PathBuf>) -> bool {
-        let receiver = lock_unpoisoned(&self.files).get(id).cloned();
+        let receiver = if self.queue.is_closed() {
+            None
+        } else {
+            lock_unpoisoned(&self.files).get(id).cloned()
+        };
         self.log(
             LogLevel::Debug,
             "files.dispatched",
@@ -178,7 +202,6 @@ impl Jobs {
         work: impl FnOnce(Token) -> Result<T, Issue> + Send + 'static,
         done: impl FnOnce(&AppWindow, Result<T, Issue>) + Send + 'static,
     ) {
-        self.stop(id, "superseded");
         let id = id.to_owned();
         let started = Instant::now();
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -186,13 +209,27 @@ impl Jobs {
             cancelled: cancelled.clone(),
             app: self.app.clone(),
         };
-        lock_unpoisoned(&self.active).insert(
-            id.clone(),
-            Running {
-                cancelled: cancelled.clone(),
-                started,
-            },
-        );
+        let previous = {
+            let mut active = lock_unpoisoned(&self.active);
+            // 与关闭和同名替换使用同一把锁，避免关停后重新挂入或漏掉被替代任务
+            if self.queue.is_closed() {
+                return;
+            }
+            let previous = active.insert(
+                id.clone(),
+                Running {
+                    cancelled: cancelled.clone(),
+                    started,
+                },
+            );
+            if let Some(previous) = &previous {
+                previous.cancelled.store(true, Ordering::Release);
+            }
+            previous
+        };
+        if let Some(previous) = previous {
+            self.log_cancelled(&id, &previous, "superseded");
+        }
         let active = self.active.clone();
         let app = self.app.clone();
         let permit = self.queue.clone().try_acquire_owned();
@@ -223,6 +260,12 @@ impl Jobs {
             } else {
                 (Err(Issue::new("tool.queue")), Some("task.rejected"))
             };
+            // 超时立即停止协作任务和进度回调，不能等待界面线程交付超时结果才取消
+            let previously_cancelled = if failure == Some("task.timed_out") {
+                cancelled.swap(true, Ordering::AcqRel)
+            } else {
+                cancelled.load(Ordering::Acquire)
+            };
             // 基础设施失败在工作线程立即落盘，窗口退出后不依赖 UI 回调交付
             if failure.is_some()
                 && let Some(logger) = &logger
@@ -233,7 +276,7 @@ impl Jobs {
                     started.elapsed(),
                     &result,
                     failure,
-                    cancelled.load(Ordering::Acquire),
+                    previously_cancelled,
                 );
             }
             // 只允许当前代任务交付结果，已取消的任务即使完成也不能覆盖后续输入
@@ -388,16 +431,34 @@ pub(crate) fn verify_logging_lifecycle(app: &AppWindow, runtime: &Handle) {
         done("panic"),
     );
     settle(&jobs);
+    let timeout_update_applied = Arc::new(AtomicBool::new(false));
+    let update_applied = timeout_update_applied.clone();
     jobs.run_with_timeout(
         "logging.timeout",
         Duration::from_millis(5),
-        |token| loop {
-            token.check()?;
-            thread::sleep(Duration::from_millis(1));
+        move |token| {
+            token.update(move |_| update_applied.store(true, Ordering::Release));
+            loop {
+                token.check()?;
+                thread::sleep(Duration::from_millis(1));
+            }
         },
         done("timeout"),
     );
+    let timeout_cancelled = lock_unpoisoned(&jobs.active)["logging.timeout"]
+        .cancelled
+        .clone();
+    let wait = Instant::now();
+    while !timeout_cancelled.load(Ordering::Acquire) {
+        assert!(
+            wait.elapsed() < Duration::from_secs(3),
+            "未运行界面回调时超时任务也必须收到取消"
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(jobs.busy(), "超时结果应仍等待界面线程交付");
     settle(&jobs);
+    assert!(!timeout_update_applied.load(Ordering::Acquire));
     let mut rejected = jobs.clone();
     rejected.queue = Arc::new(Semaphore::new(0));
     rejected.run("logging.queue", |_| Ok(()), done("queue"));
@@ -439,6 +500,23 @@ pub(crate) fn verify_logging_lifecycle(app: &AppWindow, runtime: &Handle) {
         |_, _: Result<(), Issue>| panic!("关闭任务不得交付结果"),
     );
     jobs.shutdown();
+    let future_state = Arc::new(());
+    let retained = future_state.clone();
+    jobs.spawn(async move {
+        std::future::pending::<()>().await;
+        drop(retained);
+    });
+    assert_eq!(Arc::strong_count(&future_state), 1);
+    jobs.run(
+        "logging.after_shutdown",
+        |_| panic!("关闭后不得启动新任务"),
+        |_, _: Result<(), Issue>| panic!("关闭后不得交付新任务结果"),
+    );
+    assert!(!jobs.busy());
+    jobs.on_files("logging.after_shutdown", |_, _| {
+        panic!("关闭后不得重新挂接文件回调")
+    });
+    assert!(!jobs.dispatch(app, "logging.after_shutdown", vec![]));
     let path = paths.logs.join("CasureaTools.log");
     let wait = Instant::now();
     let text = loop {

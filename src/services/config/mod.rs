@@ -4,7 +4,6 @@ use crate::platform::hotkey::Hotkey;
 use crate::services::hotkeys::HotkeyAction;
 use chrono::FixedOffset;
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 
@@ -15,6 +14,7 @@ pub use file_share::{FileShareSettings, SharedPath, SharedPathKind};
 pub use tools::*;
 
 const VERSION: i64 = 1;
+const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -249,8 +249,7 @@ enum ConfigFile {
 }
 
 fn read_table(paths: &Paths) -> io::Result<ConfigFile> {
-    paths.check_file(&paths.config)?;
-    let bytes = match fs::read(&paths.config) {
+    let bytes = match paths.read_limited(&paths.config, MAX_CONFIG_BYTES) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(ConfigFile::Missing),
         Err(e) => return Err(e),
@@ -424,6 +423,12 @@ impl Config {
 
     fn write(&self, paths: &Paths) -> io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
+        if text.len() as u64 > MAX_CONFIG_BYTES {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                default_text("startup.file_too_large"),
+            ));
+        }
         paths.check_file(&paths.config)?;
         let mut staging = tempfile::NamedTempFile::new_in(&paths.data)?;
         staging.write_all(text.as_bytes())?;

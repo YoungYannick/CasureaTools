@@ -11,9 +11,11 @@ impl<T: Clone> Index<T> {
         let mut terms = BTreeSet::new();
         for candidate in candidates {
             let full = normalize(candidate);
-            if full.is_empty() || !terms.insert(full) {
+            if full.is_empty() {
                 continue;
             }
+            // 同一归一化文本可能有不同分词，缩写仍需逐个收集
+            terms.insert(full);
             let pinyin = crate::platform::pinyin::romanize(candidate);
             if let Some(text) = &pinyin {
                 terms.insert(normalize(text));
@@ -133,5 +135,15 @@ mod tests {
         assert_eq!(index.search(""), ["z", "a", "c", "b", "d"]);
         assert_eq!(index.search("tb"), ["b"]);
         assert!(index.search("xyz").is_empty());
+    }
+
+    #[test]
+    fn normalized_aliases_keep_their_word_initials() {
+        let mut index = Index::default();
+        index.add("toolbox", ["toolbox", "tool box"]);
+        index.add("toolmenu", ["tool menu", "toolmenu"]);
+        assert_eq!(index.search("tb"), ["toolbox"]);
+        assert_eq!(index.search("tm"), ["toolmenu"]);
+        assert_eq!(index.search("toolbox"), ["toolbox"]);
     }
 }

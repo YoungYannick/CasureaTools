@@ -1,6 +1,7 @@
 use super::*;
 use crate::services::locale::default_locale;
 use crate::services::path_service::fixture;
+use std::fs;
 
 #[test]
 fn first_launch_and_preferences_round_trip() {
@@ -429,6 +430,75 @@ fn corrupted_config_keeps_exact_backup_before_reset() {
         assert_eq!(fs::read(path).unwrap(), original);
         assert_eq!(Config::load(&paths).unwrap().0, Config::default());
     }
+}
+
+#[test]
+fn oversized_config_is_preserved_without_recovery_or_overwrite() {
+    let (_dir, paths) = fixture();
+    fs::File::create(&paths.config)
+        .unwrap()
+        .set_len(MAX_CONFIG_BYTES + 1)
+        .unwrap();
+
+    assert_eq!(
+        Config::load(&paths).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(
+        Config::default().save(&paths).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(
+        fs::metadata(&paths.config).unwrap().len(),
+        MAX_CONFIG_BYTES + 1
+    );
+    assert!(fs::read_dir(&paths.data).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".toml.bak")
+    }));
+}
+
+#[test]
+fn serialized_config_limit_counts_escape_bytes_and_preserves_files() {
+    let (_dir, paths) = fixture();
+    let mut config = Config {
+        locale: "\u{0001}".repeat(MAX_CONFIG_BYTES as usize / 12),
+        ..Config::default()
+    };
+    let serialized = toml::to_string_pretty(&config).unwrap();
+    assert!((serialized.len() as u64) < MAX_CONFIG_BYTES);
+    config
+        .locale
+        .push_str(&"a".repeat(MAX_CONFIG_BYTES as usize - serialized.len()));
+    assert_eq!(
+        toml::to_string_pretty(&config).unwrap().len() as u64,
+        MAX_CONFIG_BYTES
+    );
+
+    let mut oversized = config.clone();
+    oversized.locale.push('界');
+    assert!((oversized.locale.len() as u64) < MAX_CONFIG_BYTES);
+    assert_eq!(
+        toml::to_string_pretty(&oversized).unwrap().len() as u64,
+        MAX_CONFIG_BYTES + 3
+    );
+    let error = oversized.save(&paths).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidInput);
+    assert_eq!(error.to_string(), default_text("startup.file_too_large"));
+    assert!(!paths.config.exists());
+
+    config.save(&paths).unwrap();
+    let original = fs::read(&paths.config).unwrap();
+    assert_eq!(original.len() as u64, MAX_CONFIG_BYTES);
+    assert_eq!(Config::load(&paths).unwrap().0, config);
+    assert_eq!(
+        oversized.save(&paths).unwrap_err().kind(),
+        ErrorKind::InvalidInput
+    );
+    assert_eq!(fs::read(&paths.config).unwrap(), original);
 }
 
 #[test]

@@ -1,9 +1,9 @@
 use crate::platform::hotkey::{Hotkey, HotkeyError, Modifiers};
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
@@ -14,8 +14,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE,
-    MSG, PostMessageW, PostQuitMessage, RegisterClassExW, TranslateMessage, UnregisterClassW,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_HOTKEY, WNDCLASSEXW,
+    MSG, PostMessageW, RegisterClassExW, TranslateMessage, UnregisterClassW, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_APP, WM_HOTKEY, WNDCLASSEXW,
 };
 use windows::core::{HRESULT, PCWSTR};
 
@@ -27,7 +27,8 @@ enum Command {
     Register {
         action: u32,
         hotkey: Hotkey,
-        reply: SyncSender<Result<(), HotkeyError>>,
+        request: Arc<Registration>,
+        reply: SyncSender<()>,
     },
     Unregister {
         action: u32,
@@ -36,6 +37,55 @@ enum Command {
     Shutdown {
         reply: SyncSender<()>,
     },
+}
+
+#[derive(Default)]
+enum RegistrationState {
+    #[default]
+    Pending,
+    Cancelled,
+    Completed(Result<(), HotkeyError>),
+}
+
+#[derive(Default)]
+struct Registration(Mutex<RegistrationState>);
+
+impl Registration {
+    fn pending(&self) -> bool {
+        matches!(
+            *self
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            RegistrationState::Pending
+        )
+    }
+
+    fn complete(&self, result: Result<(), HotkeyError>) -> bool {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if matches!(*state, RegistrationState::Pending) {
+            *state = RegistrationState::Completed(result);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn finish(&self) -> Result<(), HotkeyError> {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let RegistrationState::Completed(result) = *state {
+            result
+        } else {
+            *state = RegistrationState::Cancelled;
+            Err(HotkeyError::Failed)
+        }
+    }
 }
 
 pub(crate) struct Hotkeys {
@@ -49,7 +99,7 @@ impl Hotkeys {
         on_trigger: impl Fn(u32) + Send + Sync + 'static,
     ) -> Result<Self, HotkeyError> {
         let (sender, receiver) = mpsc::channel();
-        let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
+        let (ready_sender, ready_receiver) = mpsc::sync_channel(0);
         let thread = thread::Builder::new()
             .name("casurea-hotkeys".into())
             .spawn(move || run_loop(receiver, ready_sender, on_trigger))
@@ -57,11 +107,12 @@ impl Hotkeys {
         let window = match ready_receiver.recv_timeout(REPLY_TIMEOUT) {
             Ok(Ok(window)) => window,
             Ok(Err(error)) => {
-                let _ = thread.join();
+                join_finished(thread);
                 return Err(error);
             }
             Err(_) => {
-                let _ = thread.join();
+                drop(ready_receiver);
+                join_finished(thread);
                 return Err(HotkeyError::Failed);
             }
         };
@@ -73,15 +124,21 @@ impl Hotkeys {
     }
 
     pub(crate) fn register(&self, action: u32, hotkey: Hotkey) -> Result<(), HotkeyError> {
+        let request = Arc::new(Registration::default());
         let (reply, response) = mpsc::sync_channel(1);
-        self.send(Command::Register {
-            action,
-            hotkey,
-            reply,
-        })?;
-        response
-            .recv_timeout(REPLY_TIMEOUT)
-            .unwrap_or(Err(HotkeyError::Failed))
+        if self
+            .send(Command::Register {
+                action,
+                hotkey,
+                request: request.clone(),
+                reply,
+            })
+            .is_ok()
+        {
+            let _ = response.recv_timeout(REPLY_TIMEOUT);
+        }
+        // 超时与完成在同一状态上交接，迟到的注册会撤回新组合并保留旧绑定
+        request.finish()
     }
 
     pub(crate) fn unregister(&self, action: u32) {
@@ -92,18 +149,19 @@ impl Hotkeys {
     }
 
     pub(crate) fn shutdown(&self) {
-        let (reply, response) = mpsc::sync_channel(1);
-        if self.send(Command::Shutdown { reply }).is_ok() {
-            let _ = response.recv_timeout(REPLY_TIMEOUT);
-        }
-        if let Some(thread) = self
+        let Some(thread) = self
             .thread
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take()
-        {
-            let _ = thread.join();
+        else {
+            return;
+        };
+        let (reply, response) = mpsc::sync_channel(1);
+        if self.send(Command::Shutdown { reply }).is_ok() {
+            let _ = response.recv_timeout(REPLY_TIMEOUT);
         }
+        join_finished(thread);
     }
 
     fn send(&self, command: Command) -> Result<(), HotkeyError> {
@@ -112,6 +170,13 @@ impl Hotkeys {
         // SAFETY: 窗口句柄由快捷键线程创建并保持存活，只投递唤醒消息
         unsafe { PostMessageW(Some(window), WM_APP, WPARAM(0), LPARAM(0)) }
             .map_err(|_| HotkeyError::Failed)
+    }
+}
+
+fn join_finished(thread: JoinHandle<()>) {
+    // Win32 调用或触发回调可能尚未返回，超时后不能在界面线程无限等待
+    if thread.is_finished() {
+        let _ = thread.join();
     }
 }
 
@@ -180,57 +245,63 @@ fn run_loop(
             return;
         }
     };
-    let _ = ready.send(Ok(window.0 as isize));
     let mut slots: HashMap<i32, (u32, Hotkey)> = HashMap::new();
     let mut next_slot = 1i32;
-    loop {
-        let mut message = MSG::default();
-        // SAFETY: message 是有效可写结构，读取当前线程消息队列
-        let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
-        if result.0 <= 0 {
-            break;
-        }
-        if message.message == WM_HOTKEY {
-            let slot = message.wParam.0 as i32;
-            if let Some((action, _)) = slots.get(&slot) {
-                on_trigger(*action);
+    let mut shutdown_reply = None;
+    // 零容量握手失败代表启动方已超时，直接释放窗口而不进入消息循环
+    if ready.send(Ok(window.0 as isize)).is_ok() {
+        'messages: loop {
+            let mut message = MSG::default();
+            // SAFETY: message 是有效可写结构，读取当前线程消息队列
+            let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
+            if result.0 <= 0 {
+                break;
             }
-            continue;
-        }
-        if message.message == WM_APP {
-            while let Ok(command) = receiver.try_recv() {
-                match command {
-                    Command::Register {
-                        action,
-                        hotkey,
-                        reply,
-                    } => {
-                        let result =
-                            register_action(window, &mut slots, &mut next_slot, action, hotkey);
-                        let _ = reply.send(result);
-                    }
-                    Command::Unregister { action, reply } => {
-                        unregister_action(window, &mut slots, action);
-                        let _ = reply.send(());
-                    }
-                    Command::Shutdown { reply } => {
-                        for slot in slots.keys() {
-                            // SAFETY: slot 由本线程注册，窗口句柄有效
-                            let _ = unsafe { UnregisterHotKey(Some(window), *slot) };
+            if message.message == WM_HOTKEY {
+                let slot = message.wParam.0 as i32;
+                if let Some((action, _)) = slots.get(&slot) {
+                    on_trigger(*action);
+                }
+                continue;
+            }
+            if message.message == WM_APP {
+                while let Ok(command) = receiver.try_recv() {
+                    match command {
+                        Command::Register {
+                            action,
+                            hotkey,
+                            request,
+                            reply,
+                        } => {
+                            if request.pending() {
+                                register_action(
+                                    window,
+                                    &mut slots,
+                                    &mut next_slot,
+                                    action,
+                                    hotkey,
+                                    |result| request.complete(result),
+                                );
+                            }
+                            let _ = reply.send(());
                         }
-                        slots.clear();
-                        let _ = reply.send(());
-                        // SAFETY: 退出本线程消息循环
-                        unsafe { PostQuitMessage(0) };
+                        Command::Unregister { action, reply } => {
+                            unregister_action(window, &mut slots, action);
+                            let _ = reply.send(());
+                        }
+                        Command::Shutdown { reply } => {
+                            shutdown_reply = Some(reply);
+                            break 'messages;
+                        }
                     }
                 }
+                continue;
             }
-            continue;
-        }
-        // SAFETY: 消息来自本线程窗口队列
-        unsafe {
-            let _ = TranslateMessage(&message);
-            DispatchMessageW(&message);
+            // SAFETY: 消息来自本线程窗口队列
+            unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
         }
     }
     for slot in slots.keys() {
@@ -242,6 +313,9 @@ fn run_loop(
         let _ = DestroyWindow(window);
         let _ = UnregisterClassW(PCWSTR(class_name.as_ptr()), Some(instance));
     }
+    if let Some(reply) = shutdown_reply {
+        let _ = reply.send(());
+    }
 }
 
 fn register_action(
@@ -250,7 +324,8 @@ fn register_action(
     next_slot: &mut i32,
     action: u32,
     hotkey: Hotkey,
-) -> Result<(), HotkeyError> {
+    complete: impl FnOnce(Result<(), HotkeyError>) -> bool,
+) {
     let existing = slots
         .iter()
         .find(|(_, (owner, _))| *owner == action)
@@ -258,7 +333,8 @@ fn register_action(
     if let Some((_, current)) = existing
         && current == hotkey
     {
-        return Ok(());
+        complete(Ok(()));
+        return;
     }
     let slot = loop {
         let candidate = *next_slot;
@@ -276,13 +352,19 @@ fn register_action(
             hotkey.key.virtual_key(),
         )
     } {
-        return Err(
+        complete(Err(
             if error.code() == HRESULT::from_win32(ERROR_HOTKEY_ALREADY_REGISTERED) {
                 HotkeyError::Conflict
             } else {
                 HotkeyError::Failed
             },
-        );
+        ));
+        return;
+    }
+    if !complete(Ok(())) {
+        // SAFETY: 新槽位刚由本线程注册，请求超时后撤销，旧槽位尚未更改
+        let _ = unsafe { UnregisterHotKey(Some(window), slot) };
+        return;
     }
     if let Some((old_slot, _)) = existing {
         // SAFETY: 新组合注册成功后再注销旧组合，失败时旧绑定保持不变
@@ -290,7 +372,6 @@ fn register_action(
         slots.remove(&old_slot);
     }
     slots.insert(slot, (action, hotkey));
-    Ok(())
 }
 
 fn unregister_action(window: HWND, slots: &mut HashMap<i32, (u32, Hotkey)>, action: u32) {
@@ -330,4 +411,68 @@ unsafe extern "system" fn window_proc(
 ) -> LRESULT {
     // SAFETY: 消息只来自本线程创建的消息窗口，交给系统默认过程处理
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_registration_cannot_commit_after_timeout() {
+        let request = Registration::default();
+        assert!(request.pending());
+        assert_eq!(request.finish(), Err(HotkeyError::Failed));
+        assert!(!request.pending());
+        assert!(!request.complete(Ok(())));
+        assert_eq!(request.finish(), Err(HotkeyError::Failed));
+    }
+
+    #[test]
+    fn completed_registration_remains_visible_when_reply_is_missed() {
+        for result in [Ok(()), Err(HotkeyError::Conflict)] {
+            let request = Registration::default();
+            assert!(request.complete(result));
+            assert_eq!(request.finish(), result);
+        }
+    }
+
+    #[test]
+    fn abandoned_startup_releases_the_message_thread() {
+        let (_sender, receiver) = mpsc::channel();
+        let (ready, response) = mpsc::sync_channel(0);
+        drop(response);
+        let (done, finished) = mpsc::sync_channel(1);
+        let thread = thread::spawn(move || {
+            run_loop(receiver, ready, |_| {});
+            let _ = done.send(());
+        });
+        let result = finished.recv_timeout(REPLY_TIMEOUT);
+        if result.is_ok() {
+            let _ = thread.join();
+        }
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn shutdown_does_not_join_an_unresponsive_worker() {
+        let (release, wait) = mpsc::sync_channel(1);
+        let worker = thread::spawn(move || {
+            let _ = wait.recv();
+        });
+        let (sender, _receiver) = mpsc::channel();
+        let hotkeys = Hotkeys {
+            window: isize::MAX,
+            sender,
+            thread: Mutex::new(Some(worker)),
+        };
+        let (done, finished) = mpsc::sync_channel(1);
+        let shutdown = thread::spawn(move || {
+            hotkeys.shutdown();
+            let _ = done.send(());
+        });
+        let result = finished.recv_timeout(REPLY_TIMEOUT + Duration::from_secs(1));
+        let _ = release.send(());
+        let _ = shutdown.join();
+        assert!(result.is_ok());
+    }
 }
