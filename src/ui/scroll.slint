@@ -1,0 +1,133 @@
+import { Theme } from "theme.slint";
+
+// 窄轨道覆盖内容边缘，列表背景保持完整宽度
+component ScrollBar inherits Rectangle {
+    in property <bool> horizontal;
+    in property <bool> enabled: true;
+    in property <length> content-size;
+    in property <length> page-size;
+    in property <length> value;
+    callback scrolled(length);
+    private property <length> maximum: max(0px, root.content-size - root.page-size);
+    private property <length> track-size: max(0px, (root.horizontal ? root.width : root.height) - 4px);
+    private property <length> thumb-size: min(root.track-size, max(24px, root.track-size * root.page-size / max(1px, root.content-size)));
+    private property <length> travel: max(0px, root.track-size - root.thumb-size);
+    private property <length> thumb-position: 2px + root.travel * clamp(-root.value / max(1px, root.maximum), 0, 1);
+    private property <length> thickness: pointer.has-hover || pointer.pressed ? 4px : 2px;
+    private property <length> pressed-position;
+    private property <length> pressed-value;
+    private property <length> pressed-maximum;
+    private property <length> pressed-travel;
+    animate thickness { duration: Theme.motion-fast; easing: ease-in-out; }
+    clip: true;
+    Rectangle {
+        x: root.horizontal ? root.thumb-position : (parent.width - self.width) / 2;
+        y: root.horizontal ? (parent.height - self.height) / 2 : root.thumb-position;
+        width: root.horizontal ? root.thumb-size : root.thickness;
+        height: root.horizontal ? root.thickness : root.thumb-size;
+        border-radius: root.thickness / 2;
+        background: root.enabled ? Theme.control : Theme.disabled;
+    }
+    pointer := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: default;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                let position = root.horizontal ? self.mouse-x : self.mouse-y;
+                let next = position < root.thumb-position || position > root.thumb-position + root.thumb-size
+                    ? -clamp((position - 2px - root.thumb-size / 2) / max(1px, root.travel), 0, 1) * root.maximum
+                    : root.value;
+                if (next != root.value) { root.scrolled(next); }
+                root.pressed-position = position;
+                root.pressed-value = next;
+                root.pressed-maximum = root.maximum;
+                root.pressed-travel = root.travel;
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                let position = root.horizontal ? self.mouse-x : self.mouse-y;
+                // 虚拟列表修正高度或窗口缩放时重新锚定，避免拖动跳位
+                if (root.pressed-maximum != root.maximum || root.pressed-travel != root.travel) {
+                    root.pressed-position = position;
+                    root.pressed-value = root.value;
+                    root.pressed-maximum = root.maximum;
+                    root.pressed-travel = root.travel;
+                }
+                root.scrolled(clamp(root.pressed-value - (position - root.pressed-position) * root.maximum / max(1px, root.travel), -root.maximum, 0px));
+            }
+        }
+        scroll-event(event) => {
+            let horizontal-delta = event.modifiers.shift ? event.delta-y : event.delta-x;
+            let vertical-delta = event.modifiers.shift ? event.delta-x : event.delta-y;
+            let delta = root.horizontal ? horizontal-delta : vertical-delta;
+            let next = clamp(root.value + delta, -root.maximum, 0px);
+            if (next == root.value) { return reject; }
+            root.scrolled(next);
+            return accept;
+        }
+    }
+}
+
+component ScrollFrame inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> mouse-drag-pan-enabled: false;
+    in property <ScrollBarPolicy> vertical-scrollbar-policy: as-needed;
+    in property <ScrollBarPolicy> horizontal-scrollbar-policy: as-needed;
+    out property <length> visible-width <=> viewport.width;
+    out property <length> visible-height <=> viewport.height;
+    in-out property <length> content-width <=> viewport.content-width;
+    in-out property <length> content-height <=> viewport.content-height;
+    in-out property <length> content-x <=> viewport.content-x;
+    in-out property <length> content-y <=> viewport.content-y;
+    callback scrolled();
+    private property <bool> vertical-bar-visible: root.vertical-scrollbar-policy == always-on || (root.vertical-scrollbar-policy == as-needed && root.content-height > root.visible-height);
+    private property <bool> horizontal-bar-visible: root.horizontal-scrollbar-policy == always-on || (root.horizontal-scrollbar-policy == as-needed && root.content-width > root.visible-width);
+    min-width: 50px;
+    min-height: 50px;
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    preferred-width: 100%;
+    preferred-height: 100%;
+    viewport := Flickable {
+        width: parent.width; height: parent.height;
+        mouse-drag-pan-enabled: root.mouse-drag-pan-enabled;
+        flicked => { root.scrolled(); }
+        @children
+    }
+    ScrollBar {
+        z: 1;
+        visible: root.vertical-bar-visible;
+        enabled: root.enabled;
+        x: parent.width - self.width;
+        width: 6px;
+        height: max(0px, parent.height - (root.horizontal-bar-visible ? 6px : 0px));
+        content-size: root.content-height;
+        page-size: root.visible-height;
+        value: root.content-y;
+        scrolled(value) => { root.content-y = value; root.scrolled(); }
+    }
+    ScrollBar {
+        z: 1;
+        visible: root.horizontal-bar-visible;
+        enabled: root.enabled;
+        horizontal: true;
+        y: parent.height - self.height;
+        height: 6px;
+        width: max(0px, parent.width - (root.vertical-bar-visible ? 6px : 0px));
+        content-size: root.content-width;
+        page-size: root.visible-width;
+        value: root.content-x;
+        scrolled(value) => { root.content-x = value; root.scrolled(); }
+    }
+}
+
+export component ScrollView inherits ScrollFrame {}
+
+// 保留 Slint 编译器按 ListView 名称与滚动属性识别的行虚拟化
+export component ListView inherits ScrollFrame {
+    accessible-role: list;
+    accessible-orientation: vertical;
+    // 由 Slint 编译器生成对虚拟行的定位
+    public function ensure-row-visible(row: int, behavior: ScrollBehavior) {}
+}

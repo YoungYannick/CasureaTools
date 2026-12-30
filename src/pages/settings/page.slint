@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView } from "../../ui/scroll.slint";
 import { ThemeMode } from "../../ui/models.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { Action, Button, HoverText, Label, Surface, Switch, Panel, Select } from "../../ui/controls.slint";
@@ -62,7 +62,7 @@ export component SettingsPage inherits Rectangle {
         }
         scroll := ScrollView {
             vertical-stretch: 1;
-            content-width: max(0px, self.visible-width - 14px);
+            content-width: self.visible-width;
             content-height: panels.preferred-height;
             horizontal-scrollbar-policy: always-off;
             panels := VerticalLayout {

@@ -1,4 +1,3 @@
-import { AboutSlint } from "std-widgets.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { HoverText, Label, Surface, Panel } from "../../ui/controls.slint";
 import { ToolHeader } from "../../ui/toolkit.slint";
@@ -64,16 +63,6 @@ export component AboutPage inherits Rectangle {
             title: I18n.t("about.changelog");
             vertical-stretch: 1;
             AboutMarkdownView { vertical-stretch: 1; }
-        }
-        Rectangle {
-            height: attribution.min-height;
-            clip: true;
-            attribution := AboutSlint {
-                width: 132px;
-                height: self.min-height;
-                x: parent.width - self.width;
-                y: (parent.height - self.height) / 2;
-            }
         }
     }
 }

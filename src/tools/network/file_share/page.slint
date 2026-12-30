@@ -1,4 +1,4 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView, ScrollView } from "../../../ui/scroll.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Action, Button, Check, Field, HoverText, IconButton, Label, ModalBackdrop, Presence, Select, Surface } from "../../../ui/controls.slint";
 import { Icons } from "../../../ui/icons.slint";
@@ -858,7 +858,7 @@ export component FileSharePage inherits Rectangle {
                     content-height: detail-list.preferred-height;
                     horizontal-scrollbar-policy: always-off;
                     detail-list := VerticalLayout {
-                        width: detail-scroll.visible-width - 18px;
+                        width: detail-scroll.visible-width;
                         height: self.preferred-height;
                         padding-top: 8px;
                         padding-bottom: 12px;

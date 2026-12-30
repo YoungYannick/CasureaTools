@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView } from "../../ui/scroll.slint";
 import { Action, Button, Check, Collapse, Field, HoverText, IconButton, Label, Select } from "../../ui/controls.slint";
 import { I18n, Theme } from "../../ui/theme.slint";
 import { ToolHeader, Tools } from "../../ui/toolkit.slint";
@@ -142,7 +142,7 @@ component FileQueue inherits Rectangle {
         HorizontalLayout {
             height: 28px;
             padding-left: 9px;
-            padding-right: 38px;
+            padding-right: 37px;
             spacing: 8px;
             Label { text: I18n.t("image.file"); font-size: Theme.type-caption; color: Theme.muted; horizontal-stretch: 1; }
             Label { width: 126px; text: I18n.t("image.size"); font-size: Theme.type-caption; color: Theme.muted; horizontal-alignment: right; }
@@ -150,8 +150,7 @@ component FileQueue inherits Rectangle {
         Rectangle { height: 1px; background: Theme.divider; }
         queue := ScrollView {
             vertical-stretch: 1;
-            // 为覆盖式垂直滚动条留出空间，避免遮住每行末尾的删除按钮
-            content-width: max(0px, self.visible-width - 14px);
+            content-width: self.visible-width;
             content-height: root.session.rows.length * root.row-height;
             horizontal-scrollbar-policy: always-off;
             for row[index] in root.session.rows: Rectangle {
@@ -259,7 +258,7 @@ component ImageParameters inherits Rectangle {
         content-height: controls.preferred-height;
         horizontal-scrollbar-policy: always-off;
         controls := VerticalLayout {
-            width: scroll.visible-width - 6px;
+            width: scroll.visible-width;
             spacing: 0px;
             padding-bottom: 10px;
             OptionHeading { text: I18n.t("image.encoding"); }

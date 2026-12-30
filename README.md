@@ -491,6 +491,7 @@ CasureaTools/
 │   │   ├── markdown.slint          公共 Markdown 显示模型与只读排版
 │   │   ├── models.slint            界面数据类型
 │   │   ├── safe_triangle.slint     菜单安全三角与悬停停留判定
+│   │   ├── scroll.slint            公共窄滚动条与保留虚拟化的滚动容器
 │   │   ├── search.slint            搜索浮层
 │   │   ├── sidebar.slint           侧边栏
 │   │   ├── theme.slint             主题色、动效时长和翻译绑定
@@ -515,7 +516,7 @@ CasureaTools/
 │   │   ├── radix.rs                进制转换交互与复制检查
 │   │   ├── regex.rs                正则匹配、标志、错误与布局检查
 │   │   ├── scroll.rs               双栏滚动和行号对齐检查
-│   │   ├── sidebar.rs              侧栏与下拉框箭头动画检查
+│   │   ├── sidebar.rs              侧栏宽度、滚动与下拉框箭头动画检查
 │   │   ├── sixth.rs                GZip、假文交互与多主题布局检查
 │   │   ├── ssh.rs                  SSH 生成、私钥遮挡、偏好恢复与布局检查
 │   │   ├── strings.rs              字符串事务、统计与分布交互检查

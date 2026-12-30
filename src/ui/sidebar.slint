@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView } from "scroll.slint";
 import { NavPage, NavGroup } from "models.slint";
 import { Icons, Icon, QrIcon, Chevron } from "icons.slint";
 import { Action, IconButton, Label, PopupSurface, Surface } from "controls.slint";
@@ -9,7 +9,6 @@ global SidebarMetrics {
     out property <length> expanded-width: 236px;
     out property <length> collapsed-width: 56px;
     out property <length> inset: 8px;
-    out property <length> scroll-gutter: 12px;
     out property <length> icon-column: collapsed-width - 2 * inset;
 }
 
@@ -224,7 +223,6 @@ export component Sidebar inherits Rectangle {
     callback open-search();
     callback navigate(NavPage);
     callback preferences();
-    private property <length> scroll-gutter: clamp(self.width - SidebarMetrics.collapsed-width, 0px, SidebarMetrics.scroll-gutter);
     width: collapsed ? SidebarMetrics.collapsed-width : SidebarMetrics.expanded-width;
     background: Theme.sidebar;
     animate width { duration: Theme.sidebar-duration; easing: ease-in-out; }
@@ -262,9 +260,8 @@ export component Sidebar inherits Rectangle {
             horizontal-scrollbar-policy: always-off;
             content-height: categories.preferred-height;
             categories := VerticalLayout {
-                // 为滚动条保留独立空间，伸缩时保留完整的图标列
                 x: 0px;
-                width: max(0px, scroll.visible-width - root.scroll-gutter);
+                width: scroll.visible-width;
                 height: self.preferred-height;
                 spacing: 4px;
                 for category in root.groups: Category {
