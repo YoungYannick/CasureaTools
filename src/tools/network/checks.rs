@@ -75,6 +75,13 @@ pub(crate) fn verify_logging_lifecycle(runtime: &Handle) {
     settle(&jobs);
     assert_eq!(read_log().matches("connections.snapshot.failed").count(), 2);
     connections.invoke_clear();
+    connections.invoke_refresh();
+    assert!(connections.get_busy());
+    connections.invoke_leave();
+    assert!(!connections.get_busy());
+    settle(&jobs);
+    assert!(connections.get_message().is_empty());
+    assert_eq!(read_log().matches("connections.snapshot.failed").count(), 2);
 
     proxy_check::install(&app, &jobs);
     let proxy = app.global::<ProxyCheck>();

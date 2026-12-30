@@ -79,6 +79,9 @@ component Section inherits Panel {
 }
 
 export component WindowInspectorPage inherits Rectangle {
+    changed visible => {
+        if !root.visible && WindowInspector.picking { WindowInspector.cancel-or-clear(); }
+    }
     private property <string> status: WindowInspector.message == "" ? "" : I18n.t(WindowInspector.message);
     VerticalLayout {
         spacing: 8px;

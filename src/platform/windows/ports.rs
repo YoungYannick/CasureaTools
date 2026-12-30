@@ -255,7 +255,6 @@ pub(crate) fn connections() -> Result<(Vec<LocalPort>, bool), ()> {
     collect(TCP_TABLE_OWNER_PID_ALL)
 }
 
-// 返回值中的布尔值标记是否缺少部分协议或地址族的端口表
 fn collect(class: TCP_TABLE_CLASS) -> Result<(Vec<LocalPort>, bool), ()> {
     // SAFETY: 函数不接收指针参数，直接返回当前系统时间
     let snapshot = timestamp(unsafe { GetSystemTimeAsFileTime() });
@@ -274,7 +273,10 @@ fn collect(class: TCP_TABLE_CLASS) -> Result<(Vec<LocalPort>, bool), ()> {
     let services = if class == TCP_TABLE_OWNER_PID_LISTENER {
         entries.sort_unstable_by_key(|e| (e.address.port(), e.tcp.is_none(), e.address, e.pid));
         entries.dedup();
-        services().unwrap_or_default()
+        services().unwrap_or_else(|| {
+            missing += 1;
+            HashMap::new()
+        })
     } else {
         entries.sort_unstable_by_key(|e| (e.pid, e.tcp.is_none(), e.address, e.remote));
         HashMap::new()

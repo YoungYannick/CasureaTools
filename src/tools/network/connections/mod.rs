@@ -172,7 +172,13 @@ pub(crate) fn install_with(
             },
         );
     });
+    let weak = app.as_weak();
+    let pool = jobs.clone();
     ui.on_leave(move || {
         pending.take();
+        pool.cancel(TASK);
+        if let Some(app) = weak.upgrade() {
+            app.global::<Connections>().set_busy(false);
+        }
     });
 }

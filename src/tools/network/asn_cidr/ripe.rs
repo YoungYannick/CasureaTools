@@ -13,7 +13,37 @@ struct Response<T> {
 #[derive(Deserialize)]
 struct Announcements {
     resource: Resource,
+    #[serde(deserialize_with = "bounded_prefixes")]
     prefixes: Vec<Prefix>,
+}
+
+fn bounded_prefixes<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Prefix>, D::Error> {
+    struct PrefixList;
+
+    impl<'de> serde::de::Visitor<'de> for PrefixList {
+        type Value = Vec<Prefix>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("RIPEstat 前缀数组")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut prefixes = Vec::new();
+            while let Some(prefix) = seq.next_element()? {
+                prefixes.push(prefix);
+                if prefixes.len() > MAX_LINES {
+                    while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                    break;
+                }
+            }
+            Ok(prefixes)
+        }
+    }
+
+    input.deserialize_seq(PrefixList)
 }
 
 #[derive(Deserialize)]
@@ -134,6 +164,24 @@ pub(super) fn query(asn: &str, token: &Token) -> Result<Routes, Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_prefix_allocations_and_rejects_excess_without_truncation() {
+        let mut body = String::from(r#"{"status":"ok","data":{"resource":64500,"prefixes":["#);
+        body.push_str(&r#"{"prefix":"::1/128"},"#.repeat(MAX_LINES + 1));
+        body.push_str(r#"{"prefix":"::2/128"}]}}"#);
+        assert_eq!(
+            decode::<Announcements>(body.as_bytes())
+                .unwrap()
+                .prefixes
+                .len(),
+            MAX_LINES + 1
+        );
+        assert_eq!(
+            parse(64500, body.as_bytes(), None).err().unwrap().key,
+            "asn.oversize"
+        );
+    }
 
     #[test]
     fn rejects_mismatched_asns_and_preserves_results_without_holder() {

@@ -147,7 +147,7 @@ export component AsnPage inherits Rectangle {
             title: I18n.t(AsnCidr.asn == "" ? "asn.list" : "asn.routes");
             text <=> AsnCidr.input;
             edited(_) => { AsnCidr.reset(false); }
-            loaded => { if AsnCidr.input != "" { AsnCidr.run(); } }
+            loaded => { AsnCidr.reset(false); if AsnCidr.input != "" { AsnCidr.run(); } }
         }
         Surface {
             height: 38px;

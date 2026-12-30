@@ -58,6 +58,7 @@ pub(crate) enum TerminateError {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WindowInfo {
+    pub identity: (u32, u32, usize),
     pub handle: String,
     pub title: String,
     pub class_name: String,

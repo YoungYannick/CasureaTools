@@ -21,7 +21,7 @@ use windows::Win32::{
     },
     UI::{
         Input::KeyboardAndMouse::{
-            GetAsyncKeyState, ReleaseCapture, SetCapture, VK_ESCAPE, VK_LBUTTON,
+            GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture, VK_ESCAPE, VK_LBUTTON,
         },
         WindowsAndMessaging::{
             GA_ROOT, GA_ROOTOWNER, GCL_HMODULE, GCW_ATOM, GWL_EXSTYLE, GWL_STYLE, GWLP_HINSTANCE,
@@ -34,6 +34,7 @@ use windows::Win32::{
 use windows::core::{Owned, PWSTR};
 
 pub(crate) struct WindowPicker {
+    capture: Option<HWND>,
     highlight: Option<(HWND, RECT)>,
 }
 
@@ -54,18 +55,28 @@ impl WindowPicker {
         // SAFETY: 已确认 own 是有效窗口句柄，捕获会在对应选择器结束时释放
         unsafe {
             SetCapture(own);
+            if GetCapture() != own {
+                return Err("window_info.capture");
+            }
         }
-        Ok(Self { highlight: None })
+        Ok(Self {
+            capture: Some(own),
+            highlight: None,
+        })
     }
 
     pub fn poll(&mut self, top_only: bool) -> PickResult {
-        if key_down(VK_ESCAPE) {
+        let pressed = key_down(VK_LBUTTON);
+        let current = unsafe { GetCapture() };
+        if key_down(VK_ESCAPE)
+            || (Some(current) != self.capture && (pressed || !current.0.is_null()))
+        {
             self.cancel();
             return PickResult::Cancelled;
         }
         let target = cursor_target(top_only);
         self.highlight(target);
-        if key_down(VK_LBUTTON) {
+        if pressed {
             return PickResult::Picking;
         }
         let target = target.map(|hwnd| hwnd.0 as usize);
@@ -100,8 +111,12 @@ impl WindowPicker {
             draw_focus(&rect);
         }
         // SAFETY: 捕获由对应 WindowPicker 启动，释放操作在结束路径中只执行一次
-        unsafe {
-            let _ = ReleaseCapture();
+        if let Some(own) = self.capture.take() {
+            unsafe {
+                if GetCapture() == own {
+                    let _ = ReleaseCapture();
+                }
+            }
         }
     }
 }
@@ -212,8 +227,7 @@ fn bracket_values(values: impl IntoIterator<Item = String>) -> String {
     }
 }
 
-pub(crate) fn inspect_window(value: usize, hexadecimal: bool) -> Result<WindowInfo, &'static str> {
-    let hwnd = HWND(value as _);
+fn identity(hwnd: HWND) -> Result<(u32, u32, usize), &'static str> {
     // SAFETY: 调用方提供待检查窗口句柄，IsWindow 只验证其是否有效
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
         return Err("window_info.destroyed");
@@ -224,13 +238,19 @@ pub(crate) fn inspect_window(value: usize, hexadecimal: bool) -> Result<WindowIn
     if thread_id == 0 || process_id == 0 {
         return Err("window_info.destroyed");
     }
+    // SAFETY: hwnd 已确认有效，只读取窗口类原子值
+    let class_atom = unsafe { GetClassLongPtrW(hwnd, GCW_ATOM) };
+    Ok((process_id, thread_id, class_atom))
+}
+
+pub(crate) fn inspect_window(value: usize, hexadecimal: bool) -> Result<WindowInfo, &'static str> {
+    let hwnd = HWND(value as _);
+    let (process_id, thread_id, class_atom) = identity(hwnd)?;
 
     // SAFETY: hwnd 已确认有效，只读取窗口实例句柄
     let instance = unsafe { GetWindowLongPtrW(hwnd, GWLP_HINSTANCE) } as usize;
     // SAFETY: hwnd 已确认有效，只读取窗口所属类模块
     let class_module = unsafe { GetClassLongPtrW(hwnd, GCL_HMODULE) } as usize;
-    // SAFETY: hwnd 已确认有效，只读取窗口类原子值
-    let class_atom = unsafe { GetClassLongPtrW(hwnd, GCW_ATOM) };
     // SAFETY: hwnd 已确认有效，只读取窗口样式
     let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as usize;
     // SAFETY: hwnd 已确认有效，只读取扩展窗口样式
@@ -238,6 +258,7 @@ pub(crate) fn inspect_window(value: usize, hexadecimal: bool) -> Result<WindowIn
     // SAFETY: hwnd 已确认有效，只读取窗口标识
     let window_id = unsafe { GetWindowLongPtrW(hwnd, GWLP_ID) } as usize;
     let mut info = WindowInfo {
+        identity: (process_id, thread_id, class_atom),
         handle: format_number(value, 8, hexadecimal),
         title: window_text(hwnd),
         class_name: class_name(hwnd),
@@ -287,6 +308,9 @@ pub(crate) fn inspect_window(value: usize, hexadecimal: bool) -> Result<WindowIn
         }
     }
 
+    if identity(hwnd)? != info.identity {
+        return Err("window_info.destroyed");
+    }
     Ok(info)
 }
 
@@ -572,6 +596,20 @@ mod tests {
         assert_eq!(child_info.window_id, "0x002A");
         assert_eq!(child_info.message, None);
         let child_decimal = inspect_window(child.0 as usize, false).unwrap();
+        assert_eq!(child_decimal.identity, child_info.identity);
+        let mut picker = WindowPicker {
+            capture: Some(child),
+            highlight: None,
+        };
+        unsafe {
+            SetCapture(child);
+            picker.cancel();
+            assert!(GetCapture().0.is_null());
+            SetCapture(parent);
+            drop(picker);
+            assert_eq!(GetCapture(), parent);
+            ReleaseCapture().unwrap();
+        }
         assert_eq!(child_decimal.window_id, "42");
         assert_eq!(resolve_ancestor(child, false), Some(child));
         assert_eq!(resolve_ancestor(child, true), Some(parent));

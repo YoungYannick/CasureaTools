@@ -84,62 +84,69 @@ fn format_v6(address: Ipv6Addr, full: bool) -> String {
         .join(":")
 }
 
-fn classify_v4(network: u32, prefix: u8) -> &'static str {
+fn classify(
+    network: u128,
+    prefix: u8,
+    ranges: &[(u128, u8, &'static str)],
+    fallback: &'static str,
+) -> &'static str {
     if prefix == 0 {
         return "subnet.kind_any";
     }
-    let octets = network.to_be_bytes();
-    match octets[0] {
-        0 => "subnet.kind_this_network",
-        10 => "subnet.kind_private",
-        100 if (64..=127).contains(&octets[1]) => "subnet.kind_shared",
-        127 => "subnet.kind_loopback",
-        169 if octets[1] == 254 => "subnet.kind_link_local",
-        172 if (16..=31).contains(&octets[1]) => "subnet.kind_private",
-        192 if octets[1] == 168 => "subnet.kind_private",
-        192 if octets[1] == 0 && octets[2] == 2 => "subnet.kind_documentation",
-        198 if octets[1] == 51 && octets[2] == 100 => "subnet.kind_documentation",
-        203 if octets[1] == 0 && octets[2] == 113 => "subnet.kind_documentation",
-        198 if (18..=19).contains(&octets[1]) => "subnet.kind_benchmark",
-        224..=239 => "subnet.kind_multicast",
-        240..=255 => "subnet.kind_reserved",
-        _ => "subnet.kind_public",
+    for &(base, bits, kind) in ranges {
+        if (network ^ base).leading_zeros() >= u32::from(prefix.min(bits)) {
+            return if prefix < bits {
+                "subnet.kind_mixed"
+            } else {
+                kind
+            };
+        }
     }
+    fallback
+}
+
+fn classify_v4(network: u32, prefix: u8) -> &'static str {
+    let range =
+        |address: [u8; 4], bits, key| (u128::from(u32::from_be_bytes(address)) << 96, bits, key);
+    classify(
+        u128::from(network) << 96,
+        prefix,
+        &[
+            range([0, 0, 0, 0], 8, "subnet.kind_this_network"),
+            range([10, 0, 0, 0], 8, "subnet.kind_private"),
+            range([100, 64, 0, 0], 10, "subnet.kind_shared"),
+            range([127, 0, 0, 0], 8, "subnet.kind_loopback"),
+            range([169, 254, 0, 0], 16, "subnet.kind_link_local"),
+            range([172, 16, 0, 0], 12, "subnet.kind_private"),
+            range([192, 168, 0, 0], 16, "subnet.kind_private"),
+            range([192, 0, 2, 0], 24, "subnet.kind_documentation"),
+            range([198, 51, 100, 0], 24, "subnet.kind_documentation"),
+            range([203, 0, 113, 0], 24, "subnet.kind_documentation"),
+            range([198, 18, 0, 0], 15, "subnet.kind_benchmark"),
+            range([224, 0, 0, 0], 4, "subnet.kind_multicast"),
+            range([240, 0, 0, 0], 4, "subnet.kind_reserved"),
+        ],
+        "subnet.kind_public",
+    )
 }
 
 fn classify_v6(network: u128, prefix: u8) -> &'static str {
-    if prefix == 0 {
-        return "subnet.kind_any";
-    }
-    let address = Ipv6Addr::from(network);
-    if address.is_unspecified() {
-        return "subnet.kind_unspecified";
-    }
-    if address.is_loopback() {
-        return "subnet.kind_loopback";
-    }
-    if network >> 32 == 0xffff {
-        return "subnet.kind_mapped";
-    }
-    if network >> 32 == 0x0064_ff9b_0000_0000_0000_0000 {
-        return "subnet.kind_nat64";
-    }
-    if network >> 96 == 0x2001_0db8 {
-        return "subnet.kind_documentation";
-    }
-    if network >> 121 == 0x7e {
-        return "subnet.kind_unique_local";
-    }
-    if network >> 118 == 0x3fa {
-        return "subnet.kind_link_local";
-    }
-    if network >> 120 == 0xff {
-        return "subnet.kind_multicast";
-    }
-    if network >> 125 == 0b001 {
-        return "subnet.kind_global";
-    }
-    "subnet.kind_other"
+    classify(
+        network,
+        prefix,
+        &[
+            (0, 128, "subnet.kind_unspecified"),
+            (1, 128, "subnet.kind_loopback"),
+            (0xffff << 32, 96, "subnet.kind_mapped"),
+            (0x0064_ff9b << 96, 96, "subnet.kind_nat64"),
+            (0x2001_0db8 << 96, 32, "subnet.kind_documentation"),
+            (0xfc00 << 112, 7, "subnet.kind_unique_local"),
+            (0xfe80 << 112, 10, "subnet.kind_link_local"),
+            (0xff00 << 112, 8, "subnet.kind_multicast"),
+            (0x2000 << 112, 3, "subnet.kind_global"),
+        ],
+        "subnet.kind_other",
+    )
 }
 
 fn parse_prefix(text: Option<&str>, family: Family) -> Result<u8, SubnetError> {
@@ -318,6 +325,8 @@ mod tests {
     fn ipv4_classifies_common_ranges() {
         for (input, kind) in [
             ("10.1.2.3/8", "subnet.kind_private"),
+            ("10.1.2.3/7", "subnet.kind_mixed"),
+            ("172.0.0.0/8", "subnet.kind_mixed"),
             ("172.16.0.1/12", "subnet.kind_private"),
             ("172.32.0.1/12", "subnet.kind_public"),
             ("127.0.0.1/8", "subnet.kind_loopback"),
@@ -375,6 +384,9 @@ mod tests {
             ("::ffff:192.168.1.1/120", "subnet.kind_mapped"),
             ("64:ff9b::1/96", "subnet.kind_nat64"),
             ("::/128", "subnet.kind_unspecified"),
+            ("::/127", "subnet.kind_mixed"),
+            ("::1/128", "subnet.kind_loopback"),
+            ("2001:db8::/31", "subnet.kind_mixed"),
         ] {
             assert_eq!(v6(input).kind, kind, "{input}");
         }

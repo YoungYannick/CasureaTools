@@ -13,7 +13,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     go(app, "proxy_check");
     snapshot(app, "proxy-empty");
     // 这里只解析样例，实际检测使用下方的本机回环代理
-    let text = "http://sample:demo@proxy.test:8080\nhttps://proxy.test\nSOCKS4://192.0.2.1:1080\nsocks5://[::1]:1080\nlocalhost:70000";
+    let text = "http://sample:demo@proxy.test:8080\nhttps://%40proxy.ok:%40proxy.failed@proxy.test\nSOCKS4://192.0.2.1:1080\nsocks5://[::1]:1080\nlocalhost:70000";
     proxy.set_text(text.into());
     proxy.invoke_parse();
     proxy.invoke_stop();
@@ -53,6 +53,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     click(app, 1150., 322.);
     let contents = copied.take();
     assert_eq!(contents.lines().count(), 4);
+    assert!(contents.contains("@proxy.ok\t@proxy.failed"));
     assert!(contents.contains("proxy.test\t8080"));
     assert!(contents.contains("sample\tdemo"));
     click(app, 446., 399.);

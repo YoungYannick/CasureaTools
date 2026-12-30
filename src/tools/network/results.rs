@@ -18,7 +18,36 @@ pub(super) fn address(addr: std::net::SocketAddr) -> String {
     }
 }
 
-fn arrange(app: &AppWindow, rows: Rows, sort: i32, reverse: bool, query: &str) -> Rows {
+fn translated(ports: bool, proxy: bool, index: usize, value: &str) -> bool {
+    (ports && index == 1 && value.starts_with("@port."))
+        || (proxy && matches!(index, 6 | 9) && value.starts_with("@proxy."))
+}
+
+fn numeric_key(value: &str, latency: bool) -> Option<u64> {
+    if latency {
+        let (millis, fraction) = value.split_once('.')?;
+        if fraction.len() != 2 {
+            return None;
+        }
+        millis
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(100)?
+            .checked_add(fraction.parse().ok()?)
+    } else {
+        value.parse().ok()
+    }
+}
+
+fn arrange(
+    app: &AppWindow,
+    rows: Rows,
+    sort: i32,
+    reverse: bool,
+    query: &str,
+    ports: bool,
+    proxy: bool,
+) -> Rows {
     let needle = query.trim().to_lowercase();
     let mut output = Vec::new();
     for mut row in rows.iter() {
@@ -28,7 +57,7 @@ fn arrange(app: &AppWindow, rows: Rows, sort: i32, reverse: bool, query: &str) -
             .iter()
             .enumerate()
             .map(|(index, s)| {
-                let value = if (index == 1 && s.starts_with("@port.")) || s.starts_with("@proxy.") {
+                let value = if translated(ports, proxy, index, &s) {
                     tr(app, &s[1..])
                 } else {
                     s
@@ -46,7 +75,10 @@ fn arrange(app: &AppWindow, rows: Rows, sort: i32, reverse: bool, query: &str) -
     if sort >= 0 {
         output.sort_by_cached_key(|row| {
             let value = row.cells.row_data(sort as usize).unwrap_or_default();
-            (value.parse::<u64>().ok(), value.to_lowercase())
+            (
+                numeric_key(&value, proxy && matches!(sort, 7 | 8)),
+                value.to_lowercase(),
+            )
         });
         if reverse {
             output.reverse();
@@ -166,11 +198,11 @@ fn lines(
 pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let api = app.global::<Results>();
     let weak = app.as_weak();
-    api.on_arrange(move |rows, sort, reverse, query, _| {
+    api.on_arrange(move |rows, sort, reverse, query, _, ports, proxy| {
         let Some(app) = weak.upgrade() else {
             return rows;
         };
-        arrange(&app, rows, sort, reverse, &query)
+        arrange(&app, rows, sort, reverse, &query, ports, proxy)
     });
     api.on_includes(|ids, id| ids.iter().any(|x| x == id));
     api.on_column_widths(|weights, available| {
@@ -231,6 +263,26 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn latency_sort_uses_hundredths_of_a_millisecond() {
+        assert!(numeric_key("2.99", true) < numeric_key("10.00", true));
+        assert_eq!(numeric_key("0.01", true), Some(1));
+        assert_eq!(numeric_key("", true), None);
+        assert_eq!(numeric_key("65535", false), Some(65535));
+    }
+
+    #[test]
+    fn translation_is_limited_to_status_and_reason_columns() {
+        for index in 0..10 {
+            assert_eq!(
+                translated(false, true, index, "@proxy.ok"),
+                matches!(index, 6 | 9)
+            );
+            assert!(!translated(false, false, index, "@proxy.ok"));
+            assert_eq!(translated(true, false, index, "@port.bound"), index == 1);
+        }
+    }
+
     #[test]
     fn export_uses_visible_order_selected_ids_and_exact_columns() {
         let fields = |a: &str, b: &str| model(vec![a.into(), b.into()]);

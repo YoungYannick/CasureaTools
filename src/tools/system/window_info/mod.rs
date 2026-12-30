@@ -46,6 +46,31 @@ struct State {
     timer: slint::Timer,
 }
 
+impl State {
+    fn restore_message(&self, ui: &WindowInspector<'_>) {
+        ui.set_picking(false);
+        ui.set_message(
+            self.last_info
+                .as_ref()
+                .and_then(|info| info.message)
+                .unwrap_or_default()
+                .into(),
+        );
+    }
+
+    fn verify(&self, info: WindowInfo) -> Result<WindowInfo, &'static str> {
+        if self
+            .last_info
+            .as_ref()
+            .is_some_and(|last| last.identity != info.identity)
+        {
+            Err("window_info.destroyed")
+        } else {
+            Ok(info)
+        }
+    }
+}
+
 fn rows(keys: &[&'static str], values: impl IntoIterator<Item = String>) -> Vec<WindowInfoRow> {
     keys.iter()
         .copied()
@@ -215,8 +240,7 @@ fn install_state(app: &AppWindow, jobs: &Jobs) -> Rc<RefCell<State>> {
         if let Some(mut picker) = state.picker.take() {
             picker.cancel();
             logger.log(LogLevel::Info, "window_info.pick.cancelled", &[]);
-            ui.set_picking(false);
-            ui.set_message("".into());
+            state.restore_message(&ui);
             return;
         }
         let was_refreshing = state.selected.take().is_some();
@@ -247,9 +271,7 @@ fn install_state(app: &AppWindow, jobs: &Jobs) -> Rc<RefCell<State>> {
                     PickResult::Cancelled => {
                         logger.log(LogLevel::Info, "window_info.pick.cancelled", &[]);
                         state.picker = None;
-                        let ui = app.global::<WindowInspector>();
-                        ui.set_picking(false);
-                        ui.set_message("".into());
+                        state.restore_message(&ui);
                     }
                     PickResult::Finished(Some(handle)) => {
                         state.picker = None;
@@ -303,7 +325,7 @@ fn install_state(app: &AppWindow, jobs: &Jobs) -> Rc<RefCell<State>> {
             let Some(handle) = state.selected else {
                 return;
             };
-            match inspect_window(handle, hexadecimal) {
+            match inspect_window(handle, hexadecimal).and_then(|info| state.verify(info)) {
                 Ok(info) => {
                     if state.last_info.as_ref() != Some(&info) {
                         if let Some(reason) = info.message
@@ -354,6 +376,25 @@ mod tests {
                 let app = AppWindow::new().unwrap();
                 let jobs = Jobs::new(&app, runtime.handle().clone());
                 let first = install_state(&app, &jobs);
+                first.borrow_mut().last_info = Some(WindowInfo {
+                    identity: (10, 20, 30),
+                    message: Some("window_info.process_error"),
+                    ..Default::default()
+                });
+                {
+                    let ui = app.global::<WindowInspector>();
+                    first.borrow().restore_message(&ui);
+                    assert_eq!(ui.get_message(), "window_info.process_error");
+                }
+                for identity in [(11, 20, 30), (10, 21, 30), (10, 20, 31)] {
+                    assert_eq!(
+                        first.borrow().verify(WindowInfo {
+                            identity,
+                            ..Default::default()
+                        }),
+                        Err("window_info.destroyed")
+                    );
+                }
                 let first_weak = Rc::downgrade(&first);
                 assert!(first.borrow().timer.running());
                 drop(first);

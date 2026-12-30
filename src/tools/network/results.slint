@@ -11,7 +11,7 @@ export struct NetworkRow {
 }
 
 export global Results {
-    pure callback arrange([NetworkRow], int, bool, string, int) -> [NetworkRow];
+    pure callback arrange([NetworkRow], int, bool, string, int, bool, bool) -> [NetworkRow];
     pure callback includes([int], int) -> bool;
     pure callback column-widths([float], float) -> [float];
     pure callback toggle([int], int) -> [int];
@@ -163,7 +163,7 @@ export component ResultTable inherits Surface {
     private property <int> sort: -1;
     private property <bool> reverse;
     private property <string> query;
-    private property <[NetworkRow]> view: Results.arrange(root.rows, root.sort, root.reverse, root.query, I18n.revision);
+    private property <[NetworkRow]> view: Results.arrange(root.rows, root.sort, root.reverse, root.query, I18n.revision, root.ports, root.proxy);
     out property <[int]> selection;
     private property <int> anchor: -1;
     private property <int> cell-index;
@@ -186,15 +186,9 @@ export component ResultTable inherits Surface {
     changed rows => {
         if root.rows.length == 0 {
             root.selection = []; root.anchor = -1; grid.scroll-top();
-        } else if root.connections {
+        } else if root.connections || root.proxy {
             if root.selection.length > 0 {
                 let kept = Results.retain(root.selection, root.view);
-                root.selection = kept;
-                if kept.length == 0 { root.anchor = -1; }
-            }
-        } else if root.proxy {
-            if root.selection.length > 0 {
-                let kept = Results.retain(root.selection, root.rows);
                 root.selection = kept;
                 if kept.length == 0 { root.anchor = -1; }
             }
