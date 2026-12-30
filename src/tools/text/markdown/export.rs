@@ -2,7 +2,6 @@ use super::super::super::{Issue, Jobs, TEXT_LIMIT, decode, encode, save, tr};
 use super::SharedSession;
 use super::images::{clear_slint_image_cache, read_limited};
 use crate::services::lock_unpoisoned;
-use crate::services::markdown::parser::ViewState;
 use crate::tools::network::file_share::path::{open_verified, validate_component};
 use crate::{AppWindow, EditorBus, MarkdownTool, Tools};
 use slint::ComponentHandle;
@@ -45,10 +44,7 @@ pub(super) fn open_path(app: &AppWindow, jobs: &Jobs, session: &SharedSession, p
             Ok((text, base)) => {
                 {
                     let mut current = lock_unpoisoned(&shared);
-                    current.base = Some(base);
-                    current.remote_allowed.clear();
-                    current.view = ViewState::default();
-                    lock_unpoisoned(&current.cache).clear();
+                    current.reset(Some(base));
                 }
                 clear_slint_image_cache();
                 app.global::<EditorBus>()

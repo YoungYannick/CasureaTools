@@ -818,7 +818,10 @@ export component FileSharePage inherits Rectangle {
         }
     }
 
-    log-detail-presence := Presence { open: FileShare.log-detail-open; }
+    log-detail-presence := Presence {
+        open: FileShare.log-detail-open;
+        unmounted => { FileShare.action("log-detail-unmounted"); }
+    }
     if log-detail-presence.mounted : ModalBackdrop {
         progress: log-detail-presence.progress;
         origin-x: root.absolute-position.x;

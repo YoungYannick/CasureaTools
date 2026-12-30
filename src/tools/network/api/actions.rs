@@ -65,9 +65,19 @@ fn open_dialog(
 }
 
 fn close_dialog(app: &AppWindow, session: &Session) {
-    session.lock().dialog.clear();
+    session.lock().dialog = String::new();
+    app.global::<ApiWorkbench>()
+        .set_dialog_kind(Default::default());
+}
+
+fn clear_dialog(app: &AppWindow) {
     let ui = app.global::<ApiWorkbench>();
-    ui.set_dialog_kind(Default::default());
+    if !ui.get_dialog_kind().is_empty() {
+        return;
+    }
+    ui.set_dialog_title(Default::default());
+    ui.set_dialog_text(Default::default());
+    ui.set_dialog_input(Default::default());
 }
 
 fn commit<T>(
@@ -109,7 +119,7 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
     if session.lock().read_only
         && !matches!(
             name,
-            "refresh" | "response-copy" | "dialog-cancel" | "cancel"
+            "refresh" | "response-copy" | "dialog-cancel" | "dialog-unmounted" | "cancel"
         )
         && !name.starts_with("toggle:")
     {
@@ -258,6 +268,7 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
             );
         }
         "dialog-cancel" => close_dialog(app, session),
+        "dialog-unmounted" => clear_dialog(app),
         "dialog-confirm" => confirm_dialog(app, session),
         "choose-binary" => choose_file(app, session, "binary", -1),
         "response-copy" => {
@@ -304,9 +315,9 @@ fn confirm_dialog(app: &AppWindow, session: &Session) {
         }
         _ => return,
     };
-    state.dialog.clear();
-    let ui = app.global::<ApiWorkbench>();
-    ui.set_dialog_kind(Default::default());
+    state.dialog = String::new();
+    app.global::<ApiWorkbench>()
+        .set_dialog_kind(Default::default());
     finish_persist(app, session, &mut state, "api.workspace.save", result);
 }
 
@@ -331,25 +342,26 @@ pub fn choose_row_file(app: &AppWindow, session: &Session, row: i32) {
 }
 
 fn send(app: &AppWindow, jobs: &Jobs, session: &Session) {
-    let (tab, cancel) = {
+    let (tab_id, draft, cancel) = {
         let mut state = session.lock();
         if state.read_only {
             return;
         }
-        let tab = workspace::active(&state.workspace).clone();
-        if let Some(previous) = state.running.remove(&tab.id) {
+        let tab = workspace::active(&state.workspace);
+        let tab_id = tab.id.clone();
+        let draft = tab.draft.clone();
+        if let Some(previous) = state.running.remove(&tab_id) {
             previous.store(true, Ordering::Release);
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        state.running.insert(tab.id.clone(), cancel.clone());
+        state.running.insert(tab_id.clone(), cancel.clone());
         state.error = None;
         view::state_status(app, &state);
-        (tab, cancel)
+        (tab_id, draft, cancel)
     };
-    let tab_id = tab.id.clone();
     let worker = session.clone();
     let current_cancel = cancel.clone();
-    let timeout = Duration::from_millis(tab.draft.settings.timeout_ms.saturating_add(10_000));
+    let timeout = Duration::from_millis(draft.settings.timeout_ms.saturating_add(10_000));
     jobs.run_with_timeout(
         &format!("api.request:{}", id()),
         timeout,
@@ -358,7 +370,7 @@ fn send(app: &AppWindow, jobs: &Jobs, session: &Session) {
                 token.check().map_err(issue)?;
                 check(&cancel)
             };
-            Ok(assemble::prepare(&tab.draft, &check)
+            Ok(assemble::prepare(&draft, &check)
                 .map(|prepared| transport::execute(prepared, check)))
         },
         move |app, result| {

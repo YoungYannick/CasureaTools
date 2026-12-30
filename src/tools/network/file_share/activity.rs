@@ -228,7 +228,7 @@ impl Activity {
             transfer.cancel.store(true, Ordering::Release);
             push_finished(&mut inner.finished, transfer, TransferState::Stopped);
         }
-        inner.visitors.clear();
+        inner.visitors = HashMap::new();
     }
 
     pub fn clear(&self) {
@@ -236,9 +236,9 @@ impl Activity {
         for transfer in inner.active.values() {
             transfer.cancel.store(true, Ordering::Release);
         }
-        inner.active.clear();
-        inner.finished.clear();
-        inner.visitors.clear();
+        inner.active = HashMap::new();
+        inner.finished = VecDeque::new();
+        inner.visitors = HashMap::new();
     }
 
     pub fn heartbeat(&self, peer: IpAddr, id: &str) -> bool {
@@ -409,5 +409,41 @@ mod tests {
         activity.revoke(&RuntimeConfig::from_settings(&disabled));
         assert!(transfer.cancel.load(Ordering::Acquire));
         activity.stop();
+    }
+
+    #[test]
+    fn clearing_activity_releases_session_storage_and_preserves_transfer_ids() {
+        let activity = Activity::default();
+        let peer = "192.168.1.5".parse().unwrap();
+        let completed = activity
+            .register(1, "share", "done.bin", peer, 10, TransferKind::Download)
+            .unwrap();
+        activity.finish(completed.id, TransferState::Completed);
+        let pending = activity
+            .register(1, "share", "pending.bin", peer, 10, TransferKind::Download)
+            .unwrap();
+        assert!(activity.heartbeat(peer, "visitor"));
+        {
+            let inner = activity.lock();
+            assert!(inner.active.capacity() > 0);
+            assert!(inner.finished.capacity() > 0);
+            assert!(inner.visitors.capacity() > 0);
+        }
+
+        activity.clear();
+        assert!(pending.cancel.load(Ordering::Acquire));
+        {
+            let inner = activity.lock();
+            assert_eq!(inner.active.capacity(), 0);
+            assert_eq!(inner.finished.capacity(), 0);
+            assert_eq!(inner.visitors.capacity(), 0);
+        }
+        let restarted = activity
+            .register(2, "share", "new.bin", peer, 10, TransferKind::Download)
+            .unwrap();
+        assert_ne!(restarted.id, pending.id);
+        activity.finish(pending.id, TransferState::Stopped);
+        assert_eq!(activity.active_transfers(), 1);
+        activity.clear();
     }
 }

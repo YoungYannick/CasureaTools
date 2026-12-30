@@ -171,22 +171,7 @@ pub(super) fn finish_exit(app: &AppWindow, shared: &SharedState, lifecycle: &Lif
     lifecycle.share.shutdown();
     let _ = lifecycle.api.shutdown();
     lifecycle.jobs.shutdown();
-    {
-        let mut runtime = lifecycle.tray.borrow_mut();
-        if let Some(menu) = runtime.menu.take() {
-            let _ = menu.window().hide();
-        }
-        runtime.menu_state.borrow_mut().placement = None;
-        runtime.menu_state.borrow_mut().restore_focus = false;
-        if let Some(tray) = runtime.tray.take() {
-            shutdown_tray(tray, shared);
-        }
-        runtime.labels = None;
-        runtime.status = None;
-        runtime.healthy = false;
-        runtime.failure_reported = false;
-        runtime.last_check = None;
-    }
+    shutdown_tray_runtime(shared, lifecycle);
     if let Some(runtime) = lifecycle.runtime.borrow_mut().take() {
         runtime.shutdown_timeout(Duration::from_secs(2));
     }
@@ -806,6 +791,23 @@ pub(super) fn shutdown_tray(tray: Tray, shared: &SharedState) {
     shared
         .borrow()
         .log(LogLevel::Info, "application.tray.removed", &[]);
+}
+
+pub(super) fn shutdown_tray_runtime(shared: &SharedState, lifecycle: &Lifecycle) {
+    let mut runtime = lifecycle.tray.borrow_mut();
+    if let Some(menu) = runtime.menu.take() {
+        let _ = menu.window().hide();
+    }
+    runtime.menu_state.borrow_mut().placement = None;
+    runtime.menu_state.borrow_mut().restore_focus = false;
+    if let Some(tray) = runtime.tray.take() {
+        shutdown_tray(tray, shared);
+    }
+    runtime.labels = None;
+    runtime.status = None;
+    runtime.healthy = false;
+    runtime.failure_reported = false;
+    runtime.last_check = None;
 }
 
 pub(super) fn start_tray_timer(

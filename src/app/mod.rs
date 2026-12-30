@@ -23,7 +23,7 @@ use crate::services::hotkeys::HotkeyAction;
 use crate::services::instance::Instance;
 use crate::services::jobs::Jobs;
 use crate::services::locale::{LanguageCatalog, Locale};
-use crate::services::log::Logger;
+use crate::services::log::{Logger, install_panic_hook};
 use crate::services::path_service::Paths;
 use crate::tools::network::file_share::Control as ShareControl;
 use crate::{AppWindow, Confirmation, DeviceRow, I18n};
@@ -39,8 +39,8 @@ use preferences::{
     sync_preferences,
 };
 use tray::{
-    ExitRequest, TrayRuntime, cancel_exit, finish_exit, hides_to_tray, request_exit, shutdown_tray,
-    start_tray_timer, sync_tray,
+    ExitRequest, TrayRuntime, cancel_exit, finish_exit, hides_to_tray, request_exit,
+    shutdown_tray_runtime, start_tray_timer, sync_tray,
 };
 use window::{current_geometry, notify, restore_main_window, save_window, show_window};
 
@@ -118,6 +118,7 @@ type SharedState = Rc<RefCell<State>>;
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let paths = Paths::discover()?;
     let logger = Logger::new(paths.clone(), LogLevel::Info);
+    install_panic_hook(&logger);
     if std::env::args().any(|arg| arg == "--self-check") {
         let result = self_check(&paths, &logger);
         let (level, event) = if result.is_ok() {
@@ -167,6 +168,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let _ = logger.write(LogLevel::Warn, "config.load.warning", &[("reason", reason)]);
     }
     let (locale, locale_warnings) = Locale::load(&paths, &config.locale);
+    logger.set_locale(&locale);
     let _ = logger.write(
         if locale_warnings.is_empty() {
             LogLevel::Debug
@@ -325,9 +327,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _timer = start_timers(&app, &state, receiver);
     let _tray_timer = start_tray_timer(&app, &state, &lifecycle);
     let result = slint::run_event_loop_until_quit();
-    if let Some(tray) = lifecycle.tray.borrow_mut().tray.take() {
-        shutdown_tray(tray, &state);
-    }
+    shutdown_tray_runtime(&state, &lifecycle);
     jobs.shutdown();
     tools_session.shutdown();
     let api_save = api_session.shutdown();
@@ -381,7 +381,8 @@ fn install_tool_sessions(
 fn self_check(paths: &Paths, logger: &Logger) -> Result<(), Box<dyn std::error::Error>> {
     let (config, _) = Config::load(paths)?;
     logger.set_level(config.log_level);
-    let (_, issues) = Locale::load(paths, &config.locale);
+    let (locale, issues) = Locale::load(paths, &config.locale);
+    logger.set_locale(&locale);
     if !issues.is_empty() {
         return Err("app.self_check.locale_validation".into());
     }

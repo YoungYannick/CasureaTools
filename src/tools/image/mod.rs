@@ -7,6 +7,7 @@ mod present;
 mod process;
 pub mod qr_code;
 
+use crate::services::config::LogLevel;
 use crate::services::jobs::Jobs;
 use crate::services::lock_unpoisoned;
 use crate::tools::{Issue, model, tr};
@@ -78,6 +79,33 @@ fn valid(index: i32) -> Option<usize> {
     usize::try_from(index).ok().filter(|i| *i < 2)
 }
 
+fn log_summary(
+    jobs: &Jobs,
+    event: &'static str,
+    index: usize,
+    total: usize,
+    reasons: impl Iterator<Item = &'static str>,
+) {
+    let mut reasons = reasons.collect::<Vec<_>>();
+    let failed = reasons.len();
+    reasons.sort_unstable();
+    reasons.dedup();
+    jobs.log(
+        if failed > 0 {
+            LogLevel::Warn
+        } else {
+            LogLevel::Info
+        },
+        event,
+        &[
+            ("tool", IDS[index]),
+            ("total", &total.to_string()),
+            ("failed", &failed.to_string()),
+            ("reasons", &reasons.join(",")),
+        ],
+    );
+}
+
 fn stop(app: &AppWindow, jobs: &Jobs, index: usize, shared: &Shared) {
     {
         let mut s = lock_unpoisoned(shared);
@@ -119,6 +147,7 @@ fn add(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, paths: Vec<Pa
         s.generation
     };
     let worker = shared.clone();
+    let reporter = jobs.clone();
     jobs.run_with_timeout(
         &job(index, "import"),
         Duration::from_secs(1800),
@@ -195,6 +224,15 @@ fn add(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared, paths: Vec<Pa
                 return;
             }
             s.importing = false;
+            log_summary(
+                &reporter,
+                "image.import.summary",
+                index,
+                s.records.len(),
+                s.records
+                    .iter()
+                    .filter_map(|record| record.error.as_ref().map(Issue::key)),
+            );
             if let Err(e) = result {
                 s.message = Some(e);
             }

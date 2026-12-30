@@ -4,16 +4,12 @@ use super::super::{
     model::{RuntimeConfig, Share, TransferState},
 };
 use super::{
-    APP_ICON, APP_MARK, STREAM_BUFFER_POOL_LIMIT, STREAM_BUFFER_SIZE, TARGET_LIMIT,
+    APP_ICON, APP_MARK, TARGET_LIMIT,
     http::{Connection, Request, html_headers, write_page, write_simple},
     view::{DirectoryQuery, PageData, SCRIPT, STYLE, WebText, spa_shell},
 };
 use percent_encoding::percent_decode_str;
-use std::{
-    io,
-    net::IpAddr,
-    sync::{LazyLock, Mutex},
-};
+use std::{io, net::IpAddr};
 use tokio::sync::watch;
 
 mod page;
@@ -23,50 +19,6 @@ mod upload;
 use page::{load_page, write_tracked_page};
 use stream::resource;
 use upload::{upload, upload_name};
-
-pub(super) static STREAM_BUFFER_POOL: LazyLock<Mutex<Vec<Vec<u8>>>> =
-    LazyLock::new(|| Mutex::new(Vec::with_capacity(STREAM_BUFFER_POOL_LIMIT)));
-
-struct StreamBuffer(Option<Vec<u8>>);
-
-impl StreamBuffer {
-    fn take() -> Self {
-        let buffer = STREAM_BUFFER_POOL
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pop()
-            .unwrap_or_else(|| vec![0; STREAM_BUFFER_SIZE]);
-        Self(Some(buffer))
-    }
-
-    fn as_mut(&mut self) -> &mut [u8] {
-        self.0
-            .as_mut()
-            .expect("stream buffer is present until drop")
-            .as_mut_slice()
-    }
-
-    fn filled(&self, len: usize) -> &[u8] {
-        &self
-            .0
-            .as_ref()
-            .expect("stream buffer is present until drop")[..len]
-    }
-}
-
-impl Drop for StreamBuffer {
-    fn drop(&mut self) {
-        let Some(buffer) = self.0.take() else {
-            return;
-        };
-        let mut pool = STREAM_BUFFER_POOL
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pool.len() < STREAM_BUFFER_POOL_LIMIT {
-            pool.push(buffer);
-        }
-    }
-}
 
 struct LoadedPage {
     data: PageData,

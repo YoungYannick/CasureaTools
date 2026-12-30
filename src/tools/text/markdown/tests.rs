@@ -209,6 +209,78 @@ fn image_cache_reuses_decoded_images_without_base_or_runtime() {
 }
 
 #[test]
+fn reset_detaches_inflight_images_and_releases_the_finished_session_cache() {
+    use crate::services::lock_unpoisoned;
+    use std::sync::Arc;
+
+    for base in [None, Some(std::path::PathBuf::from("new-document"))] {
+        let mut session = Session::default();
+        session
+            .remote_allowed
+            .insert("https://example.org/old.png".into());
+        session.view.collapsed.insert(1, true);
+        let inflight_cache = session.cache.clone();
+        let observer = Arc::downgrade(&inflight_cache);
+        session.reset(base.clone());
+        assert_eq!(session.base, base);
+        assert!(session.remote_allowed.is_empty());
+        assert!(session.view.collapsed.is_empty());
+        assert!(!Arc::ptr_eq(&session.cache, &inflight_cache));
+
+        let loaded = LoadedImage::raster(vec![1, 2, 3, 4], 1, 1);
+        let pixels = Arc::downgrade(&loaded.data);
+        lock_unpoisoned(&inflight_cache).insert("old.png".into(), loaded);
+        assert!(lock_unpoisoned(&session.cache).get("old.png").is_none());
+        assert!(pixels.upgrade().is_some());
+        drop(inflight_cache);
+        assert!(observer.upgrade().is_none());
+        assert!(pixels.upgrade().is_none());
+    }
+}
+
+#[test]
+fn image_failures_are_reported_once_per_reason_and_session() {
+    let mut session = Session::default();
+    let rendered = || {
+        parser::parse(
+            "![missing](missing.png)\n\n| 图片 |\n| --- |\n| ![missing](other.png) |",
+            false,
+            false,
+            &parser::ViewState::default(),
+        )
+        .unwrap()
+    };
+    let first = prepare(rendered(), &session);
+    assert_eq!(first.image_failures, ["markdown.image_no_base"; 2]);
+    assert_eq!(
+        session
+            .cache
+            .lock()
+            .unwrap()
+            .unreported_failures(&first.image_failures),
+        ["markdown.image_no_base"]
+    );
+    let repeated = prepare(rendered(), &session);
+    assert!(
+        session
+            .cache
+            .lock()
+            .unwrap()
+            .unreported_failures(&repeated.image_failures)
+            .is_empty()
+    );
+    session.reset(None);
+    assert_eq!(
+        session
+            .cache
+            .lock()
+            .unwrap()
+            .unreported_failures(&repeated.image_failures),
+        ["markdown.image_no_base"]
+    );
+}
+
+#[test]
 fn table_dimensions_are_strict_and_bounded() {
     assert_eq!(table_size("3", "4"), Ok((3, 4)));
     assert_eq!(table_size(" 1 ", "64"), Ok((1, 64)));

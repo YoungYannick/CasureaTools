@@ -511,7 +511,34 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                     click(app, 650., 214.);
                     assert_eq!(*copied.borrow(), "req-1");
                     app.global::<crate::Tools>().on_copy(|_| {});
-                    state.set_log_detail_open(false);
+                    let detail_model = Rc::new(slint::VecModel::from(
+                        state.get_log_detail_rows().iter().collect::<Vec<_>>(),
+                    ));
+                    let detail_observer = Rc::downgrade(&detail_model);
+                    state.set_log_detail_rows(detail_model.clone().into());
+                    drop(detail_model);
+                    let detail_text = state.get_log_detail_text();
+                    assert!(!detail_text.is_empty());
+                    let log_count = state.get_request_logs().row_count();
+                    state.set_status(0);
+                    state.set_active_downloads(0);
+                    state.invoke_action("log-detail-close".into());
+                    frame(app, "file_share-log-detail-closing-zh-light", 60);
+                    assert_eq!(state.get_log_detail_text(), detail_text);
+                    assert!(detail_observer.upgrade().is_some());
+                    state.set_log_detail_open(true);
+                    frame(app, "file_share-log-detail-reopened-zh-light", 150);
+                    assert_eq!(state.get_log_detail_text(), detail_text);
+                    assert!(detail_observer.upgrade().is_some());
+                    state.invoke_action("log-detail-close".into());
+                    frame(app, "file_share-log-detail-unmounted-zh-light", 150);
+                    assert!(state.get_log_detail_text().is_empty());
+                    assert_eq!(state.get_log_detail_rows().row_count(), 0);
+                    assert!(
+                        detail_observer.upgrade().is_none(),
+                        "退场卸载后应释放全局详情模型与视图对旧模型的引用"
+                    );
+                    assert_eq!(state.get_request_logs().row_count(), log_count);
                     state.set_status(0);
                     state.set_endpoint_rows(crate::tools::model(vec![]));
                     state.set_transfers(crate::tools::model(vec![]));

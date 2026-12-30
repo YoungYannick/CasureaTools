@@ -57,6 +57,7 @@ pub async fn bind(config: &RuntimeConfig) -> Result<BoundServer, StartError> {
     };
     Ok(BoundServer {
         listeners,
+        buffers: Default::default(),
         endpoints,
         candidate_endpoints,
         notice,
@@ -104,8 +105,9 @@ impl BoundServer {
                     }
                     let controller = controller.clone();
                     let stop = stop.clone();
+                    let buffers = self.buffers.clone();
                     connections.spawn(async move {
-                        handle_connection(stream, peer, controller, stop).await;
+                        handle_connection(stream, peer, controller, stop, buffers).await;
                     });
                 }
                 completed = connections.join_next(), if !connections.is_empty() => {
@@ -117,6 +119,8 @@ impl BoundServer {
         while acceptors.join_next().await.is_some() {}
         connections.abort_all();
         while connections.join_next().await.is_some() {}
+        // 所有连接已退出，释放本次服务保留的传输缓冲
+        drop(self.buffers);
         if controller.generation() == generation {
             controller.ended(generation);
         }

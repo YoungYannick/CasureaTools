@@ -28,6 +28,7 @@ pub(super) struct ImageCache {
     entries: HashMap<String, LoadedImage>,
     order: VecDeque<String>,
     bytes: usize,
+    reported_failures: HashSet<&'static str>,
 }
 
 impl ImageCache {
@@ -64,10 +65,14 @@ impl ImageCache {
         self.entries.insert(key, image);
     }
 
-    pub(super) fn clear(&mut self) {
-        self.entries.clear();
-        self.order.clear();
-        self.bytes = 0;
+    pub(super) fn unreported_failures(&mut self, failures: &[&'static str]) -> Vec<&'static str> {
+        let mut reasons = failures
+            .iter()
+            .copied()
+            .filter(|reason| self.reported_failures.insert(reason))
+            .collect::<Vec<_>>();
+        reasons.sort_unstable();
+        reasons
     }
 }
 
@@ -341,10 +346,7 @@ pub(super) fn slint_image(loaded: &LoadedImage) -> Image {
 
 pub(super) fn clear_slint_image_cache() {
     UI_IMAGE_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        cache.entries.clear();
-        cache.order.clear();
-        cache.bytes = 0;
+        *cache.borrow_mut() = UiImageCache::default();
     });
 }
 

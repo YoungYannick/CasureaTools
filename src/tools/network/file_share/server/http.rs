@@ -4,7 +4,7 @@ use super::super::{
 };
 use super::{
     HEADER_LIMIT, HEADER_TIMEOUT, KEEP_ALIVE_TIMEOUT, NO_PROGRESS_TIMEOUT, TARGET_LIMIT,
-    handlers::route,
+    buffer::StreamBufferPool, handlers::route,
 };
 use crate::services::config::LogLevel;
 use chrono::Local;
@@ -54,6 +54,7 @@ impl Request {
 
 pub(super) struct Connection {
     pub(super) stream: TcpStream,
+    pub(super) buffers: StreamBufferPool,
     pub(super) incoming: Vec<u8>,
     pub(super) keep_alive: bool,
     pub(super) head: bool,
@@ -80,9 +81,10 @@ enum ReadRequest {
 }
 
 impl Connection {
-    fn new(stream: TcpStream) -> Self {
+    fn new(stream: TcpStream, buffers: StreamBufferPool) -> Self {
         Self {
             stream,
+            buffers,
             incoming: Vec::with_capacity(4096),
             keep_alive: false,
             head: false,
@@ -160,8 +162,9 @@ pub(super) async fn handle_connection(
     peer: SocketAddr,
     controller: Controller,
     mut stop: watch::Receiver<bool>,
+    buffers: StreamBufferPool,
 ) {
-    let mut stream = Connection::new(stream);
+    let mut stream = Connection::new(stream, buffers);
     let _ = stream.stream.set_nodelay(true);
     let peer_ip = crate::services::cidr::normalize(peer.ip());
     let mut idle = false;
@@ -182,14 +185,8 @@ pub(super) async fn handle_connection(
                     "malformed_request",
                     &stream.response,
                 );
-                if controller.config().allows(peer_ip)
-                    && controller.request_log.record(entry).is_err()
-                {
-                    controller.log(
-                        LogLevel::Debug,
-                        "share.request_log.failed",
-                        &[("reason", "storage")],
-                    );
+                if controller.config().allows(peer_ip) {
+                    controller.record_request(entry);
                 }
                 break;
             }
@@ -314,13 +311,7 @@ pub(super) async fn handle_connection(
                 attempt.error.unwrap_or_default(),
                 &stream.response,
             );
-            if controller.request_log.record(entry).is_err() {
-                controller.log(
-                    LogLevel::Debug,
-                    "share.request_log.failed",
-                    &[("reason", "storage")],
-                );
-            }
+            controller.record_request(entry);
         }
         if let Some(reason) = attempt.transport {
             controller.log(

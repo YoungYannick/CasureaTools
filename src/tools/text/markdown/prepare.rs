@@ -89,6 +89,7 @@ pub(super) struct Prepared {
     pub(super) ansi_line_starts: Vec<i32>,
     pub(super) table_cells: Vec<PreparedTableCell>,
     pub(super) tab_items: Vec<PreparedTabItem>,
+    pub(super) image_failures: Vec<&'static str>,
 }
 
 pub(super) enum ImageOutcome {
@@ -119,12 +120,14 @@ pub(super) fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared
     let mut jobs = Vec::new();
     let mut cell_outcomes = HashMap::<(usize, usize), ImageOutcome>::new();
     let mut images = 0;
+    let mut image_failures = Vec::new();
     for (index, block) in source_blocks.iter_mut().enumerate() {
         match block.kind_type() {
             parser::BlockType::Image if !block.source().is_empty() => {
                 images += 1;
                 if images > MAX_IMAGES {
                     block.set_image_error("markdown.image_limit");
+                    image_failures.push("markdown.image_limit");
                 } else {
                     jobs.push(ImageJob {
                         block: index,
@@ -147,6 +150,7 @@ pub(super) fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared
                     images += 1;
                     cell.image_position = Some(current);
                     if images > MAX_IMAGES {
+                        image_failures.push("markdown.image_limit");
                         cell_outcomes.insert(
                             (index, current),
                             ImageOutcome::Failed("markdown.image_limit"),
@@ -168,6 +172,9 @@ pub(super) fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared
     let mut loaded = (0..source_blocks.len()).map(|_| None).collect::<Vec<_>>();
     let outcomes = load_images(session, &jobs, runtime.as_ref());
     for (job, outcome) in jobs.into_iter().zip(outcomes) {
+        if let ImageOutcome::Failed(reason) = &outcome {
+            image_failures.push(*reason);
+        }
         match (job.target, outcome) {
             (ImageTarget::Cell(position), outcome) => {
                 cell_outcomes.insert((job.block, position), outcome);
@@ -320,6 +327,7 @@ pub(super) fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared
         ansi_line_starts,
         table_cells,
         tab_items,
+        image_failures,
     }
 }
 

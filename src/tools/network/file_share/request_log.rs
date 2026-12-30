@@ -188,7 +188,7 @@ impl RequestLog {
     }
 
     pub fn clear(&self) {
-        lock_unpoisoned(&self.memory).entries.clear();
+        lock_unpoisoned(&self.memory).entries = VecDeque::new();
     }
 }
 
@@ -360,6 +360,7 @@ mod tests {
         assert_eq!(values[999].started_at, "1");
         log.clear();
         assert!(log.snapshot(MEMORY_LIMIT).is_empty());
+        assert_eq!(lock_unpoisoned(&log.memory).entries.capacity(), 0);
         assert!(history.is_file());
     }
 

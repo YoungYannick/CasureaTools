@@ -1,4 +1,5 @@
-use super::handlers::{STREAM_BUFFER_POOL, decode_text, split_share_path};
+use super::buffer::PoolObserver;
+use super::handlers::{decode_text, split_share_path};
 use super::http::{RangeSelection, select_range};
 use super::network::{LocalAddress, advertise_address, endpoint_for_address, is_temporary_ipv6};
 use super::view::{SCRIPT, STYLE, URL_COMPONENT, attachment_disposition, fingerprint};
@@ -131,6 +132,17 @@ async fn fixture() -> (
     u16,
     tokio::task::JoinHandle<()>,
 ) {
+    let (directory, controller, port, worker, _) = fixture_with_pool().await;
+    (directory, controller, port, worker)
+}
+
+async fn fixture_with_pool() -> (
+    tempfile::TempDir,
+    Controller,
+    u16,
+    tokio::task::JoinHandle<()>,
+    PoolObserver,
+) {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("报告 一.txt"), b"hello world").unwrap();
     std::fs::write(
@@ -161,6 +173,7 @@ async fn fixture() -> (
     let controller = Controller::for_test(config);
     let (generation, config, stop) = controller.begin_start().unwrap();
     let bound = bind(&config).await.unwrap();
+    let buffers = bound.buffers.observe();
     assert!(controller.mark_running(
         generation,
         bound.endpoints(),
@@ -169,7 +182,7 @@ async fn fixture() -> (
     ));
     let worker = controller.clone();
     let handle = tokio::spawn(async move { bound.run(worker, stop).await });
-    (directory, controller, port, handle)
+    (directory, controller, port, handle, buffers)
 }
 
 #[test]
@@ -603,7 +616,7 @@ async fn upload_concurrency_and_dynamic_revocation_clean_partial_files() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn large_files_pipeline_chunks_and_ranges_with_pooled_buffers() {
-    let (directory, controller, port, worker) = fixture().await;
+    let (directory, controller, port, worker, buffers) = fixture_with_pool().await;
     let length = STREAM_BUFFER_SIZE * 3 + 12_345;
     let data = (0..length)
         .map(|index| (index % 251) as u8)
@@ -631,19 +644,17 @@ async fn large_files_pipeline_chunks_and_ranges_with_pooled_buffers() {
     assert_eq!(status, 206);
     assert!(head.contains(&format!("Content-Range: bytes {start}-{end}/{length}")));
     assert_eq!(body, data[start..=end]);
-    assert!(
-        STREAM_BUFFER_POOL
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .len()
-            <= STREAM_BUFFER_POOL_LIMIT
-    );
+    assert!(matches!(
+        buffers.retained_buffers(),
+        Some(1..=STREAM_BUFFER_POOL_LIMIT)
+    ));
 
     controller.stop();
     timeout(Duration::from_secs(3), worker)
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(buffers.retained_buffers(), None);
 }
 
 #[tokio::test]
@@ -1272,7 +1283,7 @@ async fn spa_data_routes_keep_long_names_and_reject_invalid_paths() {
 
 #[tokio::test]
 async fn stop_cancels_a_blocked_download_and_releases_the_port() {
-    let (directory, controller, port, worker) = fixture().await;
+    let (directory, controller, port, worker, buffers) = fixture_with_pool().await;
     std::fs::File::create(directory.path().join("large.bin"))
         .unwrap()
         .set_len(16 * 1024 * 1024)
@@ -1301,5 +1312,131 @@ async fn stop_cancels_a_blocked_download_and_releases_the_port() {
     drop(client);
     assert_eq!(controller.activity.active_transfers(), 0);
     assert_eq!(controller.activity.snapshot().1, 0);
+    assert_eq!(buffers.retained_buffers(), None);
     std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "单独观测当前进程内存，使用 --ignored --nocapture --test-threads=1 运行"]
+async fn observe_memory_across_repeated_range_downloads_and_stops() {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, get_current_pid};
+
+    fn sample(system: &mut System, pid: sysinfo::Pid, cycle: usize, phase: &str) {
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing().with_memory(),
+        );
+        let process = system.process(pid).unwrap();
+        // sysinfo 0.40.5 的 Windows 实现分别读取 WorkingSetSize 和 PrivateUsage
+        #[cfg(windows)]
+        let (memory_name, virtual_name) = ("working_set_bytes", "private_bytes");
+        #[cfg(not(windows))]
+        let (memory_name, virtual_name) = ("resident_bytes", "virtual_memory_bytes");
+        println!(
+            "file_share_memory cycle={cycle} phase={phase} {memory_name}={} {virtual_name}={}",
+            process.memory(),
+            process.virtual_memory()
+        );
+    }
+
+    let mut system = System::new().unwrap();
+    let pid = get_current_pid().unwrap();
+    let (_directory, paths) = crate::services::path_service::fixture();
+    let shared = paths.work.join("shared");
+    std::fs::create_dir(&shared).unwrap();
+    let root = path::canonical_selection(&shared).unwrap();
+    let file = std::fs::File::create(root.join("clip.mp4")).unwrap();
+    file.set_len(32 * 1024 * 1024).unwrap();
+    drop(file);
+    let port = free_port();
+    let mut config =
+        RuntimeConfig::from_settings(&crate::services::config::FileShareSettings::default());
+    config.port = port;
+    config.shares.push(Share {
+        id: "shared".into(),
+        name: "内存观测".into(),
+        path: root.clone(),
+        kind: SharedPathKind::Directory,
+        upload_enabled: false,
+        enabled: true,
+    });
+    let mut controller = Controller::for_test(config);
+    controller.request_log = super::super::request_log::RequestLog::new(paths.clone());
+    let mut recorded_ids = Vec::new();
+    for cycle in 1..=3 {
+        sample(&mut system, pid, cycle, "before_start");
+        let (generation, config, stop) = controller.begin_start().unwrap();
+        let bound = bind(&config).await.unwrap();
+        let buffers = bound.buffers.observe();
+        assert!(controller.mark_running(
+            generation,
+            bound.endpoints(),
+            bound.candidate_endpoints(),
+            bound.notice()
+        ));
+        let worker = controller.clone();
+        let worker = tokio::spawn(async move { bound.run(worker, stop).await });
+
+        // 按视频拖动进度的方式跨缓冲边界请求一段内容，无需解码媒体
+        let start = STREAM_BUFFER_SIZE - 128;
+        let end = STREAM_BUFFER_SIZE + 64 * 1024;
+        let (status, head, body) = exchange(
+            port,
+            &format!(
+                "GET /s/shared/clip.mp4 HTTP/1.1\r\nHost: localhost\r\nRange: bytes={start}-{end}\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert_eq!(status, 206);
+        assert!(head.contains("Content-Type: video/mp4"));
+        assert_eq!(body.len(), end - start + 1);
+        assert!(body.iter().all(|byte| *byte == 0));
+        drop(body);
+        recorded_ids.push(controller.request_log.snapshot(1)[0].request_id.clone());
+
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        client
+            .write_all(
+                b"GET /d/shared/clip.mp4 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut received = [0u8; 1024];
+        timeout(Duration::from_secs(3), client.read_exact(&mut received))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(controller.activity.active_transfers(), 1);
+        assert!(buffers.retained_buffers().is_some());
+        sample(&mut system, pid, cycle, "streaming");
+
+        controller.stop();
+        timeout(Duration::from_secs(3), worker)
+            .await
+            .unwrap()
+            .unwrap();
+        drop(client);
+        assert_eq!(buffers.retained_buffers(), None);
+        assert_eq!(controller.activity.active_transfers(), 0);
+        assert_eq!(controller.lock().status, model::ServiceStatus::Stopped);
+        assert_eq!(controller.config().shares[0].path, root);
+        let logs = controller.request_log.snapshot(1000);
+        for id in &recorded_ids {
+            assert!(logs.iter().any(|entry| &entry.request_id == id));
+        }
+        let persisted = std::fs::read_dir(&paths.file_share_logs)
+            .unwrap()
+            .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect::<String>();
+        for id in &recorded_ids {
+            assert!(persisted.contains(id));
+        }
+        drop(logs);
+        drop(persisted);
+        // 重新绑定同一端口，同时验证 IPv4 / IPv6 监听器均已交还
+        drop(bind(&controller.config()).await.unwrap());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        sample(&mut system, pid, cycle, "after_stop");
+    }
 }

@@ -1,5 +1,6 @@
 pub(crate) mod qr;
 
+use crate::services::config::LogLevel;
 use crate::services::jobs::Jobs;
 use crate::services::lock_unpoisoned;
 use crate::tools::image::codec;
@@ -331,6 +332,7 @@ fn load_file(app: &AppWindow, jobs: &Jobs, shared: Shared, path: PathBuf, messag
     let generation = begin(app, &shared, message);
     let worker = shared.clone();
     let update_state = shared.clone();
+    let reporter = jobs.clone();
     jobs.run_with_timeout(
         RECOGNIZE_JOB,
         Duration::from_secs(120),
@@ -358,6 +360,14 @@ fn load_file(app: &AppWindow, jobs: &Jobs, shared: Shared, path: PathBuf, messag
                 present_recognize(app, &state);
             });
             let outcome = qr::recognize(layer);
+            token.check()?;
+            if let Err(error) = &outcome {
+                reporter.log(
+                    LogLevel::Warn,
+                    "qr.recognition.failed",
+                    &[("reason", error.key())],
+                );
+            }
             Ok((preview, outcome))
         },
         move |app, result| finish(app, &worker, generation, result),

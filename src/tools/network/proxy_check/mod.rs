@@ -371,6 +371,11 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             return;
         };
         let Ok(timeout_seconds @ 1..=120) = ui.get_timeout().trim().parse::<u64>() else {
+            worker.log(
+                LogLevel::Warn,
+                "proxy.check.rejected",
+                &[("reason", "proxy.timeout_error")],
+            );
             ui.set_message("proxy.timeout_error".into());
             return;
         };

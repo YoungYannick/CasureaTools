@@ -727,7 +727,15 @@ export component ApiPage inherits Rectangle {
             }
         }
     }
-    dialog-presence := Presence { open: ApiWorkbench.dialog-kind != ""; }
+    dialog-presence := Presence {
+        open: ApiWorkbench.dialog-kind != "";
+        unmounted => {
+            if ApiWorkbench.dialog-kind == "" {
+                root.dialog-kind-shown = "";
+                ApiWorkbench.action("dialog-unmounted");
+            }
+        }
+    }
     if dialog-presence.mounted : ModalBackdrop {
         progress: dialog-presence.progress;
         origin-x: root.absolute-position.x;

@@ -2,6 +2,76 @@ use super::*;
 use crate::services::path_service::fixture;
 use std::fs;
 
+pub(crate) fn verify_lifecycle_logging(app: &AppWindow, runtime: &tokio::runtime::Handle) {
+    let (_directory, paths) = fixture();
+    let logger = crate::services::log::Logger::new(paths.clone(), LogLevel::Info);
+    let jobs = Jobs::new(app, runtime.clone()).with_logger(logger);
+    let mut controller =
+        Controller::for_test(RuntimeConfig::from_settings(&FileShareSettings::default()));
+    controller.jobs = Some(jobs.clone());
+    controller.paths = Some(paths.clone());
+    let (generation, _, _stop) = controller.begin_start().unwrap();
+    assert!(controller.mark_running(generation, vec![], vec![], None));
+    controller.ended(generation);
+    assert_eq!(controller.lock().status, ServiceStatus::Failed);
+    let log_path = paths.logs.join("CasureaTools.log");
+    let log = fs::read_to_string(&log_path).unwrap();
+    assert!(log.contains("[Error] share.service.failed"));
+    assert!(log.contains("share.error_service_ended"));
+    assert!(!log.contains("share.service.stopped"));
+
+    let (generation, _, _stop) = controller.begin_start().unwrap();
+    assert!(controller.mark_running(generation, vec![], vec![], None));
+    controller.stop();
+    controller.ended(generation);
+    assert_eq!(controller.lock().status, ServiceStatus::Stopped);
+    let log = fs::read_to_string(&log_path).unwrap();
+    assert!(log.contains("[Info] share.service.stopped"));
+
+    fs::write(paths.file_share.join("settings.json"), b"{broken").unwrap();
+    assert!(!controller.mutate(|config| config.port = 9080));
+    let log = fs::read_to_string(&log_path).unwrap();
+    assert!(log.contains("[Warn] share.settings.save.failed"));
+    assert!(log.contains("kind=\"InvalidData\""));
+
+    controller.request_log = request_log::RequestLog::new(paths.clone());
+    fs::create_dir(
+        paths
+            .file_share_logs
+            .join(format!("{}.jsonl", chrono::Local::now().format("%Y-%m-%d"))),
+    )
+    .unwrap();
+    controller.record_request(request_log::RequestLogEntry {
+        request_id: String::new(),
+        started_at: chrono::Local::now().to_rfc3339(),
+        method: "GET".into(),
+        protocol: "HTTP/1.1".into(),
+        target: "/view/docs/private-document.txt".into(),
+        status: 200,
+        outcome: request_log::RequestOutcome::Completed,
+        duration_ms: 1,
+        source_ip: "127.0.0.1".into(),
+        user_agent: String::new(),
+        host: String::new(),
+        referer: String::new(),
+        accept_language: String::new(),
+        range: String::new(),
+        request_content_type: String::new(),
+        request_content_length: None,
+        response_content_type: "text/plain".into(),
+        response_content_length: 0,
+        share_id: "docs".into(),
+        share_path: "private-document.txt".into(),
+        error: String::new(),
+        headers: vec![],
+    });
+    let log = fs::read_to_string(&log_path).unwrap();
+    assert!(log.contains("[Warn] share.request_log.failed"));
+    assert!(!log.contains("private-document"));
+    assert_eq!(controller.request_log.snapshot(1).len(), 1);
+    jobs.shutdown();
+}
+
 #[test]
 fn edited_names_are_bounded_before_saving() {
     assert!(valid_name("项目资料"));

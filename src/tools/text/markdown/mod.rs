@@ -9,7 +9,10 @@ mod tests;
 
 use super::super::{Issue, Jobs, tr};
 use crate::services::markdown::parser;
-use crate::services::{config::MarkdownSettings, lock_unpoisoned};
+use crate::services::{
+    config::{LogLevel, MarkdownSettings},
+    lock_unpoisoned,
+};
 use crate::{AppWindow, MarkdownEdit, MarkdownTool, Tools};
 use parser::ViewState;
 use percent_encoding::percent_decode_str;
@@ -52,6 +55,16 @@ struct Session {
     cache: SharedImageCache,
 }
 
+impl Session {
+    fn reset(&mut self, base: Option<PathBuf>) {
+        self.base = base;
+        self.remote_allowed = HashSet::new();
+        self.view = ViewState::default();
+        // 旧图片任务可能仍在结束，独立缓存避免它们把资源填回新会话
+        self.cache = SharedImageCache::default();
+    }
+}
+
 type SharedSession = Arc<Mutex<Session>>;
 type SharedImageCache = Arc<Mutex<ImageCache>>;
 
@@ -84,6 +97,7 @@ fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
     tool.set_parsing(true);
     tool.set_issue(Default::default());
     let weak = app.as_weak();
+    let reporter = jobs.clone();
     jobs.run(
         "markdown.preview",
         move |token| {
@@ -91,7 +105,21 @@ fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
             let rendered = parser::parse(&source, forum, ansi, &snapshot.view)
                 .map_err(|_| Issue::new("markdown.too_complex"))?;
             token.check()?;
-            Ok(prepare(rendered, &snapshot))
+            let prepared = prepare(rendered, &snapshot);
+            token.check()?;
+            let reasons =
+                lock_unpoisoned(&snapshot.cache).unreported_failures(&prepared.image_failures);
+            if !reasons.is_empty() {
+                reporter.log(
+                    LogLevel::Warn,
+                    "markdown.images.failed",
+                    &[
+                        ("count", &prepared.image_failures.len().to_string()),
+                        ("reasons", &reasons.join(",")),
+                    ],
+                );
+            }
+            Ok(prepared)
         },
         move |_app, result| {
             let Some(app) = weak.upgrade() else { return };
@@ -230,10 +258,7 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
     let reset_shared = shared.clone();
     tool.on_reset_session(move || {
         let mut session = lock_unpoisoned(&reset_shared);
-        session.base = None;
-        session.remote_allowed.clear();
-        session.view = ViewState::default();
-        lock_unpoisoned(&session.cache).clear();
+        session.reset(None);
         clear_slint_image_cache();
     });
     let toggle_task_weak = weak.clone();

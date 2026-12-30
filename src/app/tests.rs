@@ -116,9 +116,13 @@ pub(crate) fn verify_tray_menu_open() {
         log.contains("application.tray.menu.opened"),
         "托盘菜单打开后应记录日志"
     );
-    if let Some(menu) = lifecycle.tray.borrow_mut().menu.take() {
-        let _ = menu.window().hide();
-    }
+    let menu_weak = lifecycle.tray.borrow().menu.as_ref().unwrap().as_weak();
+    super::tray::shutdown_tray_runtime(&state, &lifecycle);
+    assert!(
+        menu_weak.upgrade().is_none(),
+        "事件循环退出兜底清理应释放托盘菜单及回调持有的生命周期"
+    );
+    super::tray::shutdown_tray_runtime(&state, &lifecycle);
     lifecycle.api.shutdown().unwrap();
     jobs.shutdown();
     app.window().hide().unwrap();

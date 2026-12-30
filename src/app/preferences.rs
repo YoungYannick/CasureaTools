@@ -177,6 +177,7 @@ pub(super) fn rescan_locales(app: &AppWindow, shared: &SharedState, lifecycle: &
 }
 
 pub(super) fn sync_locale(app: &AppWindow, state: &State) {
+    state.logger.set_locale(&state.locale);
     bind_language(app, &state.locale);
     if let Some(snapshot) = state.snapshot.as_ref() {
         app.set_os_name(snapshot.os_display(|key| state.locale.tr(key)).into());

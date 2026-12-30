@@ -17,6 +17,7 @@ mod preview;
 
 pub fn run() {
     if let Err(error) = app::run() {
+        services::log::log_application_failure();
         if std::env::args().any(|arg| arg == "--self-check") {
             std::process::exit(1);
         }

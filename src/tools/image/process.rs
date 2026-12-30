@@ -265,27 +265,14 @@ pub(super) fn process(app: &AppWindow, jobs: &Jobs, index: usize, shared: Shared
                 r.processing = false;
             }
             if result.is_ok() {
-                let mut reasons: Vec<_> = s
-                    .records
-                    .iter()
-                    .filter_map(|record| record.error.as_ref().map(Issue::key))
-                    .collect();
-                let failed = reasons.len();
-                reasons.sort_unstable();
-                reasons.dedup();
-                reporter.log(
-                    if failed > 0 {
-                        LogLevel::Warn
-                    } else {
-                        LogLevel::Info
-                    },
+                super::log_summary(
+                    &reporter,
                     "image.process.summary",
-                    &[
-                        ("tool", IDS[index]),
-                        ("total", &s.records.len().to_string()),
-                        ("failed", &failed.to_string()),
-                        ("reasons", &reasons.join(",")),
-                    ],
+                    index,
+                    s.records.len(),
+                    s.records
+                        .iter()
+                        .filter_map(|record| record.error.as_ref().map(Issue::key)),
                 );
             }
             s.message = Some(match result {
@@ -345,6 +332,7 @@ pub(super) fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Sha
         }
     };
     let worker = shared.clone();
+    let reporter = jobs.clone();
     jobs.run_with_timeout(
         &job(index, "save"),
         Duration::from_secs(1800),
@@ -402,6 +390,24 @@ pub(super) fn save_batch(app: &AppWindow, jobs: &Jobs, index: usize, shared: Sha
             }
             s.saving = false;
             s.stopping = false;
+            if result.is_ok()
+                || result
+                    .as_ref()
+                    .is_err_and(|error| error.key() == "image.save_partial")
+            {
+                super::log_summary(
+                    &reporter,
+                    "image.save.summary",
+                    index,
+                    s.records
+                        .iter()
+                        .filter(|record| record.result.is_some())
+                        .count(),
+                    s.records.iter().filter_map(|record| {
+                        record.result.as_ref()?.save_error.as_ref().map(Issue::key)
+                    }),
+                );
+            }
             s.message = Some(match result {
                 Ok(()) => Issue::new("image.saved"),
                 Err(e) => e,

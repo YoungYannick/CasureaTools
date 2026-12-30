@@ -1,3 +1,4 @@
+mod buffer;
 mod handlers;
 mod http;
 mod network;
@@ -20,6 +21,7 @@ pub struct StartError {
 
 pub struct BoundServer {
     listeners: Vec<TcpListener>,
+    buffers: buffer::StreamBufferPool,
     endpoints: Vec<Endpoint>,
     candidate_endpoints: Vec<Endpoint>,
     notice: Option<&'static str>,

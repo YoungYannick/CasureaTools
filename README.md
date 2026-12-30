@@ -249,6 +249,9 @@ CasureaTools/
 │   │   ├── jobs.rs                 后台任务调度与取消
 │   │   ├── locale.rs               词典加载、校验与逐项回退
 │   │   ├── log.rs                  诊断日志
+│   │   ├── log/
+│   │   │   ├── panic.rs            异常落盘、任务关联与诊断语言快照
+│   │   │   └── panic/tests.rs      隔离进程异常、回退与轮转回归
 │   │   ├── markdown/
 │   │   │   ├── ansi.rs             ANSI SGR 解析与静态样式
 │   │   │   ├── html/
@@ -367,6 +370,7 @@ CasureaTools/
 │   │   │   │       │   ├── stream.rs   资源响应、文件流式传输与取消守卫
 │   │   │   │       │   └── upload.rs   受控上传、请求校验与磁盘空间检查
 │   │   │   │       ├── http.rs      请求解析、连接复用、Range、响应头与日志采集
+│   │   │   │       ├── buffer.rs    随服务启停释放的流式传输缓冲池
 │   │   │   │       ├── mod.rs       模块声明、公共常量与服务器状态
 │   │   │   │       ├── network.rs   双栈监听、端口绑定与网卡枚举
 │   │   │   │       ├── tests.rs     服务器单元测试、真实 HTTP 与请求日志回归
@@ -399,6 +403,7 @@ CasureaTools/
 │   │   │   │   ├── calc.rs         IPv4／IPv6 子网计算、地址分类与精确数量
 │   │   │   │   ├── mod.rs          子网计算页面逻辑与结果呈现
 │   │   │   │   └── page.slint      子网计算器页面
+│   │   │   ├── checks.rs           网络失败日志与 API 对话框生命周期回归
 │   │   │   ├── confirm.slint       端口检测与连接状态共用的结束进程确认框
 │   │   │   ├── mod.rs              网络工具注册
 │   │   │   ├── results.rs          结果排序、查找、选择与复制导出
@@ -508,6 +513,7 @@ CasureaTools/
 │   │   ├── images.rs               图片批处理、保存重试、ICO 图层和布局检查
 │   │   ├── jwt.rs                  JWT 解码、重编码、错误与布局检查
 │   │   ├── layout.rs               页面内布局与状态切换过渡检查
+│   │   ├── lifecycle.rs            图片、二维码与 Markdown 失败日志回归
 │   │   ├── markdown.rs             Markdown 预览、编辑与右键菜单交互检查
 │   │   ├── motion.rs               侧栏指示条、勾选框、占位文字、查找栏与托盘悬停过渡检查
 │   │   ├── mod.rs                  离屏测试入口与主流程

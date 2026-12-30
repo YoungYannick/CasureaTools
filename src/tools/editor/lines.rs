@@ -138,7 +138,7 @@ impl Lines {
             .partition_point(|start| *start <= old_end_byte)
             .saturating_sub(1)
             .min(old_count.saturating_sub(1));
-        let starts = updated_line_starts(
+        let mut starts = updated_line_starts(
             old_starts,
             &text,
             prefix,
@@ -147,6 +147,12 @@ impl Lines {
             new_end_byte,
             new_len as isize - old_len as isize,
         );
+        // 大文本显著缩短后释放可重建的行索引，不在日常逐字编辑时反复收缩
+        if starts.capacity() > LARGE_TEXT_LINES
+            && starts.capacity() > starts.len().saturating_mul(4)
+        {
+            starts.shrink_to_fit();
+        }
         let new_end = starts
             .partition_point(|start| *start <= new_end_byte)
             .saturating_sub(1)
@@ -157,7 +163,12 @@ impl Lines {
             });
         let line_shift = new_end as isize - old_end as isize;
         let old_styled = std::mem::take(&mut state.styled);
-        let mut styled = HashMap::with_capacity(old_styled.len());
+        let cache_capacity = if style_changed {
+            0
+        } else {
+            old_styled.len().min(starts.len())
+        };
+        let mut styled = HashMap::with_capacity(cache_capacity);
         if !style_changed {
             for (index, value) in old_styled {
                 if index < first {
@@ -385,5 +396,30 @@ impl Model for Lines {
     }
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.notify
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortening_large_text_releases_derived_line_and_style_capacity() {
+        let lines = Lines::new("\n".repeat(LARGE_TEXT_LINES * 4).into(), None);
+        for row in 0..512 {
+            assert!(lines.row_data(row).is_some());
+        }
+        {
+            let state = lines.state.borrow();
+            assert!(state.starts.capacity() > LARGE_TEXT_LINES);
+            assert!(state.styled.capacity() > 1);
+        }
+        lines.update("只剩一行".into(), None, None);
+        assert_eq!(lines.row_count(), 1);
+        assert_eq!(lines.row_data(0).unwrap().text, "只剩一行");
+        let state = lines.state.borrow();
+        assert_eq!(state.starts, [0]);
+        assert!(state.starts.capacity() <= LARGE_TEXT_LINES);
+        assert!(state.styled.capacity() <= 3);
     }
 }

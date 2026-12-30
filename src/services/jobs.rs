@@ -1,4 +1,8 @@
-use super::{config::LogLevel, lock_unpoisoned, log::Logger};
+use super::{
+    config::LogLevel,
+    lock_unpoisoned,
+    log::{Logger, with_panic_task},
+};
 use crate::{AppWindow, tools::Issue};
 use slint::{ComponentHandle, Weak};
 use std::{
@@ -203,10 +207,13 @@ impl Jobs {
         );
         self.runtime.spawn(async move {
             let (result, failure) = if let Ok(permit) = permit {
+                let panic_task = id.clone();
                 let task = tokio::task::spawn_blocking(move || {
-                    let _permit = permit;
-                    token.check()?;
-                    work(token)
+                    with_panic_task(&panic_task, || {
+                        let _permit = permit;
+                        token.check()?;
+                        work(token)
+                    })
                 });
                 match tokio::time::timeout(timeout, task).await {
                     Ok(Ok(result)) => (result, None),

@@ -145,6 +145,19 @@ impl Controller {
         }
     }
 
+    fn record_request(&self, entry: request_log::RequestLogEntry) {
+        if let Err(error) = self.request_log.record(entry) {
+            self.log(
+                LogLevel::Warn,
+                "share.request_log.failed",
+                &[
+                    ("reason", "storage"),
+                    ("kind", &format!("{:?}", error.kind())),
+                ],
+            );
+        }
+    }
+
     fn begin_start(&self) -> Option<(u64, RuntimeConfig, watch::Receiver<bool>)> {
         let mut inner = self.lock();
         if !matches!(inner.status, ServiceStatus::Stopped | ServiceStatus::Failed) {
@@ -197,6 +210,7 @@ impl Controller {
         if inner.generation != generation {
             return;
         }
+        let unexpected = inner.status == ServiceStatus::Running;
         if inner.status == ServiceStatus::Stopping {
             inner.status = ServiceStatus::Stopped;
         } else if inner.status == ServiceStatus::Running {
@@ -209,11 +223,19 @@ impl Controller {
         inner.notice = None;
         drop(inner);
         self.activity.clear();
-        self.log(
-            LogLevel::Info,
-            "share.service.stopped",
-            &[("result", "completed")],
-        );
+        if unexpected {
+            self.log(
+                LogLevel::Error,
+                "share.service.failed",
+                &[("code", "share.error_service_ended")],
+            );
+        } else {
+            self.log(
+                LogLevel::Info,
+                "share.service.stopped",
+                &[("result", "completed")],
+            );
+        }
     }
 
     fn stop(&self) {
@@ -293,10 +315,19 @@ impl Controller {
             return false;
         }
         if let Some(paths) = &self.paths
-            && file_share_store::save(paths, &config.to_settings()).is_err()
+            && let Err(error) = file_share_store::save(paths, &config.to_settings())
         {
             inner.config = before;
             inner.message = Some("share.error_save");
+            drop(inner);
+            self.log(
+                LogLevel::Warn,
+                "share.settings.save.failed",
+                &[
+                    ("reason", "share.error_save"),
+                    ("kind", &format!("{:?}", error.kind())),
+                ],
+            );
             return false;
         }
         if inner.status == ServiceStatus::Running
@@ -482,6 +513,13 @@ fn action(app: &AppWindow, jobs: &Jobs, controller: &Controller, action: &str) {
             view::refresh(app, controller, false);
         }
         "log-detail-close" => app.global::<FileShare>().set_log_detail_open(false),
+        "log-detail-unmounted" => {
+            let global = app.global::<FileShare>();
+            if !global.get_log_detail_open() {
+                global.set_log_detail_text("".into());
+                global.set_log_detail_rows(model(vec![]));
+            }
+        }
         "start" => start(app, jobs, controller),
         "stop" => {
             if controller.lock().status != ServiceStatus::Running {
@@ -734,7 +772,10 @@ fn start(app: &AppWindow, jobs: &Jobs, controller: &Controller) {
                 let _ = weak.upgrade_in_event_loop(move |app| {
                     view::refresh(&app, &ui_state, true);
                 });
-                bound.run(state, stop).await;
+                bound.run(state.clone(), stop).await;
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    view::refresh(&app, &state, true);
+                });
             }
             Err(error) => {
                 state.fail_start(generation, error.key);
@@ -985,3 +1026,6 @@ mod view;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use tests::verify_lifecycle_logging;

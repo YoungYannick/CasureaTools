@@ -8,6 +8,9 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
+mod panic;
+pub(crate) use panic::{install_panic_hook, log_application_failure, with_panic_task};
+
 const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_LOG_BYTES_USIZE: usize = 2 * 1024 * 1024;
 const HISTORY_FILES: usize = 4;
@@ -17,6 +20,8 @@ struct Shared {
     paths: Paths,
     threshold: AtomicU8,
     writer: Mutex<()>,
+    crash_writer: Mutex<()>,
+    diagnostics: Mutex<panic::DiagnosticText>,
 }
 
 /// 所有克隆共用实时日志级别和写锁，后台任务也遵循设置页的当前选择
@@ -29,6 +34,8 @@ impl Logger {
             paths,
             threshold: AtomicU8::new(threshold as u8),
             writer: Mutex::new(()),
+            crash_writer: Mutex::new(()),
+            diagnostics: Mutex::new(panic::DiagnosticText::startup()),
         }))
     }
 
@@ -59,28 +66,36 @@ impl Logger {
             .paths
             .logs
             .join(concat!(env!("CARGO_PKG_NAME"), ".log"));
-        self.0.paths.check_file(&path)?;
-        let mut line = format!(
-            "{} [{level:?}] {event}",
-            Local::now().format("%Y-%m-%dT%H:%M:%S%.3f%:z")
-        );
-        for (name, value) in fields {
-            // JSON 转义阻止换行伪造日志；限制字段长度，避免意外的大正文淹没诊断
-            let value: String = value.chars().take(256).collect();
-            let value = serde_json::to_string(&value).map_err(io::Error::other)?;
-            line.push(' ');
-            line.push_str(name);
-            line.push('=');
-            line.push_str(&value);
-        }
-        line.push('\n');
-        let line = limit_line(line);
-        append_line(&self.0.paths, &path, &line)
+        let line = format_line(level, event, fields)?;
+        append_line(&self.0.paths, &path, &line, false)
     }
 }
 
-fn append_line(paths: &Paths, path: &Path, line: &str) -> io::Result<()> {
+fn format_line(
+    level: LogLevel,
+    event: &'static str,
+    fields: &[(&'static str, &str)],
+) -> io::Result<String> {
+    let mut line = format!(
+        "{} [{level:?}] {event}",
+        Local::now().format("%Y-%m-%dT%H:%M:%S%.3f%:z")
+    );
+    for (name, value) in fields {
+        // JSON 转义阻止换行伪造日志；限制字段长度，避免意外的大正文淹没诊断
+        let value: String = value.chars().take(256).collect();
+        let value = serde_json::to_string(&value).map_err(io::Error::other)?;
+        line.push(' ');
+        line.push_str(name);
+        line.push('=');
+        line.push_str(&value);
+    }
+    line.push('\n');
+    Ok(limit_line(line))
+}
+
+fn append_line(paths: &Paths, path: &Path, line: &str, durable: bool) -> io::Result<()> {
     debug_assert!(line.len() <= MAX_LOG_BYTES_USIZE);
+    paths.check_file(path)?;
     let current_size = match fs::metadata(path) {
         Ok(metadata) => metadata.len(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
@@ -89,11 +104,12 @@ fn append_line(paths: &Paths, path: &Path, line: &str) -> io::Result<()> {
     if should_rotate(current_size, line.len()) {
         rotate(paths, path)?;
     }
-    OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(path)?
-        .write_all(line.as_bytes())
+    let mut file = OpenOptions::new().append(true).create(true).open(path)?;
+    file.write_all(line.as_bytes())?;
+    if durable {
+        file.sync_data()?;
+    }
+    Ok(())
 }
 
 fn should_rotate(current_size: u64, next_line_size: usize) -> bool {

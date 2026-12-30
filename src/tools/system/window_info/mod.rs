@@ -152,6 +152,10 @@ fn copy_all(app: &AppWindow) {
 }
 
 pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
+    install_state(app, jobs);
+}
+
+fn install_state(app: &AppWindow, jobs: &Jobs) -> Rc<RefCell<State>> {
     let ui = app.global::<WindowInspector>();
     set_rows(&ui, empty());
     ui.set_picking(false);
@@ -225,13 +229,14 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     });
 
     let weak = app.as_weak();
-    let state = shared.clone();
+    let state = Rc::downgrade(&shared);
     let logger = jobs.clone();
     shared.borrow().timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(50),
         move || {
             let Some(app) = weak.upgrade() else { return };
+            let Some(state) = state.upgrade() else { return };
             let ui = app.global::<WindowInspector>();
             let top_only = ui.get_top_only();
             let hexadecimal = ui.get_hexadecimal();
@@ -328,4 +333,49 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             }
         },
     );
+    shared
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_state_is_released_with_its_callbacks() {
+        std::thread::Builder::new()
+            .name("window-info-lifecycle".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                i_slint_backend_testing::init_no_event_loop();
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                let app = AppWindow::new().unwrap();
+                let jobs = Jobs::new(&app, runtime.handle().clone());
+                let first = install_state(&app, &jobs);
+                let first_weak = Rc::downgrade(&first);
+                assert!(first.borrow().timer.running());
+                drop(first);
+                assert!(first_weak.upgrade().is_some());
+
+                let next = install_state(&app, &jobs);
+                assert!(
+                    first_weak.upgrade().is_none(),
+                    "重新安装替换回调后应释放上一份状态与定时器"
+                );
+                let next_weak = Rc::downgrade(&next);
+                assert!(next.borrow().timer.running());
+                drop(next);
+                drop(app);
+                assert!(
+                    next_weak.upgrade().is_none(),
+                    "窗口销毁后定时器不应保留工具状态"
+                );
+                jobs.shutdown();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }

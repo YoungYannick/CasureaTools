@@ -14,6 +14,7 @@ mod helpers;
 mod images;
 mod jwt;
 mod layout;
+mod lifecycle;
 mod markdown;
 mod motion;
 mod network;
@@ -68,6 +69,9 @@ fn render_initial_pages_and_responsive_states_inner() {
         .build()
         .unwrap();
     crate::services::jobs::verify_logging_lifecycle(&app, runtime.handle());
+    crate::tools::network::file_share::verify_lifecycle_logging(&app, runtime.handle());
+    crate::tools::network::verify_logging_lifecycle(runtime.handle());
+    lifecycle::check(runtime.handle());
     crate::app::verify_logging_preferences();
     crate::app::verify_tool_installation_callbacks(runtime.handle());
     let (_log_dir, log_paths) = crate::services::path_service::fixture();

@@ -4,6 +4,9 @@ use chrono::{DateTime, Local};
 use percent_encoding::percent_decode_str;
 
 fn sync<T: Clone + PartialEq + 'static>(current: ModelRc<T>, items: Vec<T>) -> ModelRc<T> {
+    if items.is_empty() {
+        return ModelRc::default();
+    }
     if let Some(model) = current.as_any().downcast_ref::<VecModel<T>>() {
         let previous = model.row_count();
         for (index, item) in items.iter().take(previous).enumerate() {
@@ -611,6 +614,17 @@ fn bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_lists_release_the_previous_model() {
+        let rows = std::rc::Rc::new(VecModel::from(vec![String::from("result")]));
+        let observer = std::rc::Rc::downgrade(&rows);
+        let current = ModelRc::from(rows.clone());
+        drop(rows);
+        let empty = sync(current, vec![]);
+        assert_eq!(empty.row_count(), 0);
+        assert!(observer.upgrade().is_none());
+    }
 
     fn entry() -> RequestLogEntry {
         RequestLogEntry {

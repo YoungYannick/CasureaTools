@@ -4,6 +4,7 @@ use super::Jobs;
 use crate::{
     AppWindow, Connections, Tools,
     platform::{self, LocalPort, ProcessIssue, TerminateError},
+    services::config::LogLevel,
     tools::{Issue, tr},
 };
 use rows::{Labels, View};
@@ -50,6 +51,7 @@ fn bind_refresh(
         ui.set_active(true);
         ui.set_busy(true);
         let labels = Labels::new(&app);
+        let logger = jobs.clone();
         jobs.run(
             TASK,
             move |token| {
@@ -63,7 +65,7 @@ fn bind_refresh(
                 token.check()?;
                 Ok((View::new(ports, &labels), partial))
             },
-            |app, result| {
+            move |app, result| {
                 let ui = app.global::<Connections>();
                 ui.set_busy(false);
                 match result {
@@ -72,6 +74,13 @@ fn bind_refresh(
                         ui.set_rows(ModelRc::new(rows));
                     }
                     Err(err) => {
+                        if ui.get_message().as_str() != err.key() {
+                            logger.log(
+                                LogLevel::Warn,
+                                "connections.snapshot.failed",
+                                &[("reason", err.key())],
+                            );
+                        }
                         ui.set_rows(Default::default());
                         ui.set_message(err.key().into());
                     }

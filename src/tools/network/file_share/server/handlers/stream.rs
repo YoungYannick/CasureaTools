@@ -15,7 +15,7 @@ use super::super::{
     },
 };
 use super::page::{memory_preview, read_text_preview};
-use super::{StreamBuffer, finish_io_error, resource_name};
+use super::{finish_io_error, resource_name};
 use std::{
     io::{self, SeekFrom},
     net::IpAddr,
@@ -24,7 +24,6 @@ use std::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
-    net::TcpStream,
     sync::watch,
 };
 
@@ -164,7 +163,7 @@ async fn stream_file(
     let progress = AtomicU64::new(0);
     let result = guarded_transfer(
         stream_file_body(
-            &mut stream.stream,
+            stream,
             &mut file,
             start,
             length,
@@ -203,7 +202,7 @@ async fn stream_file(
 }
 
 async fn stream_file_body(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     file: &mut SecureFile,
     start: u64,
     length: u64,
@@ -221,7 +220,7 @@ async fn stream_file_body(
 
     let mut sent = 0u64;
     let mut checked_at = 0u64;
-    let mut current = StreamBuffer::take();
+    let mut current = stream.buffers.take();
     let first_wanted =
         usize::try_from(length.min(STREAM_BUFFER_SIZE as u64)).unwrap_or(STREAM_BUFFER_SIZE);
     let mut current_len = file
@@ -239,16 +238,16 @@ async fn stream_file_body(
     loop {
         let remaining = length.saturating_sub(sent + current_len as u64);
         if remaining == 0 {
-            stream.write_all(current.filled(current_len)).await?;
+            stream.stream.write_all(current.filled(current_len)).await?;
             sent += current_len as u64;
             progress.fetch_add(1, Ordering::Relaxed);
             activity.update(id, sent);
         } else {
-            let mut next = StreamBuffer::take();
+            let mut next = stream.buffers.take();
             let wanted = usize::try_from(remaining.min(STREAM_BUFFER_SIZE as u64))
                 .unwrap_or(STREAM_BUFFER_SIZE);
             let (write_result, read_result) = tokio::join!(
-                stream.write_all(current.filled(current_len)),
+                stream.stream.write_all(current.filled(current_len)),
                 file.file.read(&mut next.as_mut()[..wanted]),
             );
             write_result?;

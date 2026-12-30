@@ -75,7 +75,7 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
     api.set_rows(Default::default());
     api.set_tcp(0);
     api.set_udp(0);
-    lock_unpoisoned(&owners).clear();
+    *lock_unpoisoned(&owners) = Vec::new();
     let ports = match filter {
         Ok(ports) => ports,
         Err(e) => {
@@ -233,7 +233,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         api.set_tcp(0);
         api.set_udp(0);
         api.set_message(if cancelled { "tool.cancelled" } else { "" }.into());
-        lock_unpoisoned(&state).clear();
+        *lock_unpoisoned(&state) = Vec::new();
     });
     let weak = app.as_weak();
     let pool = jobs.clone();

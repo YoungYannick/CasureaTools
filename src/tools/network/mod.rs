@@ -1,11 +1,15 @@
 pub(crate) mod api;
 mod asn_cidr;
+#[cfg(test)]
+mod checks;
 pub(crate) mod connections;
 pub(crate) mod file_share;
 mod open_port;
 mod proxy_check;
 mod results;
 mod subnet;
+#[cfg(test)]
+pub(crate) use checks::verify_logging_lifecycle;
 
 use super::Jobs;
 use crate::AppWindow;

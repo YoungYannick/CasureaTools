@@ -38,6 +38,7 @@ export component ModalBackdrop inherits Rectangle {
 export component Presence inherits Rectangle {
     in property <bool> open;
     in property <duration> duration: Theme.motion-fast;
+    callback unmounted();
     out property <bool> mounted: false;
     out property <float> progress: root.animated-progress;
     private property <bool> target: false;
@@ -70,6 +71,7 @@ export component Presence inherits Rectangle {
         triggered => {
             self.stop();
             root.mounted = false;
+            root.unmounted();
         }
     }
 }
