@@ -292,6 +292,8 @@ pub(super) async fn handle_connection(
         .await;
         let outcome = if attempt.transport.is_some_and(|reason| reason == "timeout") {
             RequestOutcome::TimedOut
+        } else if attempt.transport == Some("connection_aborted") {
+            RequestOutcome::Aborted
         } else if attempt.transport.is_some() {
             if stream.response.status == 0 {
                 RequestOutcome::Failed

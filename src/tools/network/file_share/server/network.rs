@@ -117,6 +117,7 @@ impl BoundServer {
         }
         acceptors.abort_all();
         while acceptors.join_next().await.is_some() {}
+        drop(receiver);
         connections.abort_all();
         while connections.join_next().await.is_some() {}
         // 所有连接已退出，释放本次服务保留的传输缓冲

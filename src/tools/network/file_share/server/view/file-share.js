@@ -73,7 +73,14 @@ const response=await fetch("/api/page?path="+encodeURIComponent(url.pathname+url
 if(!response.ok)throw new Error("page");
 const page=await response.json();
 if(serial!==requestSerial)return;
+const previous=uploadPanel();
 app.innerHTML=page.content;
+const panel=uploadPanel();
+if(panel){
+const destination=panel.dataset.uploadUrl;
+const retained=activeUploads.get(destination)?.panel||previous;
+if(retained&&retained.dataset.uploadUrl===destination)panel.replaceWith(retained);
+}
 summary.textContent=page.summary||"";
 document.title=page.title+" · Casurea Tools";
 }catch(error){
@@ -84,6 +91,7 @@ summary.textContent="";
 document.title="Casurea Tools";
 }finally{
 if(serial===requestSerial){
+activeRequest=null;
 root.classList.remove("is-loading");
 app.classList.remove("is-refreshing");
 app.classList.remove("page-enter");
@@ -103,31 +111,21 @@ history.pushState({scrollY:0},"",next);
 }
 navigate(url.href,0);
 }
-let uploadQueue=[];
-let uploadRequest=null;
-let uploadRunning=false;
+const activeUploads=new Map();
 function uploadPanel(){return document.querySelector(".upload-panel")}
-function uploadStatus(file,state,progress){
-const status=document.getElementById("upload-status");
-const panel=uploadPanel();
-if(!status||!panel)return null;
-let row=Array.from(status.children).find(item=>item.dataset.file===file.name);
-if(!row){
-row=document.createElement("div");
+function uploadRow(file){
+const row=document.createElement("div");
 row.className="upload-row";
-row.dataset.file=file.name;
 const name=document.createElement("span");name.className="upload-row-name";name.textContent=file.name;
 const bar=document.createElement("div");bar.className="upload-progress";
 const fill=document.createElement("div");fill.className="upload-progress-bar";bar.append(fill);
 const label=document.createElement("span");label.className="upload-row-state";
 row.append(name,bar,label);
-status.append(row);
+return {file,row,fill,label};
 }
-const fill=row.querySelector(".upload-progress-bar");
-const label=row.querySelector(".upload-row-state");
-if(fill)fill.style.width=Math.max(0,Math.min(100,progress||0))+"%";
-if(label&&state)label.textContent=state;
-return row;
+function uploadStatus(item,state,progress){
+item.fill.style.width=Math.max(0,Math.min(100,progress||0))+"%";
+item.label.textContent=state;
 }
 function uploadError(panel,status){
 if(status===403)return panel.dataset.forbidden;
@@ -137,56 +135,60 @@ if(status===507)return panel.dataset.noSpace;
 if(status===400)return panel.dataset.badName;
 return panel.dataset.failed;
 }
-function runUploads(){
-if(uploadRunning||uploadQueue.length===0)return;
-const panel=uploadPanel();
-if(!panel)return;
-uploadRunning=true;
-const cancel=document.getElementById("upload-cancel");
-if(cancel)cancel.hidden=false;
+function runUploads(batch){
+const {panel,queue}=batch;
+const cancel=panel.querySelector("#upload-cancel");
+cancel.hidden=false;
 const next=()=>{
-if(uploadQueue.length===0){
-uploadRunning=false;uploadRequest=null;
-if(cancel)cancel.hidden=true;
-setTimeout(()=>navigate(location.pathname+location.search,window.scrollY),350);
+if(queue.length===0){
+activeUploads.delete(panel.dataset.uploadUrl);
+cancel.hidden=true;
+if(batch.changed&&panel.isConnected&&!activeRequest)navigate(location.pathname+location.search,window.scrollY);
 return;
 }
-const file=uploadQueue.shift();
-uploadStatus(file,panel.dataset.uploading,0);
+const item=queue.shift();
+const file=item.file;
+uploadStatus(item,panel.dataset.uploading,0);
 const xhr=new XMLHttpRequest();
-uploadRequest=xhr;
+batch.request=xhr;
 const url=panel.dataset.uploadUrl+"?name="+encodeURIComponent(file.name);
 xhr.open("POST",url,true);
 xhr.setRequestHeader("X-Casurea-Upload","1");
 xhr.setRequestHeader("Content-Type","application/octet-stream");
-xhr.upload.onprogress=event=>{if(event.lengthComputable)uploadStatus(file,panel.dataset.uploading,event.loaded/event.total*100)};
+xhr.upload.onprogress=event=>{if(event.lengthComputable)uploadStatus(item,panel.dataset.uploading,event.loaded/event.total*100)};
 xhr.onload=()=>{
 if(xhr.status===201){
 let name=file.name;
 try{name=JSON.parse(xhr.responseText).name||name}catch(_){}
-uploadStatus(file,panel.dataset.completed+" · "+name,100);
-}else uploadStatus(file,uploadError(panel,xhr.status),0);
+batch.changed=true;
+uploadStatus(item,panel.dataset.completed+" · "+name,100);
+}else uploadStatus(item,uploadError(panel,xhr.status),0);
 next();
 };
-xhr.onerror=()=>{uploadStatus(file,panel.dataset.failed,0);next()};
-xhr.onabort=()=>{uploadStatus(file,panel.dataset.cancelled,0);next()};
+xhr.onerror=()=>{uploadStatus(item,panel.dataset.failed,0);next()};
+xhr.onabort=()=>{uploadStatus(item,panel.dataset.cancelled,0);next()};
 xhr.send(file);
 };
 next();
 }
 function startUploads(files){
 const panel=uploadPanel();
-if(!panel)return;
-for(const file of files){uploadQueue.push(file);uploadStatus(file,"",0)}
-runUploads();
+if(!panel||!files.length)return;
+const destination=panel.dataset.uploadUrl;
+const batch=activeUploads.get(destination)||{panel,queue:[],request:null,changed:false};
+const status=panel.querySelector("#upload-status");
+if(!batch.request)status.replaceChildren();
+for(const file of files){const item=uploadRow(file);batch.queue.push(item);status.append(item.row)}
+if(batch.request)return;
+activeUploads.set(destination,batch);
+runUploads(batch);
 }
 function cancelUploads(){
-if(uploadRequest)uploadRequest.abort();
-if(uploadQueue.length){
 const panel=uploadPanel();
-const files=uploadQueue.splice(0);
-for(const file of files)uploadStatus(file,panel?panel.dataset.cancelled:"",0);
-}
+const batch=panel&&activeUploads.get(panel.dataset.uploadUrl);
+if(!batch)return;
+for(const item of batch.queue.splice(0))uploadStatus(item,panel.dataset.cancelled,0);
+batch.request.abort();
 }
 function submitForm(form){
 const params=new URLSearchParams();
@@ -216,7 +218,7 @@ routeTo(url);
 });
 document.addEventListener("change",event=>{
 const uploadInput=event.target instanceof Element?event.target.closest('#upload-input'):null;
-if(uploadInput){startUploads(Array.from(uploadInput.files||[]));return}
+if(uploadInput){const files=Array.from(uploadInput.files||[]);uploadInput.value="";startUploads(files);return}
 const select=event.target instanceof Element?event.target.closest("select[data-page-size]"):null;
 if(select&&select.form)submitForm(select.form);
 });

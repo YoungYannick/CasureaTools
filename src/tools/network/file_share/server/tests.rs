@@ -362,6 +362,9 @@ async fn real_http_round_trip_serves_preview_head_and_single_ranges() {
     assert_eq!(status, 200);
     assert!(head.contains("Content-Disposition: inline;"));
     assert_eq!(body, b"hello world");
+    let log = controller.request_log.snapshot(1);
+    assert_eq!(log[0].share_id, "shared");
+    assert_eq!(log[0].share_path, "报告 一.txt");
 
     let (status, head, body) = exchange(
         port,
@@ -532,6 +535,29 @@ async fn uploads_enforce_policy_headers_limits_and_allocate_names() {
     let (status, _, _) = exchange(port, &request("large.txt", true, &origin, "123456")).await;
     assert_eq!(status, 413);
 
+    let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let partial = request("partial.txt", true, &origin, "12345");
+    client
+        .write_all(partial.trim_end_matches("45").as_bytes())
+        .await
+        .unwrap();
+    client.shutdown().await.unwrap();
+    let mut response = Vec::new();
+    timeout(Duration::from_secs(3), client.read_to_end(&mut response))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(response.is_empty());
+    assert!(!directory.path().join("partial.txt").exists());
+    assert_eq!(controller.activity.reserved_upload_bytes(), 0);
+    assert_eq!(
+        controller.request_log.snapshot(1)[0].outcome,
+        super::super::request_log::RequestOutcome::Aborted
+    );
+    assert!(controller.activity.snapshot().0.iter().any(|transfer| {
+        transfer.kind == TransferKind::Upload && transfer.state == TransferState::Disconnected
+    }));
+
     assert!(controller.mutate(|config| {
         config.upload_allowed = model::parse_upload_allowed("10.0.0.0/8").unwrap();
     }));
@@ -596,6 +622,13 @@ async fn upload_concurrency_and_dynamic_revocation_clean_partial_files() {
         .unwrap()
         .unwrap();
     assert!(!directory.path().join("slow.bin").exists());
+    let log = controller.request_log.snapshot(1);
+    assert_eq!(log[0].share_path, "slow.bin");
+    assert_eq!(
+        log[0].outcome,
+        super::super::request_log::RequestOutcome::Aborted
+    );
+    assert_eq!(controller.activity.reserved_upload_bytes(), 0);
     assert!(std::fs::read_dir(directory.path()).unwrap().all(|entry| {
         !entry
             .unwrap()
@@ -1314,6 +1347,41 @@ async fn stop_cancels_a_blocked_download_and_releases_the_port() {
     assert_eq!(controller.activity.snapshot().1, 0);
     assert_eq!(buffers.retained_buffers(), None);
     std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+}
+
+#[tokio::test]
+async fn busy_port_and_ipv6_loopback_release_both_listeners() {
+    let (_directory, controller, port, worker) = fixture().await;
+    let config = controller.config();
+    let error = bind(&config).await.err().unwrap();
+    assert!(matches!(
+        error.key,
+        "share.error_port_busy" | "share.error_permission"
+    ));
+    if controller.lock().notice.is_none() {
+        println!("file_share_ipv6_loopback port={port}");
+        let mut stream = TcpStream::connect(("::1", port)).await.unwrap();
+        stream
+            .write_all(
+                b"HEAD /d/shared/page.html HTTP/1.1\r\nHost: [::1]\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut response = String::new();
+        timeout(Duration::from_secs(3), stream.read_to_string(&mut response))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(response.starts_with("HTTP/1.1 200"));
+        assert!(response.ends_with("\r\n\r\n"));
+        assert_eq!(controller.request_log.snapshot(1)[0].source_ip, "::1");
+    }
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(bind(&config).await.unwrap());
 }
 
 #[tokio::test]

@@ -160,17 +160,7 @@ pub(super) async fn write_tracked_page(
                 finish_io_error(&controller.activity, handle.id, &error);
                 return Err(error);
             }
-            Guarded::Cancelled => {
-                controller.activity.finish(
-                    handle.id,
-                    if controller.is_stopping() {
-                        TransferState::Stopped
-                    } else {
-                        TransferState::Revoked
-                    },
-                );
-                return Ok(());
-            }
+            Guarded::Cancelled => return super::cancelled(controller, handle.id),
         }
     }
     controller
@@ -236,17 +226,7 @@ pub(super) async fn memory_preview(
                 finish_io_error(&controller.activity, handle.id, &error);
                 return Err(error);
             }
-            Guarded::Cancelled => {
-                controller.activity.finish(
-                    handle.id,
-                    if controller.is_stopping() {
-                        TransferState::Stopped
-                    } else {
-                        TransferState::Revoked
-                    },
-                );
-                return Ok(());
-            }
+            Guarded::Cancelled => return super::cancelled(controller, handle.id),
         }
     }
     controller

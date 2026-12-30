@@ -150,6 +150,9 @@ pub(super) async fn upload(
     .await;
     match result {
         Guarded::Done(Ok(())) => {
+            if handle.cancel.load(Ordering::Acquire) || *stop.borrow() {
+                return super::cancelled(controller, handle.id);
+            }
             let now = SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(0, |duration| duration.as_millis() as u64);
@@ -183,17 +186,7 @@ pub(super) async fn upload(
             finish_io_error(&controller.activity, handle.id, &error);
             Err(error)
         }
-        Guarded::Cancelled => {
-            controller.activity.finish(
-                handle.id,
-                if controller.is_stopping() {
-                    TransferState::Stopped
-                } else {
-                    TransferState::Revoked
-                },
-            );
-            Ok(())
-        }
+        Guarded::Cancelled => super::cancelled(controller, handle.id),
     }
 }
 
@@ -225,7 +218,7 @@ async fn write_upload_body(
         };
         if count == 0 {
             return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
+                io::ErrorKind::ConnectionAborted,
                 "upload ended early",
             ));
         }

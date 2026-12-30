@@ -9,11 +9,11 @@ pub(in super::super) fn directory_page(
     can_upload: bool,
 ) -> PageData {
     let had_entries = !entries.is_empty();
-    sort_entries(&mut entries, &query);
     if !query.search.is_empty() {
         let needle = query.search.to_lowercase();
         entries.retain(|entry| entry.name.to_lowercase().contains(&needle));
     }
+    sort_entries(&mut entries, &query);
     let directories = entries.iter().filter(|entry| entry.directory).count();
     let files = entries.len() - directories;
     let summary = count_summary(directories, files, text);

@@ -373,6 +373,16 @@ pub(super) fn decode_text(bytes: &[u8]) -> Result<String, &'static str> {
         .map_err(|_| "share.web_reason_utf8")
 }
 
+fn cancelled(controller: &Controller, id: u64) -> io::Result<()> {
+    let state = if controller.is_stopping() {
+        TransferState::Stopped
+    } else {
+        TransferState::Revoked
+    };
+    controller.activity.finish(id, state);
+    Err(io::ErrorKind::ConnectionAborted.into())
+}
+
 fn finish_io_error(activity: &Activity, id: u64, error: &io::Error) {
     let state = if matches!(
         error.kind(),

@@ -120,8 +120,9 @@ impl DiskLog {
         let path = self.directory.join(log_file_name(date));
         self.paths.check_file(&path)?;
         let mut file = OpenOptions::new().append(true).create(true).open(path)?;
-        serde_json::to_writer(&mut file, entry).map_err(io::Error::other)?;
-        file.write_all(b"\n")
+        let mut line = serde_json::to_vec(entry).map_err(io::Error::other)?;
+        line.push(b'\n');
+        file.write_all(&line)
     }
 }
 
@@ -245,6 +246,7 @@ fn matched_resource(target: &str) -> Option<(String, String)> {
     }
     let suffix = path
         .strip_prefix("/view/")
+        .or_else(|| path.strip_prefix("/s/"))
         .or_else(|| path.strip_prefix("/d/"))
         .or_else(|| path.strip_prefix("/api/upload/"))?;
     let decoded = percent_decode_str(suffix).decode_utf8_lossy();
@@ -290,7 +292,7 @@ fn prune_logs(directory: &Path, today: NaiveDate) -> io::Result<()> {
         else {
             continue;
         };
-        if date >= cutoff {
+        if date >= cutoff || name != log_file_name(date) {
             continue;
         }
         let metadata = fs::symlink_metadata(&path)?;
@@ -392,7 +394,8 @@ mod tests {
     #[test]
     fn rotation_keeps_today_and_previous_six_days_only() {
         let (_dir, paths) = fixture();
-        for day in 18..=24 {
+        fs::write(paths.file_share_logs.join("2026-12-1.jsonl"), b"other").unwrap();
+        for day in 16..=24 {
             fs::write(
                 paths
                     .file_share_logs
@@ -411,7 +414,9 @@ mod tests {
             .filter_map(Result::ok)
             .filter_map(|entry| entry.file_name().into_string().ok())
             .collect::<Vec<_>>();
-        assert_eq!(names.len(), 7);
+        assert_eq!(names.len(), 8);
+        assert!(names.contains(&"2026-12-1.jsonl".to_owned()));
+        assert!(!names.contains(&"2026-12-17.jsonl".to_owned()));
         assert!(names.contains(&"2026-12-18.jsonl".to_owned()));
         assert!(names.contains(&"2026-12-24.jsonl".to_owned()));
     }

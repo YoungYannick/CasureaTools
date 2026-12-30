@@ -221,8 +221,8 @@ impl Controller {
         inner.endpoints.clear();
         inner.endpoint_candidates.clear();
         inner.notice = None;
-        drop(inner);
         self.activity.clear();
+        drop(inner);
         if unexpected {
             self.log(
                 LogLevel::Error,
@@ -249,8 +249,8 @@ impl Controller {
         if let Some(stop) = &inner.stop {
             let _ = stop.send(true);
         }
-        drop(inner);
         self.activity.stop();
+        drop(inner);
         self.log(LogLevel::Info, "share.service.stopping", &[]);
     }
 
@@ -264,8 +264,8 @@ impl Controller {
         if let Some(stop) = inner.stop.take() {
             let _ = stop.send(true);
         }
-        drop(inner);
         self.activity.clear();
+        drop(inner);
     }
 
     fn mutate(&self, change: impl FnOnce(&mut RuntimeConfig)) -> bool {
