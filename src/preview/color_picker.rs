@@ -311,6 +311,10 @@ fn color_overlay(app: &AppWindow, tools: &crate::tools::ToolsSession) {
     let raw = raw_snapshot(640, 360, -10, 5, |_, _| [10, 20, 30, 255]);
     let bounds = raw.bounds;
     session.start_with(app, raw, displays_for(bounds));
+    overlay.global::<ColorOverlay>().invoke_copy();
+    assert!(crate::tools::take_test_clipboard().is_none());
+    overlay.global::<ColorOverlay>().invoke_exit();
+    assert!(session.capture_active().is_some());
     let overlay = session.overlay_window().expect("取色浮层未打开");
     overlay.window().set_size(LogicalSize::new(640.0, 360.0));
     overlay.invoke_focus_keys();

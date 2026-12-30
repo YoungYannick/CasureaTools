@@ -214,6 +214,17 @@ fn discovers_gif_extensions_and_strips_container() {
 }
 
 #[test]
+fn verification_rejects_loss_of_a_secondary_icon_layer() {
+    let bytes = fixtures::ico();
+    let mut expected = codec::decode(&bytes).unwrap();
+    expected.layers.insert(0, RgbaImage::new(1, 1));
+    assert_eq!(
+        verify(&bytes, &expected, true).unwrap_err().key(),
+        "exif.verify_failed"
+    );
+}
+
+#[test]
 fn discovers_ico_png_layer_and_strips_container() {
     let bytes = fixtures::ico();
     let decoded = codec::decode(&bytes).unwrap();

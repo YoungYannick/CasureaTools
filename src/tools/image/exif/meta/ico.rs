@@ -15,31 +15,13 @@ pub(super) struct IcoPlan {
 }
 
 pub(super) fn scan_ico(bytes: &[u8], collector: &mut Collector) -> Result<IcoPlan, Issue> {
-    if bytes.get(..4) != Some(&[0, 0, 1, 0]) || bytes.len() < 6 {
-        return Err(Issue::new("image.corrupt"));
-    }
-    let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
-    if count == 0 || count > 256 {
-        return Err(Issue::new("image.corrupt"));
-    }
-    let directory_end = 6 + count * 16;
-    if directory_end > bytes.len() {
-        return Err(Issue::new("image.corrupt"));
-    }
+    let headers = crate::tools::image::codec::ico_entries(bytes)?;
+    let count = headers.len();
     let mut entries = Vec::with_capacity(count);
-    for index in 0..count {
-        let header_start = 6 + index * 16;
-        let header: [u8; 16] = bytes[header_start..header_start + 16]
-            .try_into()
-            .map_err(|_| Issue::new("image.corrupt"))?;
+    for &header in headers {
         let size = u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
         let offset = u32::from_le_bytes([header[12], header[13], header[14], header[15]]) as usize;
-        let payload_end = offset
-            .checked_add(size)
-            .ok_or_else(|| Issue::new("image.corrupt"))?;
-        if offset < directory_end || size == 0 || payload_end > bytes.len() {
-            return Err(Issue::new("image.corrupt"));
-        }
+        let payload_end = offset + size;
         let payload = &bytes[offset..payload_end];
         let png = payload.starts_with(b"\x89PNG\r\n\x1a\n");
         let removed = if png {

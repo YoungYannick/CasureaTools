@@ -3,8 +3,8 @@ use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetMonitorInfoW, HDC,
-    HMONITOR, MONITORINFOEXW, ReleaseDC, SRCCOPY, SelectObject,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GdiFlush, GetDC, GetMonitorInfoW,
+    HDC, HMONITOR, MONITORINFOEXW, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetSystemMetrics, IsWindow, SM_CXVIRTUALSCREEN,
@@ -158,6 +158,13 @@ fn capture_into(
     }
     // SAFETY: 位图与内存上下文均有效，SelectObject 返回原对象
     let previous = unsafe { SelectObject(memory, bitmap.into()) };
+    if previous.is_invalid() {
+        unsafe {
+            let _ = DeleteDC(memory);
+            let _ = DeleteObject(bitmap.into());
+        }
+        return Err(CaptureError::Failed);
+    }
     // SAFETY: 源与目标设备上下文有效，区域在虚拟桌面范围内
     let copied = unsafe {
         BitBlt(
@@ -190,10 +197,11 @@ fn capture_into(
         }
     });
     // SAFETY: 恢复原对象并释放本次创建的 GDI 资源
-    unsafe {
-        SelectObject(memory, previous);
-    }
-    let pixels = if copied.is_ok() {
+    let ready = unsafe {
+        let flushed = GdiFlush().as_bool();
+        !SelectObject(memory, previous).is_invalid() && flushed
+    };
+    let pixels = if copied.is_ok() && ready {
         let length = width as usize * height as usize * 4;
         // SAFETY: 位图缓冲区按 width * height * 32bpp 分配，读取范围不越界
         let raw = unsafe { std::slice::from_raw_parts(bits as *const u8, length) };
@@ -212,8 +220,8 @@ fn capture_into(
     };
     // SAFETY: 释放本次创建的位图与内存上下文
     unsafe {
-        let _ = DeleteObject(bitmap.into());
         let _ = DeleteDC(memory);
+        let _ = DeleteObject(bitmap.into());
     }
     pixels
 }

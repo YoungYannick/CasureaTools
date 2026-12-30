@@ -1,21 +1,15 @@
 use crate::services::lock_unpoisoned;
+use crate::tools::image::codec;
 use crate::tools::{Issue, Jobs, TEXT_LIMIT, read, save, tr};
 use crate::{AppWindow, EditorBus, ImageCodec};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
-use image::{
-    AnimationDecoder, DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits,
-};
+use image::ImageFormat;
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 const JOB: &str = "base64_image";
 const FILE_LIMIT: usize = TEXT_LIMIT / 4 * 3;
-const EDGE_LIMIT: u32 = 8192;
-const PIXEL_LIMIT: u64 = 16 * 1024 * 1024;
-const ALLOCATION_LIMIT: u64 = 128 * 1024 * 1024;
 const PREVIEW_EDGE: u32 = 1280;
 const FORMATS: [ImageFormat; 6] = [
     ImageFormat::Png,
@@ -53,81 +47,6 @@ struct Preview {
     pixels: image::RgbaImage,
 }
 
-fn limit() -> Issue {
-    Issue::new("picture.dimensions")
-        .with("edge", EDGE_LIMIT)
-        .with("pixels", PIXEL_LIMIT)
-        .with("memory", ALLOCATION_LIMIT / 1024 / 1024)
-}
-
-fn image_error(err: ImageError) -> Issue {
-    match err {
-        ImageError::Limits(_) => limit(),
-        ImageError::Unsupported(_) => Issue::new("picture.unsupported"),
-        _ => Issue::new("picture.corrupt"),
-    }
-}
-
-fn check_size(width: u32, height: u32) -> Result<(), Issue> {
-    if width == 0 || height == 0 {
-        return Err(Issue::new("picture.corrupt"));
-    }
-    if width.max(height) > EDGE_LIMIT || u64::from(width) * u64::from(height) > PIXEL_LIMIT {
-        return Err(limit());
-    }
-    Ok(())
-}
-
-fn image_data(bytes: &[u8], format: ImageFormat) -> Result<DynamicImage, Issue> {
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(ALLOCATION_LIMIT);
-    limits.max_image_width = Some(EDGE_LIMIT);
-    limits.max_image_height = Some(EDGE_LIMIT);
-    let input = Cursor::new(bytes);
-    // 在分配完整像素缓冲之前检查画布和解码预算，多尺寸 ICO 不按动画处理
-    let mut decoder: Box<dyn ImageDecoder + '_> = match format {
-        ImageFormat::Png => {
-            let png = PngDecoder::with_limits(input, limits.clone()).map_err(image_error)?;
-            if png.is_apng().map_err(image_error)? {
-                return Err(Issue::new("picture.animated"));
-            }
-            Box::new(png)
-        }
-        ImageFormat::WebP => {
-            let webp = WebPDecoder::new(input).map_err(image_error)?;
-            if webp.has_animation() {
-                return Err(Issue::new("picture.animated"));
-            }
-            Box::new(webp)
-        }
-        ImageFormat::Gif => {
-            let mut gif = GifDecoder::new(input).map_err(image_error)?;
-            let (width, height) = gif.dimensions();
-            check_size(width, height)?;
-            gif.set_limits(limits).map_err(image_error)?;
-            let mut frames = gif.into_frames();
-            let first = frames
-                .next()
-                .ok_or_else(|| Issue::new("picture.corrupt"))?
-                .map_err(image_error)?;
-            if frames.next().transpose().map_err(image_error)?.is_some() {
-                return Err(Issue::new("picture.animated"));
-            }
-            return Ok(DynamicImage::ImageRgba8(first.into_buffer()));
-        }
-        _ => {
-            let mut reader = ImageReader::with_format(input, format);
-            reader.limits(limits.clone());
-            Box::new(reader.into_decoder().map_err(image_error)?)
-        }
-    };
-    let (width, height) = decoder.dimensions();
-    check_size(width, height)?;
-    limits.reserve(decoder.total_bytes()).map_err(image_error)?;
-    decoder.set_limits(limits).map_err(image_error)?;
-    DynamicImage::from_decoder(decoder).map_err(image_error)
-}
-
 fn preview(
     bytes: Vec<u8>,
     declared: Option<ImageFormat>,
@@ -143,12 +62,27 @@ fn preview(
     if declared.is_some_and(|mime| mime != format) {
         return Err(Issue::new("picture.mismatch").with("mime", format.to_mime_type()));
     }
-    let decoded = image_data(&bytes, format)?;
-    let dimensions = (decoded.width(), decoded.height());
+    let decoded = codec::decode(&bytes).map_err(|error| match error.key() {
+        "image.limits" => Issue::new("picture.dimensions")
+            .with("edge", codec::EDGE_LIMIT)
+            .with("pixels", codec::PIXEL_LIMIT)
+            .with("memory", codec::ALLOCATION_LIMIT / 1024 / 1024),
+        "image.animated" => Issue::new("picture.animated"),
+        "image.unsupported" => Issue::new("picture.unsupported"),
+        _ => Issue::new("picture.corrupt"),
+    })?;
+    let decoded = decoded
+        .layers
+        .into_iter()
+        .max_by_key(|layer| u64::from(layer.width()) * u64::from(layer.height()))
+        .ok_or_else(|| Issue::new("picture.corrupt"))?;
+    let dimensions = decoded.dimensions();
     let pixels = if dimensions.0.max(dimensions.1) > PREVIEW_EDGE {
-        decoded.thumbnail(PREVIEW_EDGE, PREVIEW_EDGE).into_rgba8()
+        image::DynamicImage::ImageRgba8(decoded)
+            .thumbnail(PREVIEW_EDGE, PREVIEW_EDGE)
+            .into_rgba8()
     } else {
-        decoded.into_rgba8()
+        decoded
     };
     let name = name.unwrap_or_else(|| format!("base64.{}", format.extensions_str()[0]));
     Ok(Preview {
@@ -510,7 +444,8 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::{Frame, Rgba, RgbaImage, codecs::gif::GifEncoder};
+    use image::{DynamicImage, Frame, Rgba, RgbaImage, codecs::gif::GifEncoder};
+    use std::io::Cursor;
 
     fn png() -> Vec<u8> {
         let mut dest = Cursor::new(Vec::new());
@@ -571,9 +506,23 @@ mod tests {
         ] {
             assert_eq!(restore(&sample).err().unwrap().key, expected);
         }
-        assert!(check_size(0, 3).is_err());
-        assert!(check_size(EDGE_LIMIT + 1, 1).is_err());
-        assert!(check_size(EDGE_LIMIT, EDGE_LIMIT).is_err());
+        let mut oversized = Cursor::new(Vec::new());
+        RgbaImage::new(codec::EDGE_LIMIT + 1, 1)
+            .write_to(&mut oversized, ImageFormat::Png)
+            .unwrap();
+        assert_eq!(
+            preview(oversized.into_inner(), None, None)
+                .err()
+                .unwrap()
+                .key(),
+            "picture.dimensions"
+        );
+        let mut truncated = png();
+        truncated.truncate(truncated.len() - 12);
+        assert_eq!(
+            restore(&STANDARD.encode(truncated)).err().unwrap().key(),
+            "picture.corrupt"
+        );
     }
 
     #[test]

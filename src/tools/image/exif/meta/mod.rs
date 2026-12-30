@@ -318,10 +318,18 @@ fn reencode(source: &RgbaImage, format: Format, quality: u8) -> Result<Vec<u8>, 
     codec::encode(source, &options, &codec::Metadata::default())
 }
 
-fn verify(bytes: &[u8], expected: &RgbaImage, exact: bool) -> Result<(), Issue> {
+fn verify(bytes: &[u8], expected: &codec::Decoded, exact: bool) -> Result<(), Issue> {
     let decoded = codec::decode(bytes).map_err(|_| Issue::new("exif.verify_failed"))?;
-    let layer = decoded.best_layer();
-    if layer.dimensions() != expected.dimensions() || (exact && layer != expected) {
+    if decoded.format != expected.format
+        || decoded.layers.len() != expected.layers.len()
+        || decoded
+            .layers
+            .iter()
+            .zip(&expected.layers)
+            .any(|(actual, original)| {
+                actual.dimensions() != original.dimensions() || (exact && actual != original)
+            })
+    {
         return Err(Issue::new("exif.verify_failed"));
     }
     Ok(())
@@ -340,7 +348,7 @@ pub fn clean(
     let orientation = discovery.orientation;
     let source = decoded.best_layer();
     let container = |stripped: Vec<u8>| -> Result<Cleaned, Issue> {
-        verify(&stripped, source, true)?;
+        verify(&stripped, decoded, true)?;
         Ok(Cleaned {
             bytes: stripped,
             method: Method::Container,
@@ -350,7 +358,7 @@ pub fn clean(
     };
     let reencoded = |format: Format, quality: u8, lossy: bool| -> Result<Cleaned, Issue> {
         let bytes = reencode(source, format, quality)?;
-        verify(&bytes, source, !lossy)?;
+        verify(&bytes, decoded, !lossy)?;
         Ok(Cleaned {
             bytes,
             method: Method::Reencoded,

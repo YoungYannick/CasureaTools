@@ -135,6 +135,13 @@ pub struct Session {
 }
 
 impl Session {
+    fn is_current(&self, shared: &Rc<OverlayShared>) -> bool {
+        self.overlay
+            .borrow()
+            .as_ref()
+            .is_some_and(|overlay| Rc::ptr_eq(&overlay.shared, shared))
+    }
+
     pub fn start(&self, app: &AppWindow) {
         start_capture(app, self);
     }
@@ -373,7 +380,9 @@ fn open_overlay(app: &AppWindow, session: &Session) {
             let Some(app) = weak_app.upgrade() else {
                 return;
             };
-            sample_at(&window, &app, &session, &shared, x, y);
+            if session.is_current(&shared) {
+                sample_at(&window, &app, &session, &shared, x, y);
+            }
         });
     }
     {
@@ -391,7 +400,11 @@ fn open_overlay(app: &AppWindow, session: &Session) {
         let weak_window = window.as_weak();
         let weak_app = app.as_weak();
         let shared = shared.clone();
+        let session = session.clone();
         window.global::<ColorOverlay>().on_copy(move || {
+            if !session.is_current(&shared) {
+                return;
+            }
             let Some(window) = weak_window.upgrade() else {
                 return;
             };
@@ -420,14 +433,20 @@ fn open_overlay(app: &AppWindow, session: &Session) {
     }
     {
         let session = session.clone();
+        let shared = shared.clone();
         window.global::<ColorOverlay>().on_exit(move || {
-            close_overlay(&session);
+            if session.is_current(&shared) {
+                close_overlay(&session);
+            }
         });
     }
     {
         let session = session.clone();
+        let shared = shared.clone();
         window.window().on_close_requested(move || {
-            close_overlay(&session);
+            if session.is_current(&shared) {
+                close_overlay(&session);
+            }
             slint::CloseRequestResponse::HideWindow
         });
     }
@@ -452,11 +471,17 @@ fn open_overlay(app: &AppWindow, session: &Session) {
         let task_session = session.clone();
         let task_shared = shared.clone();
         let spawned = slint::spawn_local(async move {
+            if !task_session.is_current(&task_shared) {
+                return;
+            }
             let Some(window) = weak_window.upgrade() else {
-                task_session.capture.borrow_mut().release();
                 return;
             };
-            let winit_window = match window.window().winit_window().await {
+            let result = window.window().winit_window().await;
+            if !task_session.is_current(&task_shared) {
+                return;
+            }
+            let winit_window = match result {
                 Ok(winit_window) => winit_window,
                 Err(_) => {
                     fail_overlay(weak_app.upgrade().as_ref(), &task_session);

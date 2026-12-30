@@ -242,9 +242,9 @@ pub fn recognize(pixels: &RgbaImage) -> Result<Recognized, RecognizeError> {
     }
     let mut prepared =
         rqrr::PreparedImage::prepare_from_greyscale(width as usize, height as usize, |x, y| {
-            let [red, green, blue, _] = pixels.get_pixel(x as u32, y as u32).0;
-            ((u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114 + 500) / 1000)
-                as u8
+            let [red, green, blue, alpha] = pixels.get_pixel(x as u32, y as u32).0.map(u32::from);
+            let gray = (red * 299 + green * 587 + blue * 114 + 500) / 1000;
+            ((gray * alpha + 255 * (255 - alpha) + 127) / 255) as u8
         });
     let grids = prepared.detect_grids();
     if grids.is_empty() {
@@ -311,6 +311,23 @@ mod tests {
         assert_eq!(recognized.level, level);
         assert!(!recognized.multiple);
         recognized
+    }
+
+    #[test]
+    fn transparent_pixels_use_white_instead_of_hidden_rgb() {
+        let matrix = encode("alpha", Level::M).unwrap();
+        let mut pixels = render_rgba(&matrix, 6, 4).unwrap();
+        for pixel in pixels.pixels_mut() {
+            if pixel[0] == 255 {
+                *pixel = Rgba([0; 4]);
+            }
+        }
+        assert_eq!(recognize(&pixels).unwrap().text, "alpha");
+        let mut hidden = render_rgba(&matrix, 6, 4).unwrap();
+        for pixel in hidden.pixels_mut() {
+            pixel[3] = 0;
+        }
+        assert!(recognize(&hidden).is_err());
     }
 
     #[test]

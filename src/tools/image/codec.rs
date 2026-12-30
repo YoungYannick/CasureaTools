@@ -472,7 +472,7 @@ fn decode_static(bytes: &[u8], format: Format) -> Result<(RgbaImage, Metadata), 
     Ok((decoded.into_rgba8(), metadata))
 }
 
-fn ico_layers(bytes: &[u8]) -> Result<Vec<RgbaImage>, Issue> {
+pub(super) fn ico_entries(bytes: &[u8]) -> Result<&[[u8; 16]], Issue> {
     if bytes.get(..4) != Some(&[0, 0, 1, 0]) {
         return Err(corrupt());
     }
@@ -484,10 +484,35 @@ fn ico_layers(bytes: &[u8]) -> Result<Vec<RgbaImage>, Issue> {
         return Err(limit());
     }
     let directory_end = 6 + count * 16;
-    let entries = bytes.get(6..directory_end).ok_or_else(corrupt)?;
+    let entries = bytes
+        .get(6..directory_end)
+        .ok_or_else(corrupt)?
+        .as_chunks::<16>()
+        .0;
+    let mut expanded = directory_end;
+    for entry in entries {
+        let size = u32::from_le_bytes(read_field(entry, 8)?) as usize;
+        let offset = u32::from_le_bytes(read_field(entry, 12)?) as usize;
+        if offset < directory_end
+            || size == 0
+            || offset.checked_add(size).is_none_or(|end| end > bytes.len())
+        {
+            return Err(corrupt());
+        }
+        expanded = expanded.checked_add(size).ok_or_else(limit)?;
+        if expanded > FILE_LIMIT {
+            return Err(limit());
+        }
+    }
+    Ok(entries)
+}
+
+fn ico_layers(bytes: &[u8]) -> Result<Vec<RgbaImage>, Issue> {
+    let entries = ico_entries(bytes)?;
+    let count = entries.len();
     let mut layers = Vec::with_capacity(count);
     let mut total_pixels = 0;
-    for entry in entries.as_chunks::<16>().0 {
+    for entry in entries {
         let width = if entry[0] == 0 {
             256
         } else {
@@ -504,11 +529,7 @@ fn ico_layers(bytes: &[u8]) -> Result<Vec<RgbaImage>, Issue> {
         }
         let size = u32::from_le_bytes(read_field(entry, 8)?) as usize;
         let offset = u32::from_le_bytes(read_field(entry, 12)?) as usize;
-        let end = offset.checked_add(size).ok_or_else(corrupt)?;
-        if offset < directory_end || size == 0 {
-            return Err(corrupt());
-        }
-        let payload = bytes.get(offset..end).ok_or_else(corrupt)?;
+        let payload = &bytes[offset..offset + size];
         // 只重建单项目录，PNG 与 BMP 像素仍交给 image 的 ICO 解码器验证
         let mut isolated = Vec::with_capacity(22 + size);
         isolated.extend_from_slice(&[0, 0, 1, 0, 1, 0]);

@@ -491,6 +491,20 @@ fn png_metadata_limit_counts_decompressed_icc_and_exif_together() {
 }
 
 #[test]
+fn ico_counts_shared_payloads_before_decoding_or_rebuilding_layers() {
+    let mut bytes = vec![0, 0, 1, 0, 0, 1];
+    let offset = 6 + ICO_LAYER_LIMIT * 16;
+    let size = FILE_LIMIT / ICO_LAYER_LIMIT;
+    for _ in 0..ICO_LAYER_LIMIT {
+        bytes.extend_from_slice(&[1, 1, 0, 0, 1, 0, 32, 0]);
+        bytes.extend_from_slice(&(size as u32).to_le_bytes());
+        bytes.extend_from_slice(&(offset as u32).to_le_bytes());
+    }
+    bytes.resize(offset + size, 0);
+    assert_eq!(decode(&bytes).err().unwrap().key(), "image.limits");
+}
+
+#[test]
 fn ico_rejects_oversized_metadata_in_embedded_png() {
     let png = png_with_metadata(METADATA_LIMIT + 1, &[]);
     let mut ico = vec![0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 32, 0];
