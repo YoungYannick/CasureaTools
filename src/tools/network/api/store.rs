@@ -10,6 +10,24 @@ use std::{
 
 const FILE: &str = "workspace.json";
 const BACKUP: &str = "workspace.json.bak";
+const MAX_BYTES: u64 = 32 * MIB;
+
+#[derive(Default)]
+struct WorkspaceBytes(Vec<u8>);
+
+impl Write for WorkspaceBytes {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > MAX_BYTES as usize - self.0.len() {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 fn failure(code: &str, field: &str, detail: impl Into<String>) -> ApiError {
     ApiError::new(code, field, detail)
@@ -67,16 +85,19 @@ fn validate(workspace: &Workspace) -> Result<()> {
             "api.error_schema",
         ));
     }
-    let mut ids = HashSet::new();
+    let mut ids = HashSet::from(["@unfiled", "@up", "@down"]);
     for folder in &workspace.folders {
-        if folder.id.is_empty() || !ids.insert(folder.id.as_str()) {
+        if folder.id.trim().is_empty() || !ids.insert(folder.id.as_str()) {
             return Err(failure(
                 "api.integrity",
                 "api.error_workspace",
                 "api.error_duplicate_ids",
             ));
         }
-        if folder.name.trim().is_empty() || folder.name.len() > 200 || folder.name.contains('\0') {
+        if folder.name.trim().is_empty()
+            || folder.name.chars().count() > 200
+            || folder.name.contains('\0')
+        {
             return Err(failure(
                 "api.name",
                 "api.folder",
@@ -85,14 +106,14 @@ fn validate(workspace: &Workspace) -> Result<()> {
         }
     }
     for saved in &workspace.requests {
-        if saved.id.is_empty() || !ids.insert(saved.id.as_str()) {
+        if saved.id.trim().is_empty() || !ids.insert(saved.id.as_str()) {
             return Err(failure(
                 "api.integrity",
                 "api.error_workspace",
                 "api.error_duplicate_ids",
             ));
         }
-        if saved.request.name.len() > 200 || saved.request.name.contains('\0') {
+        if saved.request.name.chars().count() > 200 || saved.request.name.contains('\0') {
             return Err(failure(
                 "api.name",
                 "api.request",
@@ -178,7 +199,7 @@ impl Store {
         let mut bytes = Vec::new();
         match fs::File::open(&path) {
             Ok(file) => {
-                file.take(32 * MIB + 1)
+                file.take(MAX_BYTES + 1)
                     .read_to_end(&mut bytes)
                     .map_err(|_| {
                         failure(
@@ -199,7 +220,7 @@ impl Store {
                 ));
             }
         }
-        if bytes.len() as u64 > 32 * MIB {
+        if bytes.len() as u64 > MAX_BYTES {
             return Err(failure(
                 "api.limit",
                 "api.error_workspace",
@@ -227,7 +248,15 @@ impl Store {
             .gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let bytes = serde_json::to_vec_pretty(workspace).map_err(|_| {
+        let mut bytes = WorkspaceBytes::default();
+        serde_json::to_writer_pretty(&mut bytes, workspace).map_err(|error| {
+            if error.io_error_kind() == Some(std::io::ErrorKind::FileTooLarge) {
+                return failure(
+                    "api.limit",
+                    "api.error_workspace",
+                    "api.error_workspace_limit",
+                );
+            }
             failure(
                 "api.write",
                 "api.error_workspace",
@@ -246,7 +275,7 @@ impl Store {
             )
         })?;
         pending
-            .write_all(&bytes)
+            .write_all(&bytes.0)
             .and_then(|_| pending.as_file().sync_all())
             .map_err(|_| {
                 failure(
@@ -317,6 +346,65 @@ mod tests {
         assert_eq!(loaded.requests[0].request.name, "Health third");
         assert_eq!(loaded.tabs.len(), 1);
         assert!(loaded.tabs[0].draft.url.is_empty());
+    }
+
+    #[test]
+    fn workspace_rejects_missing_schema_reserved_ids_and_invalid_references() {
+        let (_dir, paths) = crate::services::path_service::fixture();
+        let store = Store::open(&paths).unwrap();
+        let path = store.path().join(FILE);
+        fs::write(&path, r#"{"folders":[],"requests":[]}"#).unwrap();
+        assert_eq!(store.load().unwrap_err().code, "api.schema");
+        let mut workspace = Workspace::default();
+        workspace.folders.push(Folder {
+            id: "@unfiled".into(),
+            name: "中".repeat(200),
+        });
+        assert_eq!(validate(&workspace).unwrap_err().code, "api.integrity");
+        workspace.folders[0].id = "folder".into();
+        workspace.requests.push(SavedRequest {
+            id: "folder".into(),
+            folder_id: Some("missing".into()),
+            request: Request::default(),
+        });
+        assert_eq!(validate(&workspace).unwrap_err().code, "api.integrity");
+        workspace.requests[0].id = "request".into();
+        assert_eq!(validate(&workspace).unwrap_err().code, "api.reference");
+    }
+
+    #[test]
+    fn oversized_json_preserves_both_files_and_allows_retry() {
+        let (_dir, paths) = crate::services::path_service::fixture();
+        let store = Store::open(&paths).unwrap();
+        let mut workspace = Workspace::default();
+        store.save(&workspace).unwrap();
+        let request = Request {
+            name: "请".repeat(200),
+            auth: Auth::Bearer {
+                token: "explicit-value".into(),
+            },
+            ..Request::default()
+        };
+        workspace.requests.push(SavedRequest {
+            id: id(),
+            folder_id: None,
+            request,
+        });
+        store.save(&workspace).unwrap();
+        let files = || [FILE, BACKUP].map(|name| fs::read(store.path().join(name)).unwrap());
+        let before = files();
+        workspace.requests[0].request.body = Body::Raw {
+            text: "a".repeat(MAX_BYTES as usize - 1),
+        };
+        assert_eq!(store.save(&workspace).unwrap_err().code, "api.limit");
+        assert_eq!(files(), before);
+        workspace.requests[0].request.body = Body::None;
+        store.save(&workspace).unwrap();
+        assert_eq!(
+            store.load().unwrap().requests[0].request,
+            workspace.requests[0].request
+        );
+        assert_eq!(files()[1], before[0]);
     }
 
     #[test]

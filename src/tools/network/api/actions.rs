@@ -200,9 +200,13 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
         }
         "send" => send(app, jobs, session),
         "cancel" => {
-            let state = session.lock();
-            if let Some(cancel) = state.running.get(&state.workspace.active_tab) {
+            let mut state = session.lock();
+            let tab_id = state.workspace.active_tab.clone();
+            if let Some(cancel) = state.running.remove(&tab_id) {
                 cancel.store(true, Ordering::Release);
+                workspace::active_mut(&mut state.workspace).send_error = check(&cancel).err();
+                state.error = None;
+                view::refresh(app, &state, session.store.as_ref());
             }
         }
         "new-folder" => open_dialog(
@@ -355,13 +359,14 @@ fn send(app: &AppWindow, jobs: &Jobs, session: &Session) {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         state.running.insert(tab_id.clone(), cancel.clone());
+        workspace::active_mut(&mut state.workspace).send_error = None;
         state.error = None;
-        view::state_status(app, &state);
+        view::refresh(app, &state, session.store.as_ref());
         (tab_id, draft, cancel)
     };
     let worker = session.clone();
     let current_cancel = cancel.clone();
-    let timeout = Duration::from_millis(draft.settings.timeout_ms.saturating_add(10_000));
+    let timeout = Duration::from_millis(draft.settings.timeout_ms.min(3_600_000) + 10_000);
     jobs.run_with_timeout(
         &format!("api.request:{}", id()),
         timeout,
@@ -392,25 +397,18 @@ fn send(app: &AppWindow, jobs: &Jobs, session: &Session) {
                 return;
             }
             state.running.remove(&tab_id);
-            match result {
-                Ok(response) => {
-                    let response_error = response.error.clone();
-                    if let Some(tab) = state.workspace.tabs.iter_mut().find(|tab| tab.id == tab_id)
-                    {
-                        tab.response = Some(response);
-                    }
-                    if state.workspace.active_tab == tab_id {
-                        state.error = response_error;
-                    }
-                }
-                Err(error) => {
-                    if state.workspace.active_tab == tab_id {
-                        state.error = Some(error);
-                    }
+            if let Some(tab) = state.workspace.tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                tab.send_error = error.cloned();
+                if let Ok(response) = result
+                    && response.complete
+                {
+                    tab.response = Some(Arc::new(response));
                 }
             }
             view::refresh(app, &state, worker.store.as_ref());
-            view::response(app, &state, worker.store.as_ref());
+            if state.workspace.active_tab == tab_id {
+                view::response(app, &state, worker.store.as_ref());
+            }
         },
     );
 }

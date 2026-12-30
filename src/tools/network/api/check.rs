@@ -62,7 +62,7 @@ pub fn self_check(work: &Path) -> CheckResult<()> {
     workspace.requests.push(SavedRequest {
         id: id(),
         folder_id: Some(folder),
-        request: request.clone(),
+        request,
     });
     store.save(&workspace)?;
     let loaded = store.load()?;
@@ -70,7 +70,7 @@ pub fn self_check(work: &Path) -> CheckResult<()> {
     {
         return Err("api.self_check.workspace_round_trip".into());
     }
-    let prepared = assemble::prepare(&request, &|| Ok(()))?;
+    let prepared = assemble::prepare(&loaded.requests[0].request, &|| Ok(()))?;
     let response = transport::execute(prepared, || Ok(()));
     if response.error.is_some()
         || !response.complete

@@ -110,14 +110,18 @@ pub fn validate_url(text: &str, auto_codec: bool) -> Result<Url> {
     Ok(url)
 }
 
-fn sensitive(name: &str) -> bool {
+pub(super) fn sensitive(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.contains("token")
         || name.contains("secret")
         || name.contains("password")
         || name.contains("api-key")
         || name.contains("api_key")
-        || matches!(name.as_str(), "authorization" | "cookie" | "set-cookie")
+        || name.contains("apikey")
+        || matches!(
+            name.as_str(),
+            "authorization" | "proxy-authorization" | "cookie" | "set-cookie"
+        )
 }
 
 fn pair_header(row: &Pair) -> Result<EffectiveHeader> {
@@ -210,7 +214,14 @@ pub fn prepare(request: &Request, check: &impl Fn() -> Result<()>) -> Result<Pre
             name,
             value,
             query: false,
-        } => add_header(&mut headers, name, value.clone(), true),
+        } => {
+            add_header(&mut headers, name, value.clone(), true);
+            for header in &mut headers {
+                if header.name.eq_ignore_ascii_case(name) {
+                    header.sensitive = true;
+                }
+            }
+        }
     }
 
     let (body, content_type) = serialize_body(&request.body, settings.request_limit, check)?;
@@ -265,7 +276,8 @@ pub fn prepare(request: &Request, check: &impl Fn() -> Result<()>) -> Result<Pre
     })
 }
 
-fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
+fn read_limited(path: &Path, limit: u64, check: &impl Fn() -> Result<()>) -> Result<Vec<u8>> {
+    check()?;
     let metadata = std::fs::metadata(path).map_err(|_| {
         ApiError::new(
             "attachment",
@@ -288,9 +300,17 @@ fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
         ));
     }
     let mut bytes = Vec::with_capacity(metadata.len().min(4 * MIB) as usize);
-    File::open(path)
-        .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|_| ApiError::new("attachment", "api.error_file", "api.error_attachment_read"))?;
+    let read_error = |_| ApiError::new("attachment", "api.error_file", "api.error_attachment_read");
+    let mut file = File::open(path).map_err(read_error)?.take(limit + 1);
+    let mut buffer = [0; 32 * 1024];
+    loop {
+        check()?;
+        let count = file.read(&mut buffer).map_err(read_error)?;
+        if count == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buffer[..count]);
+    }
     if bytes.len() as u64 > limit {
         return Err(ApiError::new(
             "limit",
@@ -315,13 +335,25 @@ fn serialize_body(
 ) -> Result<(Vec<u8>, Option<String>)> {
     match body {
         Body::None => Ok((Vec::new(), None)),
+        Body::Raw { text } if text.len() as u64 > limit => Err(ApiError::new(
+            "limit",
+            "api.request_limit",
+            "api.error_body_limit",
+        )),
         Body::Raw { text } => Ok((text.as_bytes().to_vec(), None)),
         Body::Form { fields } => {
             let mut url = Url::parse("http://localhost").expect("constant URL");
             {
-                let mut query = url.query_pairs_mut();
                 for row in fields.iter().filter(|row| row.enabled) {
-                    query.append_pair(&row.name, &row.value);
+                    check()?;
+                    url.query_pairs_mut().append_pair(&row.name, &row.value);
+                    if url.query().unwrap_or_default().len() as u64 > limit {
+                        return Err(ApiError::new(
+                            "limit",
+                            "api.request_limit",
+                            "api.error_body_limit",
+                        ));
+                    }
                 }
             }
             Ok((
@@ -341,7 +373,7 @@ fn serialize_body(
                     )
                 })?;
             Ok((
-                read_limited(Path::new(path), limit)?,
+                read_limited(Path::new(path), limit, check)?,
                 Some("application/octet-stream".into()),
             ))
         }
@@ -354,7 +386,6 @@ fn serialize_body(
                 output.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
                 if let Some(path) = &row.file {
                     let path = Path::new(path);
-                    let bytes = read_limited(path, limit.saturating_sub(output.len() as u64))?;
                     let filename = escape_part(
                         path.file_name()
                             .and_then(|name| name.to_str())
@@ -366,6 +397,8 @@ fn serialize_body(
                         )
                         .as_bytes(),
                     );
+                    let bytes =
+                        read_limited(path, limit.saturating_sub(output.len() as u64 + 2), check)?;
                     output.extend_from_slice(&bytes);
                     output.extend_from_slice(b"\r\n");
                 } else {
@@ -403,6 +436,50 @@ fn serialize_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_api_key_duplicates_keep_values_and_sensitivity() {
+        let request = Request {
+            url: "http://example.invalid".into(),
+            headers: vec![Pair::new("X-Custom", "one"), Pair::new("x-custom", "two")],
+            auth: Auth::ApiKey {
+                name: "X-Custom".into(),
+                value: "unused".into(),
+                query: false,
+            },
+            ..Request::default()
+        };
+        let prepared = prepare(&request, &|| Ok(())).unwrap();
+        assert!(prepared.headers.iter().all(|header| header.sensitive));
+        assert_eq!(
+            prepared
+                .headers
+                .iter()
+                .map(|header| header.value.as_str())
+                .collect::<Vec<_>>(),
+            ["one", "two"]
+        );
+    }
+
+    #[test]
+    fn attachment_read_can_cancel_between_chunks() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().set_len(MIB).unwrap();
+        let checks = std::cell::Cell::new(0);
+        let error = read_limited(file.path(), MIB, &|| {
+            checks.set(checks.get() + 1);
+            if checks.get() == 4 {
+                return Err(ApiError::new(
+                    "cancelled",
+                    "api.request",
+                    "api.error_cancelled",
+                ));
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "cancelled");
+    }
 
     #[test]
     fn visible_defaults_and_literal_values_are_sent_without_expansion() {

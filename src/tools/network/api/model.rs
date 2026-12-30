@@ -236,7 +236,8 @@ pub struct Tab {
     pub request_id: Option<String>,
     pub folder_id: Option<String>,
     pub draft: Request,
-    pub response: Option<Response>,
+    pub response: Option<std::sync::Arc<Response>>,
+    pub send_error: Option<ApiError>,
     pub request_view: i32,
     pub response_view: i32,
     pub scroll: f32,
@@ -251,6 +252,7 @@ impl Default for Tab {
             folder_id: None,
             draft: Request::default(),
             response: None,
+            send_error: None,
             request_view: 0,
             response_view: 0,
             scroll: 0.0,
@@ -262,6 +264,7 @@ impl Default for Tab {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspace {
+    #[serde(default)]
     pub schema: u32,
     pub folders: Vec<Folder>,
     pub requests: Vec<SavedRequest>,

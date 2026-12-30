@@ -142,7 +142,7 @@ pub fn edit(app: &AppWindow, session: &Session, key: &str, value: &str) {
         _ if key.starts_with("settings.") => {
             let request = &mut workspace::active_mut(&mut state.workspace).draft;
             result = edit_settings(&mut request.settings, &key[9..], value);
-            if result.is_ok() && matches!(key, "settings.decompress" | "settings.auto_codec") {
+            if result.is_ok() && key == "settings.decompress" {
                 sync_default_headers(request);
             }
         }

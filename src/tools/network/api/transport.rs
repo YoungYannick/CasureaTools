@@ -110,7 +110,9 @@ fn header_map(headers: &[EffectiveHeader]) -> Result<HeaderMap> {
             .map_err(|_| failure("Headers", "api.error_header_name"))?;
         let value = HeaderValue::from_str(&header.value)
             .map_err(|_| failure("Headers", "api.error_header_value_invalid"))?;
-        output.append(name, value);
+        output
+            .try_append(name, value)
+            .map_err(|_| failure("Headers", "api.error_header_name"))?;
     }
     Ok(output)
 }
@@ -189,7 +191,7 @@ async fn run(
                 let target = current_url
                     .join(location)
                     .map_err(|_| failure("api.error_redirect", "api.error_location_url"))?;
-                validate_url(target.as_str(), false)?;
+                let target = validate_url(target.as_str(), false)?;
                 if hops == 10 {
                     return Err(ApiError::new(
                         "redirect",
@@ -254,12 +256,23 @@ async fn run(
             let coding = response
                 .headers
                 .iter()
-                .find(|header| header.name.eq_ignore_ascii_case("content-encoding"))
+                .filter(|header| header.name.eq_ignore_ascii_case("content-encoding"))
                 .map(|header| header.value.trim().to_ascii_lowercase())
-                .unwrap_or_default();
+                .collect::<Vec<_>>()
+                .join(",");
             if prepared.settings.decompress && !coding.is_empty() && coding != "identity" {
                 response.body =
-                    match decompress(&encoded, &coding, prepared.settings.response_limit) {
+                    match decompress(&encoded, &coding, prepared.settings.response_limit, || {
+                        check()?;
+                        if Instant::now() >= deadline {
+                            return Err(ApiError::new(
+                                "timeout",
+                                "api.request",
+                                "api.error_timeout",
+                            ));
+                        }
+                        Ok(())
+                    }) {
                         Ok(decoded) => decoded,
                         Err(error) => {
                             response.body = encoded;
@@ -285,13 +298,19 @@ async fn run(
     response
 }
 
-fn decompress(encoded: &[u8], coding: &str, limit: u64) -> Result<Vec<u8>> {
-    let mut current = encoded.to_vec();
+fn decompress(
+    encoded: &[u8],
+    coding: &str,
+    limit: u64,
+    check: impl Fn() -> Result<()>,
+) -> Result<Vec<u8>> {
+    let mut current = std::borrow::Cow::Borrowed(encoded);
     for code in coding.split(',').map(str::trim).rev() {
+        check()?;
         if code.is_empty() || code == "identity" {
             continue;
         }
-        let reader: Box<dyn Read> = match code {
+        let reader: Box<dyn Read + '_> = match code {
             "gzip" | "x-gzip" => Box::new(MultiGzDecoder::new(Cursor::new(current))),
             "deflate" => Box::new(ZlibDecoder::new(Cursor::new(current))),
             _ => {
@@ -303,10 +322,18 @@ fn decompress(encoded: &[u8], coding: &str, limit: u64) -> Result<Vec<u8>> {
             }
         };
         let mut decoded = Vec::new();
-        reader
-            .take(limit + 1)
-            .read_to_end(&mut decoded)
-            .map_err(|_| ApiError::new("decode", "api.response", "api.error_decode_failed"))?;
+        let mut reader = reader.take(limit + 1);
+        let mut buffer = [0; 32 * 1024];
+        loop {
+            check()?;
+            let count = reader
+                .read(&mut buffer)
+                .map_err(|_| ApiError::new("decode", "api.response", "api.error_decode_failed"))?;
+            if count == 0 {
+                break;
+            }
+            decoded.extend_from_slice(&buffer[..count]);
+        }
         if decoded.len() as u64 > limit {
             return Err(ApiError::new(
                 "limit",
@@ -314,9 +341,10 @@ fn decompress(encoded: &[u8], coding: &str, limit: u64) -> Result<Vec<u8>> {
                 "api.error_decoded_limit",
             ));
         }
-        current = decoded;
+        current = std::borrow::Cow::Owned(decoded);
     }
-    Ok(current)
+    check()?;
+    Ok(current.into_owned())
 }
 
 #[cfg(test)]
@@ -423,9 +451,26 @@ mod tests {
     #[test]
     fn cancellation_stops_a_slow_response_before_completion() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let worker = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(error) => panic!("等待本地 API 连接失败: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             let mut bytes = [0u8; 4096];
             let _ = stream.read(&mut bytes);
             let _ = stream.write_all(
@@ -493,6 +538,43 @@ mod tests {
         assert!(!received.contains("authorization:"));
         assert!(!received.contains("x-private:"));
         assert!(!received.contains("cookie:"));
+    }
+
+    #[test]
+    fn repeated_codings_decode_in_reverse_with_limits_and_cancellation() {
+        use flate2::{
+            Compression,
+            write::{GzEncoder, ZlibEncoder},
+        };
+        let mut inner = GzEncoder::new(Vec::new(), Compression::default());
+        inner.write_all(&vec![42; 100_000]).unwrap();
+        let mut outer = ZlibEncoder::new(Vec::new(), Compression::default());
+        outer.write_all(&inner.finish().unwrap()).unwrap();
+        let body = outer.finish().unwrap();
+        let checks = std::cell::Cell::new(0);
+        let error = decompress(&body, "gzip,deflate", MIB, || {
+            checks.set(checks.get() + 1);
+            if checks.get() >= 6 {
+                return Err(ApiError::new(
+                    "cancelled",
+                    "api.request",
+                    "api.error_cancelled",
+                ));
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "cancelled");
+        let server = Server::start_bytes(move |_| {
+            let mut reply = format!("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Encoding: Deflate\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes();
+            reply.extend_from_slice(&body);
+            reply
+        });
+        let mut prepared = request(server.url.clone());
+        prepared.settings.response_limit = 100_000;
+        assert_eq!(execute(prepared.clone(), || Ok(())).body, vec![42; 100_000]);
+        prepared.settings.response_limit -= 1;
+        assert_eq!(execute(prepared, || Ok(())).error.unwrap().code, "limit");
     }
 
     #[test]

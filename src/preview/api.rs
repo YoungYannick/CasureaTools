@@ -229,6 +229,11 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(ui.get_rows().row_data(0).unwrap().name, "User-Agent");
     assert_eq!(ui.get_rows().row_data(1).unwrap().name, "Accept");
     assert_eq!(ui.get_rows().row_data(2).unwrap().name, "Accept-Encoding");
+    ui.invoke_row_toggle(2, false);
+    edit(app, "settings.auto_codec", "false");
+    assert!(!ui.get_rows().row_data(2).unwrap().enabled);
+    edit(app, "settings.auto_codec", "true");
+    ui.invoke_row_toggle(2, true);
     snapshot(app, "api-empty");
     click(app, 556., 106.);
     snapshot(app, "api-method-keyboard-open");
@@ -314,6 +319,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     edit(app, "raw-text", r#"{"draft":"kept"}"#);
     action(app, "new-tab");
     assert_eq!(ui.get_tabs().row_count(), 2);
+    assert!(ui.get_raw_text().is_empty());
     ui.invoke_select_tab(0);
     assert_eq!(ui.get_raw_text(), r#"{"draft":"kept"}"#);
     edit(app, "raw-text", "");
@@ -359,6 +365,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     image_server.join().unwrap();
     edit(app, "response-view", "0");
 
+    let previous = ui.get_response_text();
     let (slow_address, ready, slow_server) = slow_fixture();
     edit(app, "url", &slow_address);
     action(app, "send");
@@ -373,6 +380,13 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         std::thread::sleep(Duration::from_millis(2));
     }
     action(app, "cancel");
+    assert!(!ui.get_busy());
+    assert_eq!(ui.get_response_text(), previous);
+    assert!(!ui.get_error().is_empty());
+    ui.invoke_select_tab(1);
+    assert!(ui.get_error().is_empty());
+    ui.invoke_select_tab(0);
+    assert!(!ui.get_error().is_empty());
     let (new_address, new_server) = fixture();
     edit(app, "url", &new_address);
     action(app, "send");
@@ -381,6 +395,42 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert!(new_server.join().unwrap().starts_with("GET /echo HTTP/1.1"));
     assert!(ui.get_status().contains("200"));
     assert!(!ui.get_response_text().contains("stale-response"));
+    let latest = ui.get_response_text();
+    edit(app, "url", "not-a-url");
+    action(app, "send");
+    complete(app, jobs);
+    assert!(!ui.get_error().is_empty());
+    assert_eq!(ui.get_response_text(), latest);
+    let (timeout_address, ready, timeout_server) = slow_fixture();
+    edit(app, "url", &timeout_address);
+    edit(app, "settings.timeout_ms", "1000");
+    action(app, "send");
+    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    complete(app, jobs);
+    timeout_server.join().unwrap();
+    edit(app, "settings.timeout_ms", "60000");
+    assert!(!ui.get_error().is_empty());
+    assert_eq!(ui.get_response_text(), latest);
+    ui.invoke_select_tab(1);
+    let (closing_address, ready, closing_server) = slow_fixture();
+    edit(app, "url", &closing_address);
+    action(app, "send");
+    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    edit(app, "body-mode", "1");
+    edit(app, "raw-text", "discard-on-close");
+    ui.invoke_close_tab(1);
+    complete(app, jobs);
+    closing_server.join().unwrap();
+    assert_eq!(ui.get_tabs().row_count(), 1);
+    assert_eq!(ui.get_response_text(), latest);
+    assert!(ui.get_raw_text().is_empty());
+    assert!(!ui.get_error().is_empty());
+    let (retry_address, retry_server) = fixture();
+    edit(app, "url", &retry_address);
+    action(app, "send");
+    complete(app, jobs);
+    retry_server.join().unwrap();
+    assert!(ui.get_error().is_empty());
 
     edit(app, "request-name", "API preview 中文");
     action(app, "new-folder");

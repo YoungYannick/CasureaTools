@@ -187,8 +187,11 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
             return;
         };
         let mut guard = state.lock();
-        if let Some(tab) = guard.workspace.tabs.get(index.max(0) as usize) {
+        if index >= 0
+            && let Some(tab) = guard.workspace.tabs.get(index as usize)
+        {
             guard.workspace.active_tab = tab.id.clone();
+            guard.error = None;
             view::refresh(&app, &guard, state.store.as_ref());
             view::response(&app, &guard, state.store.as_ref());
         }
@@ -200,10 +203,10 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
             return;
         };
         let mut guard = state.lock();
-        if guard.read_only {
+        if guard.read_only || index < 0 {
             return;
         }
-        let index = index.max(0) as usize;
+        let index = index as usize;
         if index < guard.workspace.tabs.len() {
             let tab = guard.workspace.tabs.remove(index);
             if let Some(cancel) = guard.running.remove(&tab.id) {
@@ -213,6 +216,7 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
                 guard.workspace.tabs.push(Tab::default());
             }
             if guard.workspace.active_tab == tab.id {
+                guard.error = None;
                 guard.workspace.active_tab = guard.workspace.tabs
                     [index.min(guard.workspace.tabs.len() - 1)]
                 .id

@@ -1,4 +1,10 @@
-use super::{State, assemble, model::*, store::Store, workspace};
+use super::{
+    State,
+    assemble::{self, sensitive},
+    model::*,
+    store::Store,
+    workspace,
+};
 use crate::{ApiChild, ApiField, ApiGroup, ApiNode, ApiRow, ApiTab, ApiWorkbench, AppWindow};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -33,7 +39,11 @@ pub fn state_status(app: &AppWindow, state: &State) {
         )
         .into(),
     );
-    let error = state.error.as_ref().or(state.save_error.as_ref());
+    let error = state
+        .error
+        .as_ref()
+        .or(state.save_error.as_ref())
+        .or(workspace::active(&state.workspace).send_error.as_ref());
     ui.set_error(
         error
             .map(|error| error.localized(|key| text(app, key)))
@@ -42,19 +52,6 @@ pub fn state_status(app: &AppWindow, state: &State) {
     );
     ui.set_read_only(state.read_only);
     ui.set_busy(state.running.contains_key(&state.workspace.active_tab));
-}
-
-fn sensitive(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    name.contains("token")
-        || name.contains("secret")
-        || name.contains("password")
-        || name.contains("api-key")
-        || name.contains("api_key")
-        || matches!(
-            name.as_str(),
-            "authorization" | "proxy-authorization" | "cookie" | "set-cookie"
-        )
 }
 
 fn rows(state: &State) -> Vec<Pair> {
@@ -313,11 +310,20 @@ pub fn refresh(app: &AppWindow, state: &State, _store: Option<&Store>) {
                 value: pair.value.clone().into(),
                 file: pair.file.unwrap_or_default().into(),
                 has_equals: pair.has_equals,
-                secret: sensitive(&pair.name),
+                secret: sensitive(&pair.name)
+                    || matches!(&tab.draft.auth,
+                    Auth::ApiKey { name, query, .. } if match tab.request_view {
+                        0 => *query && name == &pair.name,
+                        1 => !query && name.eq_ignore_ascii_case(&pair.name),
+                        _ => false,
+                    }),
             })
             .collect(),
     ));
     ui.set_attachment(Default::default());
+    if !matches!(tab.draft.body, Body::Raw { .. }) {
+        ui.set_raw_text(Default::default());
+    }
     ui.set_body_mode(match &tab.draft.body {
         Body::None => 0,
         Body::Raw { text } => {
@@ -458,14 +464,14 @@ pub fn response(app: &AppWindow, state: &State, _store: Option<&Store>) {
     let shown = &result.body[..result.body.len().min(PREVIEW_LIMIT)];
     ui.set_preview_truncated(result.body.len() > PREVIEW_LIMIT);
     let rendered = match tab.response_view {
-        0 => {
+        0 if result.complete && result.body.len() <= PREVIEW_LIMIT => {
             let text = decoded_text(shown, &result.headers, tab.draft.settings.auto_codec);
             serde_json::from_str::<serde_json::Value>(&text)
                 .ok()
                 .and_then(|json| serde_json::to_string_pretty(&json).ok())
                 .unwrap_or(text)
         }
-        1 => decoded_text(shown, &result.headers, tab.draft.settings.auto_codec),
+        0 | 1 => decoded_text(shown, &result.headers, tab.draft.settings.auto_codec),
         2 => result
             .headers
             .iter()
