@@ -222,6 +222,7 @@ export component ResultTable inherits Surface {
     function close-menu() {
         if (!menu.is-open) { return; }
         root.menu-open = false;
+        search.focus();
         if (menu-close-timer.running) { menu-close-timer.restart(); } else { menu-close-timer.start(); }
     }
     function close-menu-now() {
@@ -238,6 +239,7 @@ export component ResultTable inherits Surface {
     function close-export-popup() {
         if (!export-popup.is-open) { return; }
         root.export-open = false;
+        export-button.focus();
         if (export-close-timer.running) { export-close-timer.restart(); } else { export-close-timer.start(); }
     }
     changed menu-is-open => {
@@ -286,7 +288,7 @@ export component ResultTable inherits Surface {
             enabled: root.view.length > 0;
             clicked => { root.copy(false, -1); }
         }
-        Button {
+        export-button := Button {
             text: I18n.t("net.export"); enabled: root.view.length > 0;
             clicked => { root.show-export(false); }
         }
@@ -338,18 +340,21 @@ export component ResultTable inherits Surface {
         close-policy: close-on-click-outside;
         forward-focus: menu-keys;
         menu-keys := FocusScope {
-            key-pressed(event) => { if event.text == Key.Escape { root.close-menu(); return accept; } return reject; }
+            focus-on-tab-navigation: false;
+            private property <bool> active: root.menu-open;
+            changed active => { if self.active { self.focus(); } }
+            key-pressed(event) => { if !root.menu-open { return reject; } if event.text == Key.Escape { root.close-menu(); return accept; } return reject; }
             PopupSurface {
                 open: root.menu-open;
                 VerticalLayout {
                     padding: 5px;
-                    MenuItem { label: I18n.t("net.copy_cell"); enabled: root.cell-value != ""; clicked => { root.close-menu-now(); Tools.copy(root.cell-value); } }
-                    MenuItem { label: I18n.t("net.copy_column") + " · " + root.headers[root.cell-index]; clicked => { root.close-menu-now(); root.copy(false, root.cell-index); } }
-                    MenuItem { label: I18n.t("net.copy_selected"); clicked => { root.close-menu-now(); root.copy(false, -1); } }
-                    MenuItem { label: I18n.t("net.with_header"); clicked => { root.close-menu-now(); root.copy(true, -1); } }
-                    MenuItem { label: I18n.t("net.export_selected"); clicked => { next-export.schedule(); root.close-menu-now(); } }
+                    MenuItem { label: I18n.t("net.copy_cell"); enabled: root.menu-open && root.cell-value != ""; clicked => { root.close-menu-now(); Tools.copy(root.cell-value); } }
+                    MenuItem { label: I18n.t("net.copy_column") + " · " + root.headers[root.cell-index]; enabled: root.menu-open; clicked => { root.close-menu-now(); root.copy(false, root.cell-index); } }
+                    MenuItem { label: I18n.t("net.copy_selected"); enabled: root.menu-open; clicked => { root.close-menu-now(); root.copy(false, -1); } }
+                    MenuItem { label: I18n.t("net.with_header"); enabled: root.menu-open; clicked => { root.close-menu-now(); root.copy(true, -1); } }
+                    MenuItem { label: I18n.t("net.export_selected"); enabled: root.menu-open; clicked => { next-export.schedule(); root.close-menu-now(); } }
                     if root.ports || root.connections: MenuItem {
-                        label: I18n.t("port.end"); enabled: root.terminate-enabled;
+                        label: I18n.t("port.end"); enabled: root.menu-open && root.terminate-enabled;
                         clicked => { root.requested-id = root.current; next-confirm.schedule(); root.close-menu-now(); }
                     }
                 }
@@ -364,10 +369,14 @@ export component ResultTable inherits Surface {
         close-policy: close-on-click-outside;
         forward-focus: export-keys;
         export-keys := FocusScope {
-            key-pressed(event) => { if event.text == Key.Escape { root.close-export-popup(); return accept; } return reject; }
+            focus-on-tab-navigation: false;
+            forward-focus: export-cancel;
+            private property <bool> active: root.export-open;
+            changed active => { if self.active { export-cancel.focus(); } }
+            key-pressed(event) => { if !root.export-open { return reject; } if event.text == Key.Escape { root.close-export-popup(); return accept; } return reject; }
             Rectangle {
                 background: Theme.overlay;
-                TouchArea { clicked => { root.close-export-popup(); } }
+                TouchArea { enabled: root.export-open; clicked => { root.close-export-popup(); } }
                 PopupSurface {
                     open: root.export-open;
                     x: (parent.width - self.width) / 2;
@@ -382,12 +391,13 @@ export component ResultTable inherits Surface {
                             height: 32px; spacing: 12px;
                             Select {
                                 width: 112px; label: I18n.t("net.format"); model: ["TXT", "CSV"];
+                                enabled: root.export-open;
                                 current-index: root.format - 1;
                                 selected(i) => { root.format = i + 1; }
                             }
                             Check {
                                 text: I18n.t("net.export_selected") + "  (" + root.selection.length + ")";
-                                checked <=> root.only-selected; enabled: root.selection.length > 0;
+                                checked <=> root.only-selected; enabled: root.export-open && root.selection.length > 0;
                             }
                         }
                         Rectangle {
@@ -396,16 +406,17 @@ export component ResultTable inherits Surface {
                                 x: mod(i, 3) * 152px; y: floor(i / 3) * 32px;
                                 width: min(150px, self.preferred-width);
                                 text: heading;
+                                enabled: root.export-open;
                                 checked: !Results.includes(root.excluded, i);
                                 toggled(_) => { root.excluded = Results.toggle(root.excluded, i); }
                             }
                         }
                         HorizontalLayout {
                             alignment: end; spacing: 8px; height: 30px;
-                            Button { text: I18n.t("common.cancel"); clicked => { root.close-export-popup(); } }
+                            export-cancel := Button { text: I18n.t("common.cancel"); enabled: root.export-open; clicked => { root.close-export-popup(); } }
                             Button {
                                 text: I18n.t("net.export"); primary: true;
-                                enabled: root.headers.length > root.excluded.length && root.view.length > 0 && (!root.only-selected || root.selection.length > 0);
+                                enabled: root.export-open && root.headers.length > root.excluded.length && root.view.length > 0 && (!root.only-selected || root.selection.length > 0);
                                 clicked => {
                                     root.close-export-popup();
                                     Results.output(root.headers, root.view, root.only-selected ? root.selection : [], root.excluded, true, -1, root.format);

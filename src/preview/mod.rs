@@ -89,6 +89,7 @@ fn render_initial_pages_and_responsive_states_inner() {
         crate::services::locale::LanguageCatalog::builtins(),
     );
     settle(&jobs);
+    file_share::check_modal_keyboard(&app);
     let api_session = crate::tools::network::api::install(&app, &jobs, &log_paths);
     api::check(&app, &jobs);
     let api_state = app.global::<crate::ApiWorkbench>();
@@ -227,6 +228,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     ));
     app.window().show().unwrap();
     slint::platform::update_timers_and_animations();
+    strings::check(&app, &jobs);
     snapshot(&app, "home-loading");
     frame(&app, "home-loading-pulse", 650);
     app.set_machine("Casurea Tools 预览主机".into());
@@ -365,11 +367,23 @@ fn render_initial_pages_and_responsive_states_inner() {
     key(&app, Key::Return);
     assert_eq!(app.get_page().id, "about", "上方向键应循环选择最后一项");
 
+    let confirmations = std::rc::Rc::new(std::cell::Cell::new(0));
+    app.on_confirm({
+        let confirmations = confirmations.clone();
+        move |_| confirmations.set(confirmations.get() + 1)
+    });
     app.set_dialog(Confirmation::Reset);
     app.window().request_redraw();
     snapshot(&app, "reset-confirmation");
     key(&app, Key::Escape);
     assert_eq!(app.get_dialog(), Confirmation::None);
+    let cancelled = confirmations.get();
+    key(&app, Key::Return);
+    assert_eq!(
+        confirmations.get(),
+        cancelled,
+        "确认框取消后退场期间不能再次提交操作"
+    );
 
     go(&app, "home");
     app.set_theme(ThemeMode::Dark);
@@ -443,7 +457,6 @@ fn render_initial_pages_and_responsive_states_inner() {
     images::check(&app, &jobs);
     sixth::check(&app, &jobs);
     ssh::check(&app, &jobs);
-    strings::check(&app, &jobs);
     markdown_preview_editing(&app, &jobs);
     color_picker::check(&app, &tools);
     subnet::check(&app);

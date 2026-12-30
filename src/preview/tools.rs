@@ -246,26 +246,49 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
                 if variant == "zh-light" {
                     let neutral = slint::LogicalPosition::new(760., 300.);
                     click(app, 370., 512.);
+                    // 先推进菜单入场，避免在透明首帧统计文字像素
+                    snapshot(app, "file_share-log-method-menu-zh-light");
                     app.window().request_redraw();
                     assert!(
                         dark_pixels(app, 274, 538, 370, 568) > 40,
                         "请求方式下拉应显示可见的选项文字"
                     );
-                    snapshot(app, "file_share-log-method-menu-zh-light");
+                    super::file_share::check_log_filter_keyboard(app);
                     click(app, 300., 512.);
                     assert_eq!(
                         app.global::<crate::FileShare>().get_log_method(),
                         "GET",
                         "点击请求方式选项后应切换筛选值"
                     );
+                    // 筛选回调刷新真实配置，先等旧菜单与空态布局结束再安装样例
+                    slint::platform::update_timers_and_animations();
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+                    slint::platform::update_timers_and_animations();
                     populate_file_share_preview(app, false);
+                    // 等样例布局完成，连同菜单入场仍早于 500ms 的服务刷新
+                    slint::platform::update_timers_and_animations();
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
+                    slint::platform::update_timers_and_animations();
+                    let before_status_menu = app.window().take_snapshot().unwrap();
                     click(app, 490., 512.);
+                    snapshot(app, "file_share-log-status-menu-zh-light");
                     app.window().request_redraw();
+                    let opened_status_menu = app.window().take_snapshot().unwrap();
+                    assert!(
+                        changed_pixels(
+                            &before_status_menu,
+                            &opened_status_menu,
+                            406,
+                            538,
+                            526,
+                            700
+                        ) > 200,
+                        "状态码菜单应覆盖下方日志区域"
+                    );
                     assert!(
                         dark_pixels(app, 406, 538, 490, 568) > 40,
                         "状态码下拉应显示可见的选项文字"
                     );
-                    snapshot(app, "file_share-log-status-menu-zh-light");
                     click(app, 430., 512.);
                     assert_eq!(
                         app.global::<crate::FileShare>().get_log_status(),

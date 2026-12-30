@@ -108,6 +108,7 @@ export component WindowInspectorPage inherits Rectangle {
                 text: I18n.t(WindowInspector.picking ? "window_info.picking" : "window_info.pick");
                 primary: true;
                 pressed => { if !WindowInspector.picking { WindowInspector.pick(); } }
+                clicked => { if !WindowInspector.picking { WindowInspector.pick(); } }
             }
         }
         if root.status != "": Label {

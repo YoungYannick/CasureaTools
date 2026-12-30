@@ -3,6 +3,7 @@ use crate::AppWindow;
 use crate::services::config::Window;
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
+use std::time::Duration;
 
 pub(super) fn populate_markdown_preview(app: &AppWindow, jobs: &crate::tools::Jobs, english: bool) {
     let source = if english {
@@ -376,6 +377,73 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         "预览文本链接应保留左键导航"
     );
 
+    set_markdown_preview(app, jobs, "- [ ] 任务\n", 2);
+    snapshot(app, "markdown-task-keyboard-ready");
+    // 按下后移出命中区只获得焦点，不触发鼠标点击，再用键盘切换任务
+    drag(app, (300., 120.), (340., 200.));
+    assert_eq!(state.get_text().as_str(), "- [ ] 任务\n");
+    key(app, Key::Space);
+    settle(jobs);
+    assert!(
+        state.get_text().contains("- [x] 任务"),
+        "预览任务复选框获得焦点后应能用空格切换"
+    );
+
+    set_markdown_preview(app, jobs, "![跳转](missing.png)\n\n## 目标\n", 2);
+    let mut image_blocks = state.get_blocks().iter().collect::<Vec<_>>();
+    let image = image_blocks.first_mut().unwrap();
+    // 用内存图片隔离键盘交互，不访问外部图片或改变图片授权边界
+    image.kind = 10;
+    image.anchor = "#目标".into();
+    image.image_width = 2;
+    image.image_height = 2;
+    image.image_width_request = 32;
+    image.image_height_request = 32;
+    image.image = slint::Image::from_rgb8(slint::SharedPixelBuffer::new(2, 2));
+    state.set_blocks(slint::ModelRc::new(slint::VecModel::from(image_blocks)));
+    snapshot(app, "markdown-image-keyboard-ready");
+    state.set_target_anchor("".into());
+    drag(app, (280., 120.), (400., 200.));
+    key(app, Key::Tab);
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+            text: Key::Shift.into(),
+        });
+    key(app, Key::Tab);
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyReleased {
+            text: Key::Shift.into(),
+        });
+    key(app, Key::Return);
+    assert_eq!(
+        state.get_target_anchor().as_str(),
+        "目标",
+        "图片链接应参与 Tab 导航并支持 Enter 激活"
+    );
+
+    set_markdown_preview(app, jobs, "正文\n", 2);
+    right_click(app, 400., 122.);
+    key(app, Key::Escape);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(60));
+    slint::platform::update_timers_and_animations();
+    click(app, 700., 127.);
+    assert_eq!(
+        state.get_text().as_str(),
+        "正文\n",
+        "预览块菜单取消后退场期间不能提交旧插入项"
+    );
+
+    set_markdown_preview(app, jobs, "", 2);
+    right_click(app, 400., 122.);
+    key(app, Key::Escape);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(60));
+    slint::platform::update_timers_and_animations();
+    click(app, 450., 140.);
+    assert!(
+        state.get_text().is_empty(),
+        "空预览菜单取消后退场期间不能提交旧插入项"
+    );
+
     let insertions = [
         (1, "# 内容"),
         (2, "**内容**"),
@@ -473,5 +541,18 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         inserted.matches("|  |  |  |  |").count(),
         1,
         "两行表格应包含一行数据"
+    );
+
+    set_markdown_preview(app, jobs, "正文\n", 2);
+    right_click(app, 400., 122.);
+    click(app, 700., 413.);
+    key(app, Key::Escape);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(60));
+    slint::platform::update_timers_and_animations();
+    click(app, 937., 453.);
+    assert_eq!(
+        state.get_text().as_str(),
+        "正文\n",
+        "表格弹窗取消后退场期间不能再次确认插入"
     );
 }

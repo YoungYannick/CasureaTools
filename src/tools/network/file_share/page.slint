@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "../../../ui/scroll.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Field, HoverText, IconButton, Label, ModalBackdrop, Presence, Select, Surface } from "../../../ui/controls.slint";
+import { Action, Button, Check, Field, HoverText, IconButton, Label, Modal, ModalBackdrop, Presence, Select, Surface, TipOverlay } from "../../../ui/controls.slint";
 import { Icons } from "../../../ui/icons.slint";
 import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
 import { FileShare } from "model.slint";
@@ -593,69 +593,94 @@ export component FileSharePage inherits Rectangle {
     }
 
     edit-presence := Presence { open: FileShare.edit-open; }
-    if edit-presence.mounted : ModalBackdrop {
-        progress: edit-presence.progress;
-        origin-x: root.absolute-position.x;
-        origin-y: root.absolute-position.y;
-        Surface {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(540px, parent.width - 40px);
-            height: FileShare.edit-can-upload ? 286px : 270px;
-            VerticalLayout {
-                padding: 18px;
-                spacing: FileShare.edit-can-upload ? 4px : 6px;
-                Label { text: I18n.t("share.edit_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
-                Label { text: I18n.t("share.display_name"); color: Theme.secondary; font-size: Theme.type-caption; }
-                Field {
-                    text <=> FileShare.edit-name;
-                    read-only: !root.editable && !root.running;
-                    placeholder: I18n.t("share.display_name");
-                }
-                HorizontalLayout {
-                    height: 18px;
-                    Label { horizontal-stretch: 1; text: I18n.t("share.source_path"); color: Theme.secondary; font-size: Theme.type-caption; }
-                    Label { text: FileShare.edit-kind; color: Theme.secondary; font-size: Theme.type-caption; }
-                }
-                HorizontalLayout {
-                    height: 32px;
-                    spacing: 8px;
-                    Field {
-                        horizontal-stretch: 1;
-                        text <=> FileShare.edit-path;
-                        read-only: true;
-                        placeholder: I18n.t("share.source_path");
-                    }
-                    IconButton {
-                        width: 32px;
-                        height: 32px;
-                        icon: Icons.folder;
-                        label: I18n.t("share.replace_path");
-                        enabled: root.editable || root.running;
-                        clicked => { FileShare.action("edit-choose-path"); }
-                    }
-                }
-                Check {
-                    height: 24px;
-                    text: I18n.t("share.edit_enabled");
-                    checked <=> FileShare.edit-enabled;
-                }
-                if FileShare.edit-can-upload : Check {
-                    height: 24px;
-                    text: I18n.t("share.edit_upload");
-                    checked <=> FileShare.edit-upload-enabled;
-                }
-                Label { height: 16px; text: FileShare.edit-error; color: Theme.secondary; font-size: Theme.type-caption; }
-                Rectangle { vertical-stretch: 1; }
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
-                    Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("edit-cancel"); } }
-                    Button {
-                        text: I18n.t("share.save");
-                        primary: true;
-                        enabled: root.editable || root.running;
-                        clicked => { FileShare.action("edit-save"); }
+    private property <bool> edit-mounted: edit-presence.mounted;
+    changed edit-mounted => {
+        if self.edit-mounted { TipOverlay.modal-opened(); edit-popup.show(); } else { edit-popup.close(); TipOverlay.modal-closed(); }
+    }
+    edit-popup := PopupWindow {
+        x: Modal.left - root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Modal.width;
+        height: Modal.height;
+        close-policy: no-auto-close;
+        forward-focus: edit-keys;
+        edit-keys := FocusScope {
+            focus-on-tab-navigation: false;
+            forward-focus: edit-name;
+            private property <bool> active: FileShare.edit-open;
+            changed active => { if self.active { edit-name.focus(); } }
+            key-pressed(event) => {
+                if !self.active { return accept; }
+                if event.text == Key.Escape { FileShare.action("edit-cancel"); return accept; }
+                return reject;
+            }
+            ModalBackdrop {
+                progress: edit-presence.progress;
+                origin-x: Modal.left;
+                origin-y: 0px;
+                Surface {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: min(540px, parent.width - 40px);
+                    height: FileShare.edit-can-upload ? 286px : 270px;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: FileShare.edit-can-upload ? 4px : 6px;
+                        Label { text: I18n.t("share.edit_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
+                        Label { text: I18n.t("share.display_name"); color: Theme.secondary; font-size: Theme.type-caption; }
+                        edit-name := Field {
+                            text <=> FileShare.edit-name;
+                            read-only: !FileShare.edit-open || (!root.editable && !root.running);
+                            placeholder: I18n.t("share.display_name");
+                        }
+                        HorizontalLayout {
+                            height: 18px;
+                            Label { horizontal-stretch: 1; text: I18n.t("share.source_path"); color: Theme.secondary; font-size: Theme.type-caption; }
+                            Label { text: FileShare.edit-kind; color: Theme.secondary; font-size: Theme.type-caption; }
+                        }
+                        HorizontalLayout {
+                            height: 32px;
+                            spacing: 8px;
+                            Field {
+                                horizontal-stretch: 1;
+                                text <=> FileShare.edit-path;
+                                read-only: true;
+                                placeholder: I18n.t("share.source_path");
+                            }
+                            IconButton {
+                                width: 32px;
+                                height: 32px;
+                                icon: Icons.folder;
+                                label: I18n.t("share.replace_path");
+                                enabled: FileShare.edit-open && (root.editable || root.running);
+                                clicked => { FileShare.action("edit-choose-path"); }
+                            }
+                        }
+                        Check {
+                            height: 24px;
+                            text: I18n.t("share.edit_enabled");
+                            enabled: FileShare.edit-open;
+                            checked <=> FileShare.edit-enabled;
+                        }
+                        if FileShare.edit-can-upload : Check {
+                            height: 24px;
+                            text: I18n.t("share.edit_upload");
+                            enabled: FileShare.edit-open;
+                            checked <=> FileShare.edit-upload-enabled;
+                        }
+                        Label { height: 16px; text: FileShare.edit-error; color: Theme.secondary; font-size: Theme.type-caption; }
+                        Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            Button { text: I18n.t("share.cancel"); enabled: FileShare.edit-open; clicked => { FileShare.action("edit-cancel"); } }
+                            Button {
+                                text: I18n.t("share.save");
+                                primary: true;
+                                enabled: FileShare.edit-open && (root.editable || root.running);
+                                clicked => { FileShare.action("edit-save"); }
+                            }
+                        }
                     }
                 }
             }
@@ -663,157 +688,231 @@ export component FileSharePage inherits Rectangle {
     }
 
     rules-presence := Presence { open: FileShare.rules-open; }
-    if rules-presence.mounted : ModalBackdrop {
-        progress: rules-presence.progress;
-        origin-x: root.absolute-position.x;
-        origin-y: root.absolute-position.y;
-        Surface {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(520px, parent.width - 40px);
-            height: 286px;
-            VerticalLayout {
-                    padding: 18px;
-                    spacing: 10px;
-                    Label { text: I18n.t("share.rules_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
-                    Label { text: I18n.t("share.rules_hint"); color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap; }
-                    Surface {
-                        vertical-stretch: 1;
-                        TextInput {
-                            x: 10px; y: 8px;
-                            width: parent.width - 20px;
-                            height: parent.height - 16px;
-                            single-line: false;
-                            text <=> FileShare.rules-text;
-                            wrap: no-wrap;
-                            vertical-alignment: top;
-                            color: Theme.ink;
-                            font-family: "Consolas";
-                            font-size: Theme.type-value;
-                            selection-background-color: Theme.ink;
-                            selection-foreground-color: Theme.canvas;
-                            accessible-label: I18n.t("share.rules_title");
-                        }
+    private property <bool> rules-mounted: rules-presence.mounted;
+    changed rules-mounted => {
+        if self.rules-mounted { TipOverlay.modal-opened(); rules-popup.show(); } else { rules-popup.close(); TipOverlay.modal-closed(); }
+    }
+    rules-popup := PopupWindow {
+        x: Modal.left - root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Modal.width;
+        height: Modal.height;
+        close-policy: no-auto-close;
+        forward-focus: rules-keys;
+        rules-keys := FocusScope {
+            focus-on-tab-navigation: false;
+            forward-focus: rules-input;
+            private property <bool> active: FileShare.rules-open;
+            changed active => { if self.active { rules-input.focus(); } }
+            key-pressed(event) => {
+                if !self.active { return accept; }
+                if event.text == Key.Escape { FileShare.action("cancel-rules"); return accept; }
+                return reject;
+            }
+            ModalBackdrop {
+                progress: rules-presence.progress;
+                origin-x: Modal.left;
+                origin-y: 0px;
+                Surface {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: min(520px, parent.width - 40px);
+                    height: 286px;
+                    VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            Label { text: I18n.t("share.rules_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
+                            Label { text: I18n.t("share.rules_hint"); color: Theme.secondary; font-size: Theme.type-caption; wrap: word-wrap; }
+                            Surface {
+                                vertical-stretch: 1;
+                                rules-input := TextInput {
+                                    x: 10px; y: 8px;
+                                    width: parent.width - 20px;
+                                    height: parent.height - 16px;
+                                    single-line: false;
+                                    text <=> FileShare.rules-text;
+                                    read-only: !FileShare.rules-open;
+                                    wrap: no-wrap;
+                                    vertical-alignment: top;
+                                    color: Theme.ink;
+                                    font-family: "Consolas";
+                                    font-size: Theme.type-value;
+                                    selection-background-color: Theme.ink;
+                                    selection-foreground-color: Theme.canvas;
+                                    accessible-label: I18n.t("share.rules_title");
+                                }
+                            }
+                            Label { height: 18px; text: FileShare.rules-error; color: Theme.secondary; font-size: Theme.type-caption; }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 8px;
+                                Button { text: I18n.t("share.cancel"); enabled: FileShare.rules-open; clicked => { FileShare.action("cancel-rules"); } }
+                                Button { text: I18n.t("share.save"); primary: true; enabled: FileShare.rules-open; clicked => { FileShare.action("save-rules"); } }
+                            }
                     }
-                    Label { height: 18px; text: FileShare.rules-error; color: Theme.secondary; font-size: Theme.type-caption; }
-                    HorizontalLayout {
-                        alignment: end;
-                        spacing: 8px;
-                        Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("cancel-rules"); } }
-                        Button { text: I18n.t("share.save"); primary: true; clicked => { FileShare.action("save-rules"); } }
-                    }
+                }
             }
         }
     }
 
     upload-presence := Presence { open: FileShare.upload-open; }
-    if upload-presence.mounted : ModalBackdrop {
-        progress: upload-presence.progress;
-        origin-x: root.absolute-position.x;
-        origin-y: root.absolute-position.y;
-        Surface {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(540px, parent.width - 40px);
-            height: 416px;
-            VerticalLayout {
-                padding: 18px;
-                spacing: 10px;
-                Label {
-                    text: I18n.t("share.upload_settings");
-                    color: Theme.ink;
-                    font-weight: Theme.weight-strong;
-                    font-size: Theme.type-heading;
-                }
-                Check {
-                    text: I18n.t("share.upload_enabled");
-                    checked <=> FileShare.upload-enabled;
-                }
-                Label {
-                    text: I18n.t("share.upload_whitelist_hint");
-                    color: Theme.secondary;
-                    font-size: Theme.type-caption;
-                    wrap: word-wrap;
-                }
+    private property <bool> upload-mounted: upload-presence.mounted;
+    changed upload-mounted => {
+        if self.upload-mounted { TipOverlay.modal-opened(); upload-popup.show(); } else { upload-popup.close(); TipOverlay.modal-closed(); }
+    }
+    upload-popup := PopupWindow {
+        x: Modal.left - root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Modal.width;
+        height: Modal.height;
+        close-policy: no-auto-close;
+        forward-focus: upload-keys;
+        upload-keys := FocusScope {
+            focus-on-tab-navigation: false;
+            forward-focus: upload-toggle;
+            private property <bool> active: FileShare.upload-open;
+            changed active => { if self.active { upload-toggle.focus(); } }
+            key-pressed(event) => {
+                if !self.active { return accept; }
+                if event.text == Key.Escape { FileShare.action("cancel-upload"); return accept; }
+                return reject;
+            }
+            ModalBackdrop {
+                progress: upload-presence.progress;
+                origin-x: Modal.left;
+                origin-y: 0px;
                 Surface {
-                    height: 112px;
-                    TextInput {
-                        x: 10px; y: 8px;
-                        width: parent.width - 20px;
-                        height: parent.height - 16px;
-                        single-line: false;
-                        text <=> FileShare.upload-allowed-text;
-                        wrap: no-wrap;
-                        vertical-alignment: top;
-                        color: Theme.ink;
-                        font-family: "Consolas";
-                        font-size: Theme.type-value;
-                        selection-background-color: Theme.ink;
-                        selection-foreground-color: Theme.canvas;
-                        accessible-label: I18n.t("share.upload_whitelist");
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 10px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: min(540px, parent.width - 40px);
+                    height: 416px;
                     VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 4px;
-                        Label { text: I18n.t("share.upload_max_file"); color: Theme.secondary; font-size: Theme.type-caption; }
-                        Field {
-                            text <=> FileShare.upload-max-mib-text;
-                            placeholder: "1024";
+                        padding: 18px;
+                        spacing: 10px;
+                        Label {
+                            text: I18n.t("share.upload_settings");
+                            color: Theme.ink;
+                            font-weight: Theme.weight-strong;
+                            font-size: Theme.type-heading;
+                        }
+                        upload-toggle := Check {
+                            text: I18n.t("share.upload_enabled");
+                            enabled: FileShare.upload-open;
+                            checked <=> FileShare.upload-enabled;
+                        }
+                        Label {
+                            text: I18n.t("share.upload_whitelist_hint");
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                            wrap: word-wrap;
+                        }
+                        Surface {
+                            height: 112px;
+                            TextInput {
+                                x: 10px; y: 8px;
+                                width: parent.width - 20px;
+                                height: parent.height - 16px;
+                                single-line: false;
+                                text <=> FileShare.upload-allowed-text;
+                                read-only: !FileShare.upload-open;
+                                wrap: no-wrap;
+                                vertical-alignment: top;
+                                color: Theme.ink;
+                                font-family: "Consolas";
+                                font-size: Theme.type-value;
+                                selection-background-color: Theme.ink;
+                                selection-foreground-color: Theme.canvas;
+                                accessible-label: I18n.t("share.upload_whitelist");
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Label { text: I18n.t("share.upload_max_file"); color: Theme.secondary; font-size: Theme.type-caption; }
+                                Field {
+                                    text <=> FileShare.upload-max-mib-text;
+                                    read-only: !FileShare.upload-open;
+                                    placeholder: "1024";
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Label { text: I18n.t("share.upload_concurrency"); color: Theme.secondary; font-size: Theme.type-caption; }
+                                Field {
+                                    text <=> FileShare.upload-concurrency-text;
+                                    read-only: !FileShare.upload-open;
+                                    placeholder: "3";
+                                }
+                            }
+                        }
+                        Label {
+                            text: I18n.t("share.upload_limit_hint");
+                            color: Theme.secondary;
+                            font-size: Theme.type-caption;
+                            wrap: word-wrap;
+                        }
+                        Label { height: 18px; text: FileShare.upload-error; color: Theme.secondary; font-size: Theme.type-caption; }
+                        Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            Button { text: I18n.t("share.cancel"); enabled: FileShare.upload-open; clicked => { FileShare.action("cancel-upload"); } }
+                            Button { text: I18n.t("share.save"); primary: true; enabled: FileShare.upload-open; clicked => { FileShare.action("save-upload"); } }
                         }
                     }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 4px;
-                        Label { text: I18n.t("share.upload_concurrency"); color: Theme.secondary; font-size: Theme.type-caption; }
-                        Field {
-                            text <=> FileShare.upload-concurrency-text;
-                            placeholder: "3";
-                        }
-                    }
-                }
-                Label {
-                    text: I18n.t("share.upload_limit_hint");
-                    color: Theme.secondary;
-                    font-size: Theme.type-caption;
-                    wrap: word-wrap;
-                }
-                Label { height: 18px; text: FileShare.upload-error; color: Theme.secondary; font-size: Theme.type-caption; }
-                Rectangle { vertical-stretch: 1; }
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
-                    Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("cancel-upload"); } }
-                    Button { text: I18n.t("share.save"); primary: true; clicked => { FileShare.action("save-upload"); } }
                 }
             }
         }
     }
 
     stop-presence := Presence { open: FileShare.confirm-stop; }
-    if stop-presence.mounted : ModalBackdrop {
-        progress: stop-presence.progress;
-        origin-x: root.absolute-position.x;
-        origin-y: root.absolute-position.y;
-        Surface {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(430px, parent.width - 40px);
-            height: 156px;
-            VerticalLayout {
-                    padding: 18px;
-                    spacing: 12px;
-                    Label { text: I18n.t("share.stop_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
-                    Label { text: FileShare.stop-text; color: Theme.secondary; wrap: word-wrap; }
-                    Rectangle { vertical-stretch: 1; }
-                    HorizontalLayout {
-                        alignment: end;
-                        spacing: 8px;
-                        Button { text: I18n.t("share.cancel"); clicked => { FileShare.action("cancel-stop"); } }
-                        Button { text: I18n.t("share.stop"); primary: true; clicked => { FileShare.action("confirm-stop"); } }
+    private property <bool> stop-mounted: stop-presence.mounted;
+    changed stop-mounted => {
+        if self.stop-mounted { TipOverlay.modal-opened(); stop-popup.show(); } else { stop-popup.close(); TipOverlay.modal-closed(); }
+    }
+    stop-popup := PopupWindow {
+        x: Modal.left - root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Modal.width;
+        height: Modal.height;
+        close-policy: no-auto-close;
+        forward-focus: stop-keys;
+        stop-keys := FocusScope {
+            focus-on-tab-navigation: false;
+            forward-focus: stop-cancel;
+            private property <bool> active: FileShare.confirm-stop;
+            changed active => { if self.active { stop-cancel.focus(); } }
+            key-pressed(event) => {
+                if !self.active { return accept; }
+                if event.text == Key.Escape { FileShare.action("cancel-stop"); return accept; }
+                return reject;
+            }
+            ModalBackdrop {
+                progress: stop-presence.progress;
+                origin-x: Modal.left;
+                origin-y: 0px;
+                Surface {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: min(430px, parent.width - 40px);
+                    height: 156px;
+                    VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+                            Label { text: I18n.t("share.stop_title"); color: Theme.ink; font-weight: Theme.weight-strong; font-size: Theme.type-heading; }
+                            Label { text: FileShare.stop-text; color: Theme.secondary; wrap: word-wrap; }
+                            Rectangle { vertical-stretch: 1; }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 8px;
+                                stop-cancel := Button { text: I18n.t("share.cancel"); enabled: FileShare.confirm-stop; clicked => { FileShare.action("cancel-stop"); } }
+                                Button { text: I18n.t("share.stop"); primary: true; enabled: FileShare.confirm-stop; clicked => { FileShare.action("confirm-stop"); } }
+                            }
                     }
+                }
             }
         }
     }
@@ -822,52 +921,78 @@ export component FileSharePage inherits Rectangle {
         open: FileShare.log-detail-open;
         unmounted => { FileShare.action("log-detail-unmounted"); }
     }
-    if log-detail-presence.mounted : ModalBackdrop {
-        progress: log-detail-presence.progress;
-        origin-x: root.absolute-position.x;
-        origin-y: root.absolute-position.y;
-        Surface {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(760px, parent.width - 48px);
-            height: min(560px, parent.height - 48px);
-            VerticalLayout {
-                padding: 18px;
-                spacing: 12px;
-                HorizontalLayout {
-                    height: 34px;
-                    spacing: 8px;
-                    cross-axis-alignment: center;
-                    Label {
-                        horizontal-stretch: 1;
-                        text: I18n.t("share.log_detail");
-                        color: Theme.ink;
-                        font-weight: Theme.weight-strong;
-                        font-size: Theme.type-heading;
-                    }
-                    Button {
-                        text: I18n.t("share.log_copy");
-                        clicked => { Tools.copy(FileShare.log-detail-text); }
-                    }
-                    Button {
-                        text: I18n.t("share.close");
-                        clicked => { FileShare.action("log-detail-close"); }
-                    }
-                }
-                Rectangle { height: 1px; background: Theme.divider; }
-                detail-scroll := ScrollView {
-                    vertical-stretch: 1;
-                    content-width: self.visible-width;
-                    content-height: detail-list.preferred-height;
-                    horizontal-scrollbar-policy: always-off;
-                    detail-list := VerticalLayout {
-                        width: detail-scroll.visible-width;
-                        height: self.preferred-height;
-                        padding-top: 8px;
-                        padding-bottom: 12px;
-                        spacing: 0px;
-                        for detail in FileShare.log-detail-rows : ShareLogDetailItem {
-                            detail: detail;
+    private property <bool> log-detail-mounted: log-detail-presence.mounted;
+    changed log-detail-mounted => {
+        if self.log-detail-mounted { TipOverlay.modal-opened(); log-detail-popup.show(); } else { log-detail-popup.close(); TipOverlay.modal-closed(); }
+    }
+    log-detail-popup := PopupWindow {
+        x: Modal.left - root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Modal.width;
+        height: Modal.height;
+        close-policy: no-auto-close;
+        forward-focus: log-detail-keys;
+        log-detail-keys := FocusScope {
+            focus-on-tab-navigation: false;
+            forward-focus: log-close;
+            private property <bool> active: FileShare.log-detail-open;
+            changed active => { if self.active { log-close.focus(); } }
+            key-pressed(event) => {
+                if !self.active { return accept; }
+                if event.text == Key.Escape { FileShare.action("log-detail-close"); return accept; }
+                return reject;
+            }
+            ModalBackdrop {
+                progress: log-detail-presence.progress;
+                origin-x: Modal.left;
+                origin-y: 0px;
+                Surface {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: min(760px, parent.width - 48px);
+                    height: min(560px, parent.height - 48px);
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            height: 34px;
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+                            Label {
+                                horizontal-stretch: 1;
+                                text: I18n.t("share.log_detail");
+                                color: Theme.ink;
+                                font-weight: Theme.weight-strong;
+                                font-size: Theme.type-heading;
+                            }
+                            Button {
+                                text: I18n.t("share.log_copy");
+                                enabled: FileShare.log-detail-open;
+                                clicked => { Tools.copy(FileShare.log-detail-text); }
+                            }
+                            log-close := Button {
+                                text: I18n.t("share.close");
+                                enabled: FileShare.log-detail-open;
+                                clicked => { FileShare.action("log-detail-close"); }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.divider; }
+                        detail-scroll := ScrollView {
+                            vertical-stretch: 1;
+                            content-width: self.visible-width;
+                            content-height: detail-list.preferred-height;
+                            horizontal-scrollbar-policy: always-off;
+                            detail-list := VerticalLayout {
+                                width: detail-scroll.visible-width;
+                                height: self.preferred-height;
+                                padding-top: 8px;
+                                padding-bottom: 12px;
+                                spacing: 0px;
+                                for detail in FileShare.log-detail-rows : ShareLogDetailItem {
+                                    detail: detail;
+                                    interactive: FileShare.log-detail-open;
+                                }
+                            }
                         }
                     }
                 }

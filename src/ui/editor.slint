@@ -9,6 +9,7 @@ export struct EditorMatch { start: int, end: int }
 export struct EditorSnapshot { text: string, anchor: int, cursor: int }
 export struct EditorWindow {
     text: string,
+    blocked: bool,
     start: int,
     end: int,
     first-line: int,
@@ -49,9 +50,10 @@ component EditorButton inherits IconButton {
 
 component EditorMenuItem inherits Action {
     in property <bool> shown: true;
+    in property <bool> interactive: true;
     height: root.shown ? 26px : 0px;
     clip: true;
-    enabled: root.shown;
+    enabled: root.shown && root.interactive;
     animate height { duration: Theme.motion-fast; easing: ease-out; }
     Label {
         x: 10px;
@@ -111,6 +113,7 @@ export component Editor inherits Surface {
     private property <bool> history-enabled: root.transactional || root.large;
     private property <EditorWindow> viewport: {
         text: "", start: 0, end: 0, first-line: 0, last-line: 0,
+        blocked: false,
     };
     private property <int> revision: EditorBus.revision;
     private property <length> menu-x;
@@ -165,6 +168,7 @@ export component Editor inherits Surface {
     function close-menu() {
         if (!menu.is-open) { return; }
         root.menu-open = false;
+        input.focus();
         if (menu-close-timer.running) { menu-close-timer.restart(); } else { menu-close-timer.start(); }
     }
     function close-menu-now() {
@@ -233,7 +237,8 @@ export component Editor inherits Surface {
         root.install-window(value, anchor, cursor, focus, global);
     }
     function ensure-window() {
-        if !root.large { return; }
+        // 原生输入先通知光标变化、再通知 edited，回写前不能用旧全文覆盖新片段。
+        if !root.large || root.applying || root.composing || input.text != root.viewport.text { return; }
         if root.viewport.text == ""
             || root.first < root.viewport.first-line
             || root.first + root.visible-lines > root.viewport.last-line {
@@ -266,6 +271,7 @@ export component Editor inherits Surface {
         if values.length > 0 {
             EditorBus.reset(root.slot-id);
             root.applying = true;
+            root.selecting-all = false;
             root.text = values[0].text;
             if root.large {
                 let line = EditorBus.line-at(root.slot-id, root.text, values[0].cursor);
@@ -310,6 +316,8 @@ export component Editor inherits Surface {
         }
     }
     function paste() {
+        if root.read-only || root.pending { return; }
+        if root.large && root.viewport.blocked && !root.selecting-all { return; }
         if root.large {
             let value = Tools.paste();
             if value != "" {
@@ -326,10 +334,12 @@ export component Editor inherits Surface {
     }
     function select-all() {
         if root.large {
+            root.applying = true;
             root.selecting-all = true;
             root.anchor-byte = 0;
             root.cursor-byte = EditorBus.length(root.text);
             input.select-all();
+            root.applying = false;
             root.selection-updated();
         } else {
             input.select-all();
@@ -341,10 +351,10 @@ export component Editor inherits Surface {
                 root.slot-id, root.snapshot(), 0, EditorBus.length(root.text), "", 0, 0
             ));
         } else if root.large && root.anchor-byte != root.cursor-byte {
+            let start = min(root.anchor-byte, root.cursor-byte);
             root.restore(EditorBus.replace-selection(
                 root.slot-id, root.snapshot(),
-                min(root.anchor-byte, root.cursor-byte),
-                max(root.anchor-byte, root.cursor-byte), "", 0, 0
+                start, max(root.anchor-byte, root.cursor-byte), "", start, start
             ));
         }
     }
@@ -404,6 +414,7 @@ export component Editor inherits Surface {
         if root.large {
             root.viewport = {
                 text: input.text,
+                blocked: false,
                 start: root.viewport.start,
                 end: root.viewport.start + EditorBus.length(input.text),
                 first-line: root.viewport.first-line,
@@ -429,6 +440,7 @@ export component Editor inherits Surface {
             scroll.content-y = 0px;
             scroll.content-x = 0px;
             root.applying = true;
+            root.selecting-all = false;
             root.text = values[0];
             root.applying = false;
             if root.large { root.load-window(0, 0, false, false, true); }
@@ -482,22 +494,27 @@ export component Editor inherits Surface {
         KeyBinding { keys: @keys(Control + F); activated => { root.show-find(); } }
         KeyBinding { keys: @keys(F3); activated => { if root.searching { root.find(false); } else { root.show-find(); } } }
         capture-key-pressed(event) => {
+            if root.pending && input.has-focus && event.modifiers.control &&
+                (event.text == "c" || event.text == "C" || event.text == "x" || event.text == "X" || event.text == Key.Insert) {
+                Tools.notice(I18n.t("tool.busy"));
+                return accept;
+            }
             if root.large && input.has-focus && !root.composing && event.modifiers.control
                 && (event.text == "a" || event.text == "A") {
                 root.select-all();
                 return accept;
             }
-            if root.large && input.has-focus && !root.composing && !event.modifiers.control
+            if root.large && !root.read-only && !root.pending && input.has-focus && !root.composing && !event.modifiers.control
                 && (root.selecting-all || root.anchor-byte != root.cursor-byte)
                 && (event.text == Key.Backspace || event.text == Key.Delete) {
                 root.delete-selection();
                 return accept;
             }
-            if root.history-enabled && input.has-focus && !root.composing && event.modifiers.control {
+            if root.history-enabled && !root.read-only && !root.pending && input.has-focus && !root.composing && event.modifiers.control {
                 if event.text == "z" || event.text == "Z" { root.travel(event.modifiers.shift); return accept; }
                 if event.text == "y" || event.text == "Y" { root.travel(true); return accept; }
             }
-            if root.large && input.has-focus && !root.composing && event.modifiers.control
+            if root.large && !root.read-only && !root.pending && input.has-focus && !root.composing && event.modifiers.control
                 && (event.text == "v" || event.text == "V") {
                 root.paste();
                 return accept;
@@ -507,14 +524,9 @@ export component Editor inherits Surface {
                 root.copy();
                 return accept;
             }
-            if root.large && input.has-focus && !root.composing && event.modifiers.control
+            if root.large && !root.read-only && !root.pending && input.has-focus && !root.composing && event.modifiers.control
                 && (event.text == "x" || event.text == "X") {
                 root.cut();
-                return accept;
-            }
-            if root.pending && input.has-focus && event.modifiers.control &&
-                (event.text == "c" || event.text == "C" || event.text == "x" || event.text == "X" || event.text == Key.Insert) {
-                Tools.notice(I18n.t("tool.busy"));
                 return accept;
             }
             if event.text == Key.Escape && root.searching {
@@ -612,7 +624,7 @@ export component Editor inherits Surface {
                     : scroll.content-height;
                 single-line: false;
                 // 新结果到达前仍可滚动和选择，禁止用旧内容反向覆盖新输入
-                read-only: root.read-only || root.pending;
+                read-only: root.read-only || root.pending || (root.large && root.viewport.blocked);
                 accessible-label: root.title;
                 color: root.highlight ? transparent : Theme.ink;
                 font-family: "Consolas";
@@ -653,7 +665,8 @@ export component Editor inherits Surface {
                     root.edited(root.text);
                 }
                 cursor-position-changed(pos) => {
-                    if root.selecting-all && !root.applying && !input.has-selection {
+                    let uncommitted = root.large && input.text != root.viewport.text;
+                    if root.selecting-all && !root.applying && !input.has-selection && !uncommitted {
                         root.selecting-all = false;
                     }
                     if !root.applying {
@@ -675,17 +688,27 @@ export component Editor inherits Surface {
                             0px
                         );
                     }
-                    if root.large && !root.applying && !root.composing {
+                    if root.large && !root.applying && !root.composing && !uncommitted {
                         let global = root.viewport.start + input.cursor-position-byte-offset;
                         if global < root.viewport.start + 512 || global > root.viewport.end - 512 {
                             root.load-window(
                                 root.viewport.start + input.anchor-position-byte-offset,
-                                global, true, true, true
+                                global, true, input.has-focus, true
                             );
                         }
                     }
                 }
             }
+        }
+        if root.large && root.viewport.blocked: Label {
+            z: 2;
+            x: scroll.x + 12px;
+            y: scroll.y + 12px;
+            width: max(1px, scroll.visible-width - 24px);
+            text: I18n.t("editor.grapheme_limit");
+            color: Theme.muted;
+            font-size: Theme.type-body;
+            wrap: word-wrap;
         }
         TouchArea {
             visible: root.markdown-menu && !root.read-only;
@@ -843,6 +866,8 @@ export component Editor inherits Surface {
         close-policy: close-on-click-outside;
         forward-focus: menu-keys;
         menu-keys := FocusScope {
+            private property <bool> active: root.menu-open;
+            changed active => { if self.active { self.focus(); } }
             key-pressed(event) => {
                 if event.text == Key.Escape {
                     root.close-menu();
@@ -864,44 +889,44 @@ export component Editor inherits Surface {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 0px;
-                        EditorMenuItem {
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked);
                             label: I18n.t("editor.undo") + "  Ctrl+Z";
                             clicked => { root.close-menu-now(); input.focus(); root.travel(false); }
                         }
-                        EditorMenuItem {
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked);
                             label: I18n.t("editor.redo") + "  Ctrl+Y";
                             clicked => { root.close-menu-now(); input.focus(); root.travel(true); }
                         }
                         EditorMenuSeparator {}
-                        EditorMenuItem {
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked);
                             label: I18n.t("editor.cut") + "  Ctrl+X";
-                            enabled: input.has-selection || root.selecting-all;
+                            enabled: root.menu-open && !root.pending && (input.has-selection || root.selecting-all);
                             clicked => { root.close-menu-now(); input.focus(); root.cut(); }
                         }
-                        EditorMenuItem {
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked);
                             label: I18n.t("common.copy") + "  Ctrl+C";
-                            enabled: input.has-selection || root.selecting-all;
+                            enabled: root.menu-open && !root.pending && (input.has-selection || root.selecting-all);
                             clicked => { root.close-menu-now(); input.focus(); root.copy(); }
                         }
-                        EditorMenuItem {
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked || root.selecting-all);
                             label: I18n.t("tool.paste") + "  Ctrl+V";
                             clicked => { root.close-menu-now(); input.focus(); root.paste(); }
                         }
-                        EditorMenuItem {
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked);
                             label: I18n.t("editor.select_all") + "  Ctrl+A";
-                            enabled: root.text != "";
+                            enabled: root.menu-open && !root.pending && root.text != "";
                             clicked => { root.close-menu-now(); input.focus(); root.select-all(); }
                         }
                         EditorMenuSeparator { shown: root.markdown-forum; }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_note"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(13); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_tip"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(14); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_important"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(15); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_warning"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(16); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.callout_critical"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(17); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.details"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(18); } }
-                        EditorMenuItem { shown: root.markdown-forum; label: I18n.t("markdown.tabs"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(19); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_note"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(13); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_tip"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(14); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_important"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(15); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_warning"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(16); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_critical"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(17); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.details"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(18); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.tabs"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(19); } }
                         EditorMenuSeparator { shown: root.markdown-ansi; }
-                        EditorMenuItem { shown: root.markdown-ansi; label: "ANSI"; clicked => { root.close-menu-now(); input.focus(); root.markdown-command(20); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-ansi; label: "ANSI"; clicked => { root.close-menu-now(); input.focus(); root.markdown-command(20); } }
                     }
                     Rectangle {
                         width: 1px;
@@ -911,19 +936,19 @@ export component Editor inherits Surface {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 0px;
-                        EditorMenuItem { label: I18n.t("markdown.insert_heading"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(0); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_bold"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(1); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_italic"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(2); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_strike"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(3); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_code"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(4); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_link"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(5); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_image"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(6); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_quote"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(7); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_list"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(8); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_ordered"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(9); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_task"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(10); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_table"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(11); } }
-                        EditorMenuItem { label: I18n.t("markdown.insert_rule"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(12); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_heading"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(0); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_bold"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(1); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_italic"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(2); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_strike"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(3); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_code"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(4); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_link"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(5); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_image"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(6); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_quote"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(7); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_list"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(8); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_ordered"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(9); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_task"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(10); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_table"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(11); } }
+                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_rule"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(12); } }
                     }
                 }
             }

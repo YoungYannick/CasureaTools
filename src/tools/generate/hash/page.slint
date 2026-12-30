@@ -98,7 +98,7 @@ component Digests inherits Panel {
         Button {
             text: I18n.t("common.copy_all");
             framed: false;
-            enabled: HashTool.rows.length > 0;
+            enabled: HashTool.rows.length > 0 && !HashTool.pending;
             clicked => { HashTool.copy-all(); }
         }
     }
@@ -148,7 +148,7 @@ component Digests inherits Panel {
                     height: 32px;
                     label: I18n.t("common.copy");
                     icon: Icons.copy;
-                    enabled: row.hex != "";
+                    enabled: row.hex != "" && !HashTool.pending;
                     clicked => { if !HashTool.pending { Tools.copy(HashTool.value(row)); } }
                 }
             }

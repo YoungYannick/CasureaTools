@@ -1,5 +1,132 @@
+use super::helpers::{capture, changed_pixels, go, key};
 use crate::AppWindow;
 use slint::ComponentHandle;
+use slint::platform::Key;
+use std::time::Duration;
+
+fn advance(ms: u64) {
+    slint::platform::update_timers_and_animations();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+    slint::platform::update_timers_and_animations();
+}
+
+pub(super) fn check_log_filter_keyboard(app: &AppWindow) {
+    let opened = app.window().take_snapshot().unwrap();
+    key(app, Key::Escape);
+    advance(250);
+    let closed = app.window().take_snapshot().unwrap();
+    assert!(
+        changed_pixels(&opened, &closed, 274, 534, 406, 700) > 200,
+        "日志筛选菜单应响应 Escape 退场"
+    );
+    key(app, Key::Space);
+    advance(250);
+    let reopened = app.window().take_snapshot().unwrap();
+    assert!(
+        changed_pixels(&closed, &reopened, 274, 534, 406, 700) > 200,
+        "菜单关闭后应回焦按钮并支持空格重开"
+    );
+}
+
+pub(super) fn check_modal_keyboard(app: &AppWindow) {
+    let entry = app.get_page();
+    go(app, "file_share");
+    slint::platform::update_timers_and_animations();
+    let state = app.global::<crate::FileShare>();
+    let port = state.get_port_text();
+    let upload_enabled = state.get_upload_enabled();
+
+    state.invoke_action("edit-rules".into());
+    advance(250);
+    capture(app, "share-rules-keyboard-open");
+    key(app, "127.0.0.1/32");
+    assert!(
+        state.get_rules_text().contains("127.0.0.1/32"),
+        "访问规则打开后应直接聚焦文本输入"
+    );
+    for _ in 0..12 {
+        key(app, Key::Tab);
+        key(app, "x");
+    }
+    assert_eq!(state.get_port_text(), port, "模态框内 Tab 不能修改背景端口");
+    key(app, Key::Escape);
+    assert!(!state.get_rules_open(), "Escape 应取消访问规则");
+    let cancelled_rules = state.get_rules_text();
+    key(app, "x");
+    assert_eq!(
+        state.get_rules_text(),
+        cancelled_rules,
+        "规则退场期间不能继续输入"
+    );
+    advance(60);
+    state.invoke_action("edit-rules".into());
+    advance(250);
+    assert!(state.get_rules_open(), "退场中重开应保留新对话框");
+    assert_eq!(
+        app.global::<crate::TipOverlay>().get_modal_depth(),
+        1,
+        "退场重开不能重复注册模态提示层"
+    );
+    key(app, Key::Escape);
+    advance(250);
+
+    state.set_edit_name("keyboard".into());
+    state.set_edit_open(true);
+    advance(250);
+    key(app, "x");
+    assert!(state.get_edit_name().contains('x'), "共享项编辑应聚焦名称");
+    key(app, Key::Escape);
+    assert!(!state.get_edit_open(), "Escape 应取消共享项编辑");
+    let cancelled_name = state.get_edit_name();
+    key(app, "x");
+    assert_eq!(
+        state.get_edit_name(),
+        cancelled_name,
+        "共享项退场期间不能继续输入"
+    );
+    advance(250);
+
+    state.invoke_action("edit-upload".into());
+    advance(250);
+    capture(app, "share-upload-keyboard-open");
+    let before = state.get_upload_enabled();
+    key(app, Key::Space);
+    assert_ne!(state.get_upload_enabled(), before, "上传设置应聚焦开关");
+    key(app, Key::Escape);
+    assert!(!state.get_upload_open(), "Escape 应取消上传设置");
+    let cancelled_upload = state.get_upload_enabled();
+    key(app, Key::Space);
+    assert_eq!(
+        state.get_upload_enabled(),
+        cancelled_upload,
+        "上传设置退场期间不能再切换开关"
+    );
+    advance(250);
+    state.set_upload_enabled(upload_enabled);
+
+    state.set_confirm_stop(true);
+    advance(250);
+    key(app, Key::Return);
+    assert!(!state.get_confirm_stop(), "停止确认应默认聚焦取消");
+    advance(250);
+
+    state.set_log_detail_text("keyboard detail".into());
+    state.set_log_detail_open(true);
+    advance(250);
+    key(app, Key::Escape);
+    assert!(!state.get_log_detail_open(), "Escape 应关闭日志详情");
+    advance(250);
+    assert!(
+        state.get_log_detail_text().is_empty(),
+        "退场结束应释放详情文本"
+    );
+    assert_eq!(
+        app.global::<crate::TipOverlay>().get_modal_depth(),
+        0,
+        "全部模态卸载后应归还主窗口提示层"
+    );
+    app.set_page(entry);
+}
 
 pub(super) fn populate_file_share_preview(app: &AppWindow, english: bool) {
     let label =

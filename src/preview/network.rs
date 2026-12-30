@@ -173,6 +173,11 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "ports-list");
     // 拖宽首列，核对第二列的表头和首行内容是否一起右移
     let window = app.window();
+    let advance = |ms| {
+        slint::platform::update_timers_and_animations();
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+        slint::platform::update_timers_and_animations();
+    };
     // 从当前工作区推导位置，避免侧栏宽度变化后拖到错误的列
     let content_left =
         2. * app.get_split_x() - window.size().to_logical(window.scale_factor()).width + 16.;
@@ -231,6 +236,10 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     click(app, 1218., bottom_action_y);
     snapshot(app, "ports-confirm-button");
     key(app, Key::Escape);
+    key(app, Key::Tab);
+    key(app, Key::Return);
+    click(app, 956., 450.);
+    assert_eq!(confirmed.get(), -1, "取消确认框后退场期间不能提交结束进程");
     snapshot(app, "ports-confirm-closed");
     click(app, 956., 450.);
     assert_eq!(confirmed.get(), -1, "Esc 应关闭确认框");
@@ -255,6 +264,29 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
         }
     });
     let export_action_y = window.size().to_logical(window.scale_factor()).height - 254.;
+    open_menu();
+    advance(250);
+    key(app, Key::Escape);
+    advance(60);
+    click(app, 709., 307.);
+    assert!(
+        exports.borrow().is_empty(),
+        "菜单退场期间不能再次复制旧结果"
+    );
+    advance(160);
+    click(app, 1225., 121.);
+    advance(250);
+    key(app, Key::Escape);
+    advance(60);
+    click(app, 950., export_action_y);
+    assert!(
+        exports.borrow().is_empty(),
+        "导出框退场期间不能再次提交导出"
+    );
+    key(app, Key::Space);
+    advance(250);
+    key(app, Key::Escape);
+    advance(160);
     open_menu();
     click(app, 709., 338.);
     frame(app, "ports-export-entering", 1);

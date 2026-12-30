@@ -10,12 +10,8 @@ fn same_text(current: &SharedString, next: &SharedString) -> bool {
     if current.len() != next.len() {
         return false;
     }
-    // 文本在编辑时写时复制，复用同一分配即可确认全文未变，避免逐字节比较大
-    if current.len() > 128 {
-        current.as_ptr() == next.as_ptr()
-    } else {
-        current == next
-    }
+    // 共享分配直接确认；业务回写可能重新分配同文，仍须比较内容以免生成空撤销。
+    current.as_ptr() == next.as_ptr() || current == next
 }
 
 // 所有用户编辑与程序替换共用一份历史，替换事务不丢弃先前的输入记录
@@ -98,23 +94,45 @@ impl History {
         if text.len() - (end - start) + replacement.len() > TEXT_LIMIT {
             return Err(Issue::new("tool.limit"));
         }
-        let mut text = text.to_owned();
-        text.replace_range(start..end, replacement);
-        let boundary = |offset: i32| {
-            usize::try_from(offset).ok().is_some_and(|offset| {
-                offset <= text.len()
-                    && (offset == text.len()
-                        || text.grapheme_indices(true).any(|(i, _)| i == offset))
-            })
+        // 同文替换复用原分配，只更新选区，不占用撤销预算或清掉重做
+        let text = if &text[start..end] == replacement {
+            state.text.clone()
+        } else {
+            let mut text = text.to_owned();
+            text.replace_range(start..end, replacement);
+            text.into()
         };
-        if !boundary(anchor) || !boundary(cursor) {
+        let anchor = usize::try_from(anchor).map_err(|_| Issue::new("tool.invalid"))?;
+        let cursor = usize::try_from(cursor).map_err(|_| Issue::new("tool.invalid"))?;
+        if anchor > text.len() || cursor > text.len() {
             return Err(Issue::new("tool.invalid"));
         }
+        // 插入组合符或连接符可能与两侧形成新字素，新选区向外归整并保留方向
+        let low = anchor.min(cursor);
+        let high = anchor.max(cursor);
+        let mut first = 0;
+        let mut last = text.len();
+        for (offset, _) in text.grapheme_indices(true) {
+            if offset <= low {
+                first = offset;
+            }
+            if offset >= high {
+                last = offset;
+                break;
+            }
+        }
+        let (anchor, cursor) = if anchor == cursor {
+            (last, last)
+        } else if anchor < cursor {
+            (first, last)
+        } else {
+            (last, first)
+        };
         self.record(state);
         let next = EditorSnapshot {
-            text: text.into(),
-            anchor,
-            cursor,
+            text,
+            anchor: anchor as i32,
+            cursor: cursor as i32,
         };
         self.record(next.clone());
         Ok(next)
@@ -195,6 +213,54 @@ mod tests {
     }
 
     #[test]
+    fn reallocated_large_snapshots_keep_undo_redo_and_budget() {
+        let original = "original".repeat(1024);
+        let edited = format!("{original}Z");
+        let mut history = History::default();
+        history.record(state(&original, 0, 0));
+        let last = state(&edited, edited.len() as i32, edited.len() as i32);
+        history.record(last.clone());
+        let reallocated = state(&edited, last.anchor, last.cursor);
+        assert_ne!(
+            last.text.as_str().as_ptr(),
+            reallocated.text.as_str().as_ptr()
+        );
+        let budget = history.bytes;
+        history.record(reallocated.clone());
+        assert_eq!(history.undo.len(), 2);
+        assert_eq!(history.bytes, budget);
+        let before = history.travel(reallocated, false).unwrap();
+        assert_eq!(before.text.as_str(), original.as_str());
+        let budget = history.bytes;
+        history.record(state(&original, before.anchor, before.cursor));
+        assert_eq!(history.redo.len(), 1);
+        assert_eq!(history.bytes, budget);
+        let after = history
+            .travel(state(&original, before.anchor, before.cursor), true)
+            .unwrap();
+        assert_eq!(after.text.as_str(), edited.as_str());
+    }
+
+    #[test]
+    fn unchanged_large_replacement_keeps_redo_and_undo_budget() {
+        let original = EditorSnapshot {
+            text: "line ".repeat(256).into(),
+            anchor: 0,
+            cursor: 4,
+        };
+        let mut history = History::default();
+        let changed = history.replace(original.clone(), 0, 4, "LINE").unwrap();
+        let before = history.travel(changed.clone(), false).unwrap();
+        let undo_len = history.undo.len();
+        let bytes = history.bytes;
+        let after = history.replace(before, 0, 4, "line").unwrap();
+        assert_eq!(after, original);
+        assert_eq!(history.undo.len(), undo_len);
+        assert_eq!(history.bytes, bytes);
+        assert_eq!(history.travel(after, true).unwrap(), changed);
+    }
+
+    #[test]
     fn explicit_selection_can_stay_inside_a_wider_replacement() {
         let mut history = History::default();
         let original = state(":::: tabs\n::: tab-item\n\n:::\n::::", 0, 0);
@@ -228,6 +294,71 @@ mod tests {
         let original = state("e\u{301}\r\n😀", 0, 0);
         for (start, end) in [(1, 3), (3, 4), (6, 8)] {
             assert!(history.replace(original.clone(), start, end, "x").is_err());
+        }
+    }
+
+    #[test]
+    fn replacement_allows_new_graphemes_to_join_adjacent_text() {
+        for (original, at, replacement, expected) in [
+            ("a", 1, "\u{301}", "a\u{301}"),
+            ("👩", 0, "👨\u{200d}", "👨‍👩"),
+            ("👨", 4, "\u{200d}👩", "👨‍👩"),
+            ("\n", 0, "\r", "\r\n"),
+        ] {
+            let mut history = History::default();
+            let before = state(original, at, at);
+            let after = history
+                .replace(before.clone(), at, at, replacement)
+                .unwrap();
+            assert_eq!(after.text, expected);
+            assert_eq!((after.anchor, after.cursor), (0, expected.len() as i32));
+            assert_eq!(history.travel(after.clone(), false).unwrap(), before);
+            assert_eq!(history.travel(before, true).unwrap(), after);
+        }
+    }
+
+    #[test]
+    fn explicit_new_selection_snaps_outward_and_preserves_its_direction() {
+        for (original, at, replacement, anchor, cursor, expected) in [
+            ("a", 1, "\u{301}", 1, 2, "a\u{301}"),
+            ("👩", 0, "👨\u{200d}", 4, 7, "👨‍👩"),
+            ("👨", 4, "\u{200d}👩", 4, 7, "👨‍👩"),
+            ("\n", 0, "\r", 0, 1, "\r\n"),
+        ] {
+            for (anchor, cursor, expected_selection) in [
+                (anchor, cursor, (0, expected.len() as i32)),
+                (cursor, anchor, (expected.len() as i32, 0)),
+                (
+                    cursor,
+                    cursor,
+                    (expected.len() as i32, expected.len() as i32),
+                ),
+            ] {
+                let mut history = History::default();
+                let after = history
+                    .replace_with_selection(
+                        state(original, at, at),
+                        at,
+                        at,
+                        replacement,
+                        anchor,
+                        cursor,
+                    )
+                    .unwrap();
+                assert_eq!(after.text, expected);
+                assert_eq!((after.anchor, after.cursor), expected_selection);
+            }
+        }
+        let mut history = History::default();
+        for (anchor, cursor) in [(-1, 0), (0, -1), (0, 4), (4, 0)] {
+            assert!(
+                history
+                    .replace_with_selection(state("a", 1, 1), 1, 1, "\u{301}", anchor, cursor)
+                    .is_err()
+            );
+            assert!(history.undo.is_empty());
+            assert!(history.redo.is_empty());
+            assert_eq!(history.current.text, "");
         }
     }
 

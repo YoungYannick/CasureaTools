@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { I18n, Theme } from "theme.slint";
 import { DeviceRow, NavPage, ThemeMode, Confirmation } from "models.slint";
-import { Button, Label, Modal, PopupSurface, Presence, Surface, TipBubble, TipOverlay } from "controls.slint";
+import { Button, Label, Modal, PopupSurface, Presence, Surface, TipLayer, TipOverlay } from "controls.slint";
 import { Sidebar } from "sidebar.slint";
 import { SearchOverlay } from "search.slint";
 import { HomePage } from "../pages/home/page.slint";
@@ -61,6 +61,7 @@ export { ImageBatch, ImageSession, ImageOptions, PictureRow }
 export { ColorPicker, ColorOverlay, ColorOverlayWindow, QrCode, ImageExif, ExifRow }
 export { AboutMarkdown }
 export { I18n, Theme, DeviceRow, NavPage, ThemeMode, Confirmation }
+export { TipOverlay }
 
 component NoticeBar inherits Rectangle {
     in property <string> text;
@@ -138,13 +139,12 @@ export component AppWindow inherits Window {
     private property <bool> dark: Theme.dark;
     private property <length> sidebar-width: sidebar.width;
     private property <int> search-revision: 0;
+    private property <bool> search-active: false;
     private property <float> search-progress;
     animate search-progress { enabled: search.is-open; duration: Theme.search-duration; easing: ease-out; }
     private property <bool> search-is-open: search.is-open;
     private property <string> notice-text: "";
     private property <string> notice-source: root.status;
-    private property <string> tip-text: "";
-    private property <string> tip-source: TipOverlay.text;
     private property <float> page-progress: 1;
     private property <bool> entering-page;
     private property <string> previous-page;
@@ -166,6 +166,7 @@ export component AppWindow inherits Window {
     }
     changed search-is-open => {
         if (!self.search-is-open) {
+            root.search-active = false;
             search-close-timer.stop();
             root.search-progress = 0;
         }
@@ -175,18 +176,12 @@ export component AppWindow inherits Window {
             root.notice-text = self.notice-source;
         }
     }
-    changed tip-source => {
-        if (self.tip-source != "") {
-            root.tip-text = self.tip-source;
-        }
-    }
     init => {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
         Modal.left = sidebar-width;
         Modal.width = root.width - sidebar-width;
         Modal.height = root.height;
         root.notice-text = root.status;
-        root.tip-text = TipOverlay.text;
     }
     title: product-name;
     icon: @image-url("../../assets/icons/app-mark.png");
@@ -225,6 +220,7 @@ export component AppWindow inherits Window {
             root.query("");
             root.search-revision += 1;
             search-close-timer.stop();
+            root.search-active = true;
             if (search.is-open) {
                 root.search-progress = 1;
             } else {
@@ -236,6 +232,7 @@ export component AppWindow inherits Window {
     }
     function close-search() {
         if (!search.is-open) { return; }
+        root.search-active = false;
         root.search-progress = 0;
         if (search-close-timer.running) { search-close-timer.restart(); } else { search-close-timer.start(); }
     }
@@ -387,13 +384,7 @@ export component AppWindow inherits Window {
         available-width: root.width;
         available-height: root.height;
     }
-    tip-presence := Presence { open: root.tip-source != ""; }
-    if tip-presence.mounted : TipBubble {
-        x: clamp(TipOverlay.x, 8px, max(8px, root.width - self.width - 8px));
-        y: clamp(TipOverlay.y + 20px, 8px, max(8px, root.height - self.height - 8px));
-        text: root.tip-text;
-        progress: tip-presence.progress;
-    }
+    TipLayer { width: root.width; height: root.height; active: TipOverlay.modal-depth == 0; }
     search := PopupWindow {
         x: 0;
         y: 0;
@@ -402,6 +393,7 @@ export component AppWindow inherits Window {
         close-policy: no-auto-close;
 
         SearchOverlay {
+            active: root.search-active;
             progress: root.search-progress;
             results: root.results;
             reset-revision: root.search-revision;
@@ -449,7 +441,11 @@ export component AppWindow inherits Window {
         forward-focus: confirmation-keys;
         confirmation-keys := FocusScope {
             focus-on-tab-navigation: false;
+            forward-focus: cancel;
+            private property <bool> active: root.confirmation-open;
+            changed active => { if self.active { cancel.focus(); } }
             key-pressed(event) => {
+                if !root.confirmation-open { return accept; }
                 if (event.text == Key.Escape) {
                     root.dialog = Confirmation.none;
                     root.confirm(Confirmation.none);
@@ -482,6 +478,7 @@ export component AppWindow inherits Window {
                         spacing: 10px;
                         cancel := Button {
                             text: I18n.t("common.cancel");
+                            enabled: root.confirmation-open;
                             clicked => {
                                 root.dialog = Confirmation.none;
                                 root.confirm(Confirmation.none);
@@ -490,6 +487,7 @@ export component AppWindow inherits Window {
                         Button {
                             primary: true;
                             text: I18n.t("common.confirm");
+                            enabled: root.confirmation-open;
                             clicked => { root.confirm-action(root.dialog); }
                         }
                     }

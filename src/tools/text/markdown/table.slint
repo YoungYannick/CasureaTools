@@ -141,6 +141,7 @@ export component MarkdownTableCellView inherits Rectangle {
             if root.editing && !self.has-focus { root.commit(); }
         }
         key-pressed(event) => {
+            if self.preedit-text != "" { return reject; }
             if event.text == Key.Escape {
                 root.cancel();
                 return accept;

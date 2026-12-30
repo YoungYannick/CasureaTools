@@ -21,6 +21,7 @@ export component ShareLogDetailSection inherits Rectangle {
 }
 
 export component ShareLogDetailField inherits VerticalLayout {
+    in property <bool> interactive: true;
     in property <string> label;
     in property <string> value;
     in property <int> tone;
@@ -39,6 +40,7 @@ export component ShareLogDetailField inherits VerticalLayout {
             wrap: word-wrap;
         }
         ValueCell {
+            enabled: root.interactive && root.value != "" && root.value != "—" && root.value != "…";
             horizontal-stretch: 1;
             height: 32px;
             value: root.value;
@@ -65,9 +67,11 @@ export component ShareLogDetailNote inherits Rectangle {
 
 export component ShareLogDetailItem inherits VerticalLayout {
     in property <ShareLogDetailRow> detail;
+    in property <bool> interactive: true;
     spacing: 0px;
     if detail.kind == 0 : ShareLogDetailSection { title: detail.label; }
     if detail.kind == 1 : ShareLogDetailField {
+        interactive: root.interactive;
         label: detail.label;
         value: detail.value;
         tone: detail.tone;
@@ -95,12 +99,14 @@ export component EditableLogFilter inherits Rectangle {
     function close-popup() {
         if (!popup.is-open) { return; }
         root.popup-open = false;
+        picker.focus();
         if (popup-close-timer.running) { popup-close-timer.restart(); } else { popup-close-timer.start(); }
     }
     changed popup-is-open => {
         if (!self.popup-is-open) {
             root.popup-open = false;
             popup-close-timer.stop();
+            picker.focus();
         }
     }
     Field {
@@ -110,7 +116,7 @@ export component EditableLogFilter inherits Rectangle {
         edited(value) => { root.edited(value); }
         accepted(value) => { root.edited(value); }
     }
-    IconButton {
+    picker := IconButton {
         x: parent.width - 32px;
         width: 32px;
         height: 32px;
@@ -129,32 +135,44 @@ export component EditableLogFilter inherits Rectangle {
         width: max(root.width, 132px);
         height: min(root.options.length, 8) * 32px + 8px;
         close-policy: close-on-click-outside;
-        PopupSurface {
-            open: root.popup-open;
-            list := ListView {
-                x: 4px;
-                y: 4px;
-                width: parent.width - 8px;
-                height: parent.height - 8px;
-                content-width: self.visible-width;
-                horizontal-scrollbar-policy: always-off;
-                for option in root.options : Action {
-                    width: list.visible-width;
-                    height: 32px;
-                    label: option == "" ? root.placeholder : option;
-                    selected: root.text == option;
-                    clicked => {
-                        // 关闭弹层会销毁选项组件，先回传选择结果
-                        root.picked(option);
-                        root.popup-open = false;
-                        popup-close-timer.stop();
-                        if (popup.is-open) { popup.close(); }
-                    }
-                    Label {
-                        x: 10px;
-                        width: parent.width - 20px;
-                        text: option == "" ? root.placeholder : option;
-                        color: parent.foreground;
+        forward-focus: popup-keys;
+        popup-keys := FocusScope {
+            private property <bool> active: root.popup-open;
+            changed active => { if self.active { self.focus(); } }
+            focus-on-tab-navigation: false;
+            key-pressed(event) => {
+                if !root.popup-open { return reject; }
+                if event.text == Key.Escape { root.close-popup(); return accept; }
+                return reject;
+            }
+            PopupSurface {
+                open: root.popup-open;
+                list := ListView {
+                    x: 4px;
+                    y: 4px;
+                    width: parent.width - 8px;
+                    height: parent.height - 8px;
+                    content-width: self.visible-width;
+                    horizontal-scrollbar-policy: always-off;
+                    for option in root.options : Action {
+                        width: list.visible-width;
+                        height: 32px;
+                        enabled: root.popup-open;
+                        label: option == "" ? root.placeholder : option;
+                        selected: root.text == option;
+                        clicked => {
+                            // 关闭弹层会销毁选项组件，先回传选择结果
+                            root.picked(option);
+                            root.popup-open = false;
+                            popup-close-timer.stop();
+                            if (popup.is-open) { popup.close(); }
+                        }
+                        Label {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            text: option == "" ? root.placeholder : option;
+                            color: parent.foreground;
+                        }
                     }
                 }
             }

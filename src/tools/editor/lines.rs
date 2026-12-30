@@ -282,20 +282,20 @@ pub(super) fn text_window(
     let total = starts.len().max(1);
     let visible = usize::try_from(visible_lines.max(1)).unwrap_or(1);
     let mut view_first = clamped_line(first_line, total);
-    let mut view_end = view_first.saturating_add(visible).min(total);
+    let mut view_last = view_first.saturating_add(visible).min(total);
     if cursor >= 0 {
         let cursor = clamp_char_start(text, usize::try_from(cursor).unwrap_or_default());
         let cursor_line = line_containing(starts, cursor);
-        if cursor_line < view_first || cursor_line >= view_end {
+        if cursor_line < view_first || cursor_line >= view_last {
             view_first = cursor_line.saturating_sub(visible / 3);
-            view_end = view_first.saturating_add(visible).min(total);
+            view_last = view_first.saturating_add(visible).min(total);
         }
     }
     let view_start = starts[view_first];
-    let view_end = line_end(text, starts, view_end.saturating_sub(1)).min(text.len());
+    let view_end = line_end(text, starts, view_last.saturating_sub(1)).min(text.len());
     let (start, end, first, last) = if view_end.saturating_sub(view_start) <= EDIT_WINDOW_BYTES {
         let mut first = view_first;
-        let mut last = view_end.max(view_first + 1).min(total);
+        let mut last = view_last.max(view_first + 1).min(total);
         loop {
             let mut expanded = false;
             if first > 0
@@ -349,6 +349,7 @@ pub(super) fn text_window(
     };
     EditorWindow {
         text: text[start..end].into(),
+        blocked: start == end && view_start < view_end,
         start: start.min(i32::MAX as usize) as i32,
         end: end.min(i32::MAX as usize) as i32,
         first_line: first.min(i32::MAX as usize) as i32,

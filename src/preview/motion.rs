@@ -14,6 +14,57 @@ fn ctrl_key(app: &AppWindow, text: &str) {
     });
 }
 
+fn closing_overlays(app: &AppWindow) {
+    go(app, "home");
+    open_search(app);
+    key(app, "s");
+    key(app, "z");
+    key(app, Key::Escape);
+    key(app, Key::Return);
+    assert_eq!(
+        app.get_page().id.as_str(),
+        "home",
+        "搜索退场期间 Enter 不能提交已经取消的结果"
+    );
+    open_search(app);
+    key(app, "s");
+    key(app, "z");
+    key(app, Key::Return);
+    assert_eq!(
+        app.get_page().id.as_str(),
+        "settings",
+        "搜索退场期间 Ctrl+K 重开后应恢复输入与结果导航"
+    );
+    frame(app, "search-cancel-reopened-and-chosen", 180);
+
+    app.set_collapsed(true);
+    go(app, "home");
+    snapshot(app, "sidebar-popup-before-cancel");
+    click(app, 28., 110.);
+    key(app, Key::DownArrow);
+    key(app, Key::Escape);
+    key(app, Key::Return);
+    key(app, Key::DownArrow);
+    key(app, Key::Return);
+    assert_eq!(
+        app.get_page().id.as_str(),
+        "timestamp",
+        "侧栏分类退场中用 Enter 重开后应恢复菜单键盘焦点"
+    );
+    go(app, "home");
+    click(app, 28., 110.);
+    key(app, Key::Escape);
+    click(app, 150., 154.);
+    assert_eq!(
+        app.get_page().id.as_str(),
+        "home",
+        "侧栏分类退场期间不能点击旧菜单项导航"
+    );
+    frame(app, "sidebar-popup-cancelled-click", 180);
+    app.set_collapsed(false);
+    snapshot(app, "overlay-keyboard-restored");
+}
+
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     app.set_theme(ThemeMode::Light);
     app.set_pure_black(false);
@@ -55,9 +106,31 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         [0x20, 0x20, 0x20, 0xff],
         "新选中指示条应完整显示"
     );
+    closing_overlays(app);
 
     go(app, "radix");
     let radix = app.global::<Radix>();
+    let from_base = radix.get_from_base();
+    radix.set_from_base(10);
+    snapshot(app, "select-keyboard-before-cancel");
+    click(app, 350., 122.);
+    key(app, Key::DownArrow);
+    key(app, Key::Escape);
+    key(app, Key::Return);
+    assert_eq!(
+        radix.get_from_base(),
+        10,
+        "Esc 后立即按 Enter 应重开下拉框，不能提交退场中的候选项"
+    );
+    key(app, Key::DownArrow);
+    key(app, Key::Return);
+    assert_eq!(
+        radix.get_from_base(),
+        11,
+        "退场中重开的下拉框应重新获得键盘焦点并从当前选项移动"
+    );
+    radix.set_from_base(from_base);
+    settle(jobs);
     radix.set_input("42".into());
     radix.invoke_convert();
     settle(jobs);

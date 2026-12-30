@@ -82,6 +82,7 @@ component Category inherits Rectangle {
     private property <bool> menu-is-open: menu.is-open;
     // 关闭弹窗前先取出选中项，避免继续访问已销毁的菜单行
     function choose(item: NavPage) {
+        if (!root.menu-open) { return; }
         root.menu-open = false;
         menu-close-timer.stop();
         if (menu.is-open) { menu.close(); }
@@ -96,6 +97,7 @@ component Category inherits Rectangle {
     function close-menu() {
         if (!menu.is-open) { return; }
         root.menu-open = false;
+        heading.focus();
         if (menu-close-timer.running) { menu-close-timer.restart(); } else { menu-close-timer.start(); }
     }
     changed menu-is-open => {
@@ -176,11 +178,14 @@ component Category inherits Rectangle {
         close-policy: close-on-click-outside;
         forward-focus: menu-keys;
         menu-keys := FocusScope {
+            private property <bool> active: root.menu-open;
+            changed active => { if self.active { self.focus(); } }
             KeyBinding {
                 keys: @keys(Control + K);
                 activated => { root.close-menu(); root.open-search(); }
             }
             key-pressed(event) => {
+                if (!root.menu-open) { return reject; }
                 if event.text == Key.Escape { root.close-menu(); heading.focus(); return accept; }
                 if event.text == Key.DownArrow || event.text == Key.UpArrow {
                     let count = root.group.pages.length;
@@ -200,6 +205,7 @@ component Category inherits Rectangle {
                 drop-shadow-blur: 16px;
                 drop-shadow-color: Theme.shadow;
                 for item[index] in root.group.pages: NavItem {
+                    enabled: root.menu-open;
                     x: 6px; y: 6px + index * root.row-height;
                     width: parent.width - 12px;
                     icon: item.icon;

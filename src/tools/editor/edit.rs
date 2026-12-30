@@ -106,7 +106,7 @@ pub(super) fn snap_grapheme_boundary(text: &str, offset: usize, forward: bool) -
         }
         previous = index;
     }
-    text.len()
+    if forward { text.len() } else { previous }
 }
 
 pub(super) fn updated_line_starts(

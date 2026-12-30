@@ -620,6 +620,7 @@ export component TrayMenuWindow inherits Window {
                 padding: root.menu-padding;
                 spacing: 0px;
                 for page[index] in root.active-pages : TrayMenuRow {
+                    enabled: root.submenu-open;
                     label: page.label;
                     submenu: page.share;
                     selected: root.focus-column == 1 && root.focus-index == index;
@@ -677,7 +678,7 @@ export component TrayMenuWindow inherits Window {
                 }
                 TrayMenuRow {
                     label: root.share-toggle-label;
-                    enabled: root.share-toggle-enabled;
+                    enabled: root.share-open && root.share-toggle-enabled;
                     selected: root.focus-column == 2 && root.focus-index == 0;
                     clicked => { root.activate("toggle-share"); }
                     hovered(x, y) => { root.update-pointer(2, 0, x, y); }
@@ -685,7 +686,7 @@ export component TrayMenuWindow inherits Window {
                 }
                 TrayMenuRow {
                     label: root.share-home-label;
-                    enabled: root.share-home-enabled;
+                    enabled: root.share-open && root.share-home-enabled;
                     selected: root.focus-column == 2 && root.focus-index == 1;
                     clicked => { root.activate("open-home"); }
                     hovered(x, y) => { root.update-pointer(2, 1, x, y); }

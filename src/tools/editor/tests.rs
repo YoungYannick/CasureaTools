@@ -1,4 +1,6 @@
-use super::edit::{hinted_edit_range, line_starts, splice_text};
+use super::edit::{
+    hinted_edit_range, line_starts, snap_grapheme_boundary, splice_text, text_slice,
+};
 use super::find::find;
 use super::highlight::{inline_keys, key_prefix};
 use super::lines::{
@@ -15,6 +17,19 @@ fn search_uses_utf8_offsets_and_wraps() {
     assert_eq!(find(text, "🐶", 12, false).start, 3);
     assert_eq!(find(text, "🐶", 3, true).start, 8);
     assert_eq!(find(text, "dog", 0, false).start, -1);
+}
+
+#[test]
+fn slices_keep_the_final_grapheme_when_start_is_inside_it() {
+    for ending in ["e\u{301}", "🐶", "👨‍👩‍👧‍👦", "\r\n"] {
+        let text = format!("前{ending}");
+        let start = "前".len();
+        for offset in start + 1..text.len() {
+            assert_eq!(snap_grapheme_boundary(&text, offset, false), start);
+            assert_eq!(snap_grapheme_boundary(&text, offset, true), text.len());
+            assert_eq!(text_slice(&text, offset as i32, text.len() as i32), ending);
+        }
+    }
 }
 
 #[test]
@@ -182,6 +197,43 @@ fn window_never_exceeds_limit_for_a_single_long_line() {
     assert_eq!(window.start, 0);
     assert!(window.end < text.len() as i32);
     assert!(text.is_char_boundary(window.end as usize));
+}
+
+#[test]
+fn multi_line_windows_keep_the_byte_budget_at_every_scroll_position() {
+    let text = format!("{}\r\n", "甲".repeat(99)).repeat(2_000);
+    let starts = line_starts(&text);
+    for first in [0, 1, 100, 1_000, 1_990] {
+        let window = text_window(&text, &starts, first, 10, -1);
+        assert!(!window.text.is_empty());
+        assert!(window.text.len() <= EDIT_WINDOW_BYTES);
+        assert!(window.first_line <= first);
+        assert!(window.last_line >= first + 10);
+        assert_eq!(
+            window.text.as_str(),
+            &text[window.start as usize..window.end as usize]
+        );
+    }
+}
+
+#[test]
+fn oversized_grapheme_is_explicitly_blocked_without_splitting_or_hiding_empty_documents() {
+    let text = format!("a{}", "\u{301}".repeat(EDIT_WINDOW_BYTES / 2));
+    let window = text_window(&text, &line_starts(&text), 0, 10, -1);
+    assert!(window.blocked);
+    assert!(window.text.is_empty());
+    assert_eq!((window.start, window.end), (0, 0));
+
+    let text = format!("a{}", "\u{301}".repeat((EDIT_WINDOW_BYTES - 1) / 2));
+    let window = text_window(&text, &line_starts(&text), 0, 10, -1);
+    assert!(!window.blocked);
+    assert_eq!(window.text.as_str(), text);
+    assert!(window.text.len() <= EDIT_WINDOW_BYTES);
+
+    let window = text_window("", &[0], 0, 10, -1);
+    assert!(!window.blocked);
+    assert!(window.text.is_empty());
+    assert_eq!((window.start, window.end), (0, 0));
 }
 
 #[test]

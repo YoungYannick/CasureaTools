@@ -62,7 +62,7 @@ export component ResultLine inherits Rectangle {
             height: 32px;
             label: I18n.t("common.copy") + " · " + root.label;
             icon: Icons.copy;
-            enabled: root.value != "";
+            enabled: root.value != "" && !root.pending;
             clicked => { if !root.pending { Tools.copy(root.value); } }
         }
     }

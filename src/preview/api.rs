@@ -1,7 +1,7 @@
 use super::helpers::*;
 use crate::services::config::Window;
 use crate::{ApiWorkbench, AppWindow, ThemeMode};
-use slint::platform::{PointerEventButton, WindowEvent};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, Model};
 use std::io::{Read, Write};
 use std::time::Duration;
@@ -14,6 +14,12 @@ fn edit(app: &AppWindow, field: &str, value: &str) {
 
 fn action(app: &AppWindow, name: &str) {
     app.global::<ApiWorkbench>().invoke_action(name.into());
+    slint::platform::update_timers_and_animations();
+}
+
+fn advance(ms: u64) {
+    slint::platform::update_timers_and_animations();
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
     slint::platform::update_timers_and_animations();
 }
 
@@ -224,6 +230,75 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(ui.get_rows().row_data(1).unwrap().name, "Accept");
     assert_eq!(ui.get_rows().row_data(2).unwrap().name, "Accept-Encoding");
     snapshot(app, "api-empty");
+    click(app, 556., 106.);
+    snapshot(app, "api-method-keyboard-open");
+    let method_menu = app.window().take_snapshot().unwrap();
+    key(app, Key::Escape);
+    frame(app, "api-method-keyboard-closed", 250);
+    let method_closed = app.window().take_snapshot().unwrap();
+    assert!(
+        changed_pixels(&method_menu, &method_closed, 470, 126, 600, 360) > 500,
+        "Escape 应关闭方法菜单"
+    );
+    key(app, Key::Space);
+    slint::platform::update_timers_and_animations();
+    key(app, Key::Tab);
+    key(app, Key::Tab);
+    key(app, Key::Escape);
+    advance(60);
+    click(app, 510., 176.);
+    assert_eq!(ui.get_method(), "GET", "退场中的旧方法选项不能再提交");
+    key(app, Key::Space);
+    slint::platform::update_timers_and_animations();
+    key(app, Key::Tab);
+    key(app, Key::Tab);
+    key(app, Key::Return);
+    assert_eq!(
+        ui.get_method(),
+        "POST",
+        "退场中重开应恢复菜单焦点并能重新选择"
+    );
+    edit(app, "method", "GET");
+
+    action(app, "new-folder");
+    snapshot(app, "api-dialog-keyboard-open");
+    let unchanged = (ui.get_method(), ui.get_url(), ui.get_request_name());
+    for _ in 0..12 {
+        key(app, Key::Tab);
+        key(app, "x");
+    }
+    assert_eq!(
+        (ui.get_method(), ui.get_url(), ui.get_request_name()),
+        unchanged,
+        "模态框内 Tab 不应将文字输入到背景请求字段"
+    );
+    key(app, Key::Escape);
+    assert!(ui.get_dialog_kind().is_empty(), "Escape 应取消 API 对话框");
+    let cancelled_input = ui.get_dialog_input();
+    let cancelled_tree = ui.get_tree().row_count();
+    key(app, "x");
+    key(app, Key::Tab);
+    key(app, Key::Return);
+    assert_eq!(
+        ui.get_dialog_input(),
+        cancelled_input,
+        "退场中的对话框不能继续编辑"
+    );
+    assert_eq!(
+        ui.get_tree().row_count(),
+        cancelled_tree,
+        "退场中的对话框不能再确认"
+    );
+    frame(app, "api-dialog-keyboard-closing", 60);
+    action(app, "new-folder");
+    frame(app, "api-dialog-keyboard-reopened", 250);
+    assert!(
+        !ui.get_dialog_kind().is_empty(),
+        "退场期间重开不能被旧卸载关闭"
+    );
+    key(app, Key::Escape);
+    frame(app, "api-dialog-keyboard-closed", 250);
+    assert!(ui.get_dialog_kind().is_empty());
 
     edit(app, "request-view", "0");
     ui.invoke_row_add();
@@ -438,8 +513,39 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "api-folder-expanded");
     right_click(app, 300., 204.);
     snapshot(app, "api-context-menu");
+    key(app, Key::Escape);
+    advance(60);
+    click(app, 350., 227.);
+    assert!(
+        ui.get_dialog_kind().is_empty(),
+        "退场中的对象菜单不能再重命名"
+    );
+    key(app, Key::Space);
+    key(app, Key::Escape);
+    advance(250);
+    right_click(app, 300., 204.);
+    advance(250);
     click(app, 350., 259.);
     snapshot(app, "api-move-menu");
+    key(app, Key::Escape);
+    advance(60);
+    click(app, 370., 225.);
+    assert_eq!(
+        ui.get_tree()
+            .row_data(2)
+            .unwrap()
+            .children
+            .row_data(0)
+            .unwrap()
+            .id,
+        request_id,
+        "退场中的移动菜单不能再移动请求"
+    );
+    advance(250);
+    right_click(app, 300., 204.);
+    advance(250);
+    click(app, 350., 259.);
+    advance(250);
     click(app, 370., 225.);
     assert_eq!(
         ui.get_tree()

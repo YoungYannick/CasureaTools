@@ -47,6 +47,11 @@ export component ProcessConfirmation inherits Rectangle {
         close-policy: no-auto-close;
         forward-focus: confirm-keys;
         confirm-keys := FocusScope {
+            focus-on-tab-navigation: false;
+            forward-focus: cancel;
+            private property <bool> active: root.confirm-open;
+            changed active => { if self.active { cancel.focus(); } }
+            capture-key-pressed(event) => { if !root.confirm-open { return accept; } return reject; }
             key-pressed(event) => { if event.text == Key.Escape { root.close-confirm(); return accept; } return reject; }
             Rectangle {
                 background: Theme.overlay;
@@ -73,10 +78,10 @@ export component ProcessConfirmation inherits Rectangle {
                         Text { text: I18n.t("port.impact"); color: Theme.ink; wrap: word-wrap; }
                         HorizontalLayout {
                             height: 30px; alignment: end; spacing: 10px;
-                            Button { text: I18n.t("common.cancel"); clicked => { root.close-confirm(); } }
+                            cancel := Button { text: I18n.t("common.cancel"); enabled: root.confirm-open; clicked => { root.close-confirm(); } }
                             Button {
-                                text: I18n.t("port.end"); primary: true; enabled: root.enabled;
-                                clicked => { root.close-confirm(); root.confirmed(); }
+                                text: I18n.t("port.end"); primary: true; enabled: root.confirm-open && root.enabled;
+                                clicked => { if root.confirm-open && root.enabled { root.close-confirm(); root.confirmed(); } }
                             }
                         }
                     }

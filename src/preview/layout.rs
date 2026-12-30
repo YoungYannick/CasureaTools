@@ -976,4 +976,56 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     api(app);
     file_share(app);
     open_port(app);
+
+    // 全页基础图之外，用复杂页面交叉补足繁中、纯黑与紧凑英文布局
+    for (locale, theme, pure_black, width, height, appearance) in [
+        (
+            "zh-TW",
+            ThemeMode::Dark,
+            true,
+            Window::MIN_WIDTH,
+            Window::MIN_HEIGHT,
+            "black",
+        ),
+        (
+            "en-US",
+            ThemeMode::Light,
+            false,
+            Window::MIN_WIDTH,
+            Window::MIN_HEIGHT,
+            "light",
+        ),
+        (
+            "zh-CN",
+            ThemeMode::Dark,
+            false,
+            Window::DEFAULT_WIDTH,
+            Window::DEFAULT_HEIGHT,
+            "dark",
+        ),
+    ] {
+        let index = (0..app.get_languages().row_count())
+            .find(|index| language(app, *index as i32) == locale)
+            .expect("代表布局的内置语言应存在");
+        language(app, index as i32);
+        app.set_theme(theme);
+        app.set_pure_black(pure_black);
+        app.window()
+            .set_size(LogicalSize::new(width as f32, height as f32));
+        for page in ["api", "file_share", "markdown", "strings"] {
+            go(app, page);
+            if page == "markdown" {
+                super::markdown::populate_markdown_preview(app, jobs, locale == "en-US");
+            }
+            if page == "file_share" {
+                slint::platform::update_timers_and_animations();
+                super::file_share::populate_file_share_preview(app, locale == "en-US");
+            }
+            snapshot(
+                app,
+                &format!("layout-review-{page}-{locale}-{appearance}-{width}x{height}"),
+            );
+        }
+    }
+    language(app, 0);
 }

@@ -219,6 +219,107 @@ fn statistics_and_distribution(app: &AppWindow, jobs: &crate::tools::Jobs) {
     click(app, width - 43., 25.);
 }
 
+fn large_editor_guards(app: &AppWindow, jobs: &crate::tools::Jobs) {
+    let ui = app.global::<Strings>();
+    ui.set_category(0);
+    ui.set_operation(2);
+    ui.set_scope(0);
+    let source = format!("prefix target suffix\r\n{}", "line\n".repeat(4200));
+    send(app, &source, jobs);
+    focus_original(app);
+    modifiers(app, Key::Home, false);
+    for _ in 0..7 {
+        key(app, Key::RightArrow);
+    }
+    select_right(app, 6);
+    key(app, Key::Backspace);
+    assert_eq!(
+        (ui.get_anchor(), ui.get_cursor()),
+        (7, 7),
+        "删除大文本选区后光标应留在选区起点"
+    );
+    key(app, "Z");
+    settle(jobs);
+    assert_eq!(ui.get_source().as_str(), source.replacen("target", "Z", 1));
+    assert_eq!((ui.get_anchor(), ui.get_cursor()), (8, 8));
+    modifiers(app, "z", false);
+    assert_eq!(ui.get_source().as_str(), source.replacen("target", "", 1));
+    modifiers(app, "y", false);
+    assert_eq!(ui.get_source().as_str(), source.replacen("target", "Z", 1));
+    modifiers(app, Key::End, false);
+    key(app, "tail");
+    assert_eq!(
+        ui.get_source().as_str(),
+        format!("{}tail", source.replacen("target", "Z", 1)),
+        "片段末尾输入不能被光标回调重装的旧文本覆盖"
+    );
+    modifiers(app, "z", false);
+    settle(jobs);
+    assert_eq!(ui.get_source().as_str(), source.replacen("target", "Z", 1));
+    snapshot(app, "editor-large-selection-deleted");
+
+    let expected = ui.get_output();
+    let copied = Rc::new(RefCell::new(SharedString::default()));
+    app.global::<Tools>().on_copy({
+        let copied = copied.clone();
+        move |text| *copied.borrow_mut() = text
+    });
+    click(app, editor_panes(app)[1].start + 85., 150.);
+    modifiers(app, "a", false);
+    for key_value in [Key::Backspace, Key::Delete] {
+        key(app, key_value);
+    }
+    for letter in ["x", "z", "y"] {
+        modifiers(app, letter, false);
+    }
+    modifiers(app, "a", false);
+    modifiers(app, "c", false);
+    assert_eq!(
+        *copied.borrow(),
+        expected,
+        "大文本只读结果不能被删除、剪切或撤销改写"
+    );
+    *copied.borrow_mut() = SharedString::default();
+    ui.set_ready(false);
+    slint::platform::update_timers_and_animations();
+    modifiers(app, "c", false);
+    modifiers(app, "x", false);
+    assert!(
+        copied.borrow().is_empty(),
+        "大文本待更新结果不能绕过处理中复制限制"
+    );
+    ui.set_ready(true);
+    let oversized_grapheme = format!("a{}", "\u{301}".repeat(40_000));
+    send(app, &oversized_grapheme, jobs);
+    focus_original(app);
+    key(app, "blocked");
+    assert_eq!(
+        ui.get_source().as_str(),
+        oversized_grapheme,
+        "超长字素保留全文并禁止局部编辑"
+    );
+    snapshot(app, "editor-oversized-grapheme-blocked");
+    modifiers(app, "a", false);
+    modifiers(app, "c", false);
+    assert_eq!(
+        copied.borrow().as_str(),
+        oversized_grapheme,
+        "超长字素仍可复制全文"
+    );
+    key(app, Key::Backspace);
+    key(app, "recovered");
+    settle(jobs);
+    assert_eq!(
+        ui.get_source(),
+        "recovered",
+        "超长字素全选清空后应恢复普通编辑"
+    );
+    let weak = app.as_weak();
+    app.global::<Tools>()
+        .on_copy(move |text| weak.unwrap().invoke_copy(text));
+    send(app, "last", jobs);
+}
+
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let entry = app.get_page();
     let size = app.window().size();
@@ -244,6 +345,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "strings-initial");
     transaction(app, jobs);
     ranges_and_stale(app, jobs);
+    large_editor_guards(app, jobs);
     statistics_and_distribution(app, jobs);
     for (width, height, dimensions) in [
         (Window::DEFAULT_WIDTH, Window::DEFAULT_HEIGHT, "default"),

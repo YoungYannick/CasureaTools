@@ -6,6 +6,7 @@ import { Icons, Icon } from "icons.slint";
 import { NavItem } from "sidebar.slint";
 
 export component SearchOverlay inherits Rectangle {
+    in property <bool> active: true;
     in property <[NavPage]> results;
     in property <int> reset-revision;
     in property <float> progress;
@@ -32,14 +33,14 @@ export component SearchOverlay inherits Rectangle {
         editor.text = "";
         editor.focus();
     }
-    TouchArea { clicked => { root.dismiss(); } }
+    TouchArea { enabled: root.active; clicked => { root.dismiss(); } }
     function activate() {
-        if (root.current >= 0 && root.current < root.results.length) {
+        if (root.active && root.current >= 0 && root.current < root.results.length) {
             root.navigate(root.results[root.current]);
         }
     }
     function move-selection(step: int) {
-        if root.results.length > 0 {
+        if root.active && root.results.length > 0 {
             root.current = mod(root.current + step + root.results.length, root.results.length);
             let top = root.current * root.row-height;
             matches.content-y = clamp(matches.content-y, -top, matches.visible-height - top - root.row-height);
@@ -70,6 +71,7 @@ export component SearchOverlay inherits Rectangle {
             }
             capture-key-pressed(event) => {
                 if (editor.preedit-text != "") { return reject; }
+                if (!root.active) { return reject; }
                 if (event.text == Key.Escape) { root.dismiss(); return accept; }
                 if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
                     root.move-selection(event.text == Key.DownArrow ? 1 : -1);
@@ -93,6 +95,7 @@ export component SearchOverlay inherits Rectangle {
                 accessible-label: I18n.t("nav.search");
                 font-size: Theme.type-heading;
                 single-line: true;
+                read-only: !root.active;
                 vertical-alignment: center;
                 edited => { root.current = 0; matches.content-y = 0px; root.query(self.text); }
                 accepted => { root.activate(); }
@@ -106,6 +109,7 @@ export component SearchOverlay inherits Rectangle {
             icon: Icons.close;
             label: I18n.t("search.close");
             keyboard: false;
+            enabled: root.active;
             clicked => { root.dismiss(); }
         }
         Rectangle { y: 51px; height: 1px; background: Theme.divider; }
@@ -126,6 +130,7 @@ export component SearchOverlay inherits Rectangle {
             content-width: self.visible-width;
             horizontal-scrollbar-policy: always-off;
             for item[index] in root.results : NavItem {
+                enabled: root.active;
                 x: 0;
                 y: index * root.row-height + 2px;
                 width: matches.visible-width;
