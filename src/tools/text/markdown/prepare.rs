@@ -1,6 +1,6 @@
 use super::images::{LoadedImage, load_images, slint_image};
 use super::{MAX_IMAGES, Session};
-use crate::services::markdown::parser;
+use crate::services::markdown::{index_ansi_lines, parser};
 use crate::tools::model;
 use crate::{
     AppWindow, MarkdownBlock, MarkdownRun, MarkdownTabItem, MarkdownTableCell, MarkdownTool,
@@ -115,7 +115,11 @@ fn color(value: Option<[u8; 3]>) -> Color {
     })
 }
 
-pub(super) fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
+pub(super) fn prepare(
+    rendered: parser::Rendered,
+    session: &Session,
+    cancelled: impl Fn() -> bool,
+) -> Prepared {
     let mut source_blocks = rendered.blocks;
     let mut jobs = Vec::new();
     let mut cell_outcomes = HashMap::<(usize, usize), ImageOutcome>::new();
@@ -170,7 +174,7 @@ pub(super) fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared
 
     let runtime = tokio::runtime::Handle::try_current().ok();
     let mut loaded = (0..source_blocks.len()).map(|_| None).collect::<Vec<_>>();
-    let outcomes = load_images(session, &jobs, runtime.as_ref());
+    let outcomes = load_images(session, &jobs, runtime.as_ref(), cancelled);
     for (job, outcome) in jobs.into_iter().zip(outcomes) {
         if let ImageOutcome::Failed(reason) = &outcome {
             image_failures.push(*reason);
@@ -205,11 +209,8 @@ pub(super) fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared
         let line_start = ansi_line_starts.len() as i32;
         let spans = block.take_ansi();
         if block.kind_type() == parser::BlockType::Ansi {
-            ansi_line_starts.push(runs.len() as i32);
+            index_ansi_lines(&mut ansi_line_starts, run_start, &spans);
             for span in &spans {
-                if span.text.contains('\n') {
-                    ansi_line_starts.push(runs.len() as i32);
-                }
                 runs.push(PreparedRun {
                     text: span.text.clone(),
                     foreground: span.foreground,
@@ -224,7 +225,6 @@ pub(super) fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared
                     overline: span.overline,
                 });
             }
-            ansi_line_starts.push(runs.len() as i32);
         }
         let line_count = (ansi_line_starts.len() as i32 - line_start).saturating_sub(1);
         let run_count = spans.len() as i32;

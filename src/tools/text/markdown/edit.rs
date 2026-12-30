@@ -3,6 +3,14 @@ use crate::services::markdown::{parser, table};
 use crate::tools::tr;
 use crate::{AppWindow, MarkdownEdit};
 
+fn document_newlines(text: &str, snippet: String) -> String {
+    if text.contains("\r\n") {
+        snippet.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        snippet
+    }
+}
+
 pub(super) fn syntax_replacement(
     app: &AppWindow,
     text: &str,
@@ -85,6 +93,7 @@ pub(super) fn syntax_replacement(
                 tr(app, "markdown.insert_tab_two"),
                 placeholder
             );
+            let snippet = document_newlines(text, snippet);
             if let Some(insertion) = parser::tabs_insertion(text, start, end, &snippet) {
                 return MarkdownEdit {
                     start: insertion.start as i32,
@@ -99,6 +108,7 @@ pub(super) fn syntax_replacement(
         20 => format!("```ansi\n\\x1b[1;32m{}\\x1b[0m\n```", placeholder()),
         _ => String::new(),
     };
+    let replacement = document_newlines(text, replacement);
     let cursor = start + replacement.len();
     MarkdownEdit {
         start: start as i32,
@@ -233,7 +243,7 @@ pub(super) fn table_insertion(
         .floor_char_boundary((end.max(0) as usize).min(text.len()))
         .min(text.len());
     let (start, end) = (start.min(end), start.max(end));
-    let replacement = lines.join("\n");
+    let replacement = document_newlines(text, lines.join("\n"));
     if start == end {
         return separated_insertion(text, start, replacement);
     }
@@ -288,20 +298,13 @@ pub(super) fn toggle_task_edit(text: &str, start: i32, end: i32, checked: bool) 
     {
         return invalid_edit("tool.invalid");
     }
-    let line_start = text[..start].rfind('\n').map_or(0, |index| index + 1);
-    let line_end = text[start..]
-        .find('\n')
-        .map_or(text.len(), |offset| start + offset);
-    let line = &text[line_start..line_end];
-    let marker = if checked {
-        line.find("[x]").or_else(|| line.find("[X]"))
-    } else {
-        line.find("[ ]")
-    };
-    let Some(marker) = marker else {
+    let marker = text[start..end].get(..3);
+    if !matches!(
+        (checked, marker),
+        (true, Some("[x]" | "[X]")) | (false, Some("[ ]"))
+    ) {
         return invalid_edit("tool.invalid");
-    };
-    let start = line_start + marker;
+    }
     let end = start + 3;
     MarkdownEdit {
         start: start as i32,

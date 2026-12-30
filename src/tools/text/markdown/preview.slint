@@ -1,7 +1,7 @@
 import { ScrollView } from "../../../ui/scroll.slint";
 import { Action, Button, Label, PopupSurface, Surface } from "../../../ui/controls.slint";
 import { Chevron, Icon, Icons } from "../../../ui/icons.slint";
-import { MarkdownBlock, MarkdownTabItem } from "../../../ui/markdown.slint";
+import { MarkdownBlock, MarkdownCheck, MarkdownCode, MarkdownCodeMeasure, MarkdownTabItem } from "../../../ui/markdown.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { AnsiLine, InlineText } from "inline.slint";
 import { MarkdownTool } from "model.slint";
@@ -82,6 +82,7 @@ export component PreviewBlock inherits Rectangle {
         if (menu.is-open) { menu.close(); }
     }
     function open-menu(x: length, y: length, row: int, column: int) {
+        if !MarkdownTool.preview-current { return; }
         root.menu-x = x - root.absolute-position.x;
         root.menu-y = y - root.absolute-position.y;
         root.menu-row = row;
@@ -103,7 +104,7 @@ export component PreviewBlock inherits Rectangle {
         }
     }
     function begin-edit(defer: bool) {
-        if root.block.raw == "" { return; }
+        if !MarkdownTool.preview-current || root.block.raw == "" { return; }
         root.draft = root.block.raw;
         root.editing = true;
         if defer {
@@ -207,22 +208,7 @@ export component PreviewBlock inherits Rectangle {
         text: root.block.marker;
         font-size: Theme.type-body;
     }
-    code-measure := VerticalLayout {
-        visible: false;
-        width: max(1px, root.content-width - 16px);
-        padding: 8px;
-        spacing: 4px;
-        if root.block.language != "": Text {
-            text: root.block.language;
-            font-size: Theme.type-caption;
-            color: Theme.muted;
-        }
-        Text {
-            text: root.block.kind == 2 ? root.block.text : "";
-            font-family: "Consolas";
-            font-size: Theme.type-value;
-        }
-    }
+    code-measure := MarkdownCodeMeasure { block: root.block; width: root.content-width; }
     table-measure := VerticalLayout {
         visible: false;
         width: max(1px, root.table-column-width * root.table-columns);
@@ -270,6 +256,11 @@ export component PreviewBlock inherits Rectangle {
         if root.block.anchor != "" && root.block.anchor == root.target {
             root.jumped(root.y);
         }
+    }
+    private property <int> revision: MarkdownTool.revision;
+    changed revision => {
+        if root.editing { root.cancel-edit(); }
+        if root.popup-open { root.close-menu-now(); }
     }
     changed block => {
         if !root.editing { root.draft = root.block.raw; }
@@ -369,39 +360,12 @@ export component PreviewBlock inherits Rectangle {
             : root.block.align == 2 ? right : left;
         link-clicked(url) => { MarkdownTool.follow-link(url); }
     }
-    if root.block.kind == 2: Rectangle {
+    if root.block.kind == 2: MarkdownCode {
+        block: root.block;
         x: root.marker-x;
         y: root.group-top;
-        width: max(1px, parent.width - self.x);
+        width: root.content-width;
         height: root.content-height;
-        background: Theme.card;
-        border-width: 1px;
-        border-color: Theme.divider;
-        border-radius: 4px;
-        code-layout := VerticalLayout {
-            padding: 8px;
-            spacing: 4px;
-            if root.block.language != "": Text {
-                text: root.block.language;
-                font-size: Theme.type-caption;
-                color: Theme.muted;
-            }
-            code-scroll := ScrollView {
-                horizontal-scrollbar-policy: as-needed;
-                vertical-scrollbar-policy: always-off;
-                content-width: max(self.visible-width, code.preferred-width);
-                content-height: code.preferred-height;
-                height: code.preferred-height + 12px;
-                code := Text {
-                    text: root.block.text;
-                    color: Theme.body;
-                    font-family: "Consolas";
-                    font-size: Theme.type-value;
-                    width: code-scroll.content-width;
-                    height: self.preferred-height;
-                }
-            }
-        }
     }
     if root.block.kind == 6: table-scroll := ScrollView {
         x: root.marker-x;
@@ -717,28 +681,7 @@ export component PreviewBlock inherits Rectangle {
                 -1
             );
         }
-        checkbox := Rectangle {
-            x: 1px;
-            y: 3px;
-            width: 11px;
-            height: 11px;
-            border-width: 1px;
-            border-color: Theme.secondary;
-            border-radius: 1px;
-            if root.block.checked: Path {
-                x: 1px;
-                y: 1px;
-                width: 9px;
-                height: 9px;
-                fill: transparent;
-                stroke: Theme.ink;
-                stroke-width: 1.2px;
-                fit: preserve;
-                MoveTo { x: 1; y: 4; }
-                LineTo { x: 3.5; y: 7; }
-                LineTo { x: 8; y: 1; }
-            }
-        }
+        MarkdownCheck { x: 1px; y: 3px; checked: root.block.checked; }
     }
     edit-shell := Rectangle {
         visible: root.editing || root.edit-progress > 0;

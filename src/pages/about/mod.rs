@@ -1,4 +1,5 @@
 use crate::services::markdown::parser::{self, ViewState};
+use crate::services::markdown::{index_ansi_lines, local_anchor};
 use crate::{
     AboutMarkdown, AppWindow, MarkdownBlock, MarkdownRun, MarkdownTabItem, MarkdownTableCell,
 };
@@ -86,16 +87,13 @@ fn prepare(source: &str, images: &[(&str, &[u8])], state: &ViewState) -> Prepare
     let mut blocks = Vec::with_capacity(rendered.blocks.len());
     for mut block in rendered.blocks {
         let line_start = ansi_line_starts.len() as i32;
+        let run_start = runs.len() as i32;
         let spans = block.take_ansi();
         if block.kind_type() == parser::BlockType::Ansi {
-            ansi_line_starts.push(runs.len() as i32);
+            index_ansi_lines(&mut ansi_line_starts, run_start, &spans);
             for span in &spans {
-                if span.text.contains('\n') {
-                    ansi_line_starts.push(runs.len() as i32);
-                }
                 push_run(&mut runs, span);
             }
-            ansi_line_starts.push(runs.len() as i32);
         }
         let table = block.take_table();
         let table_cell_start = table_cells.len() as i32;
@@ -195,8 +193,8 @@ fn prepare(source: &str, images: &[(&str, &[u8])], state: &ViewState) -> Prepare
             image_max_width,
             image_max_height,
             image_max_width_percent,
-            run_start: 0,
-            run_count: 0,
+            run_start,
+            run_count: runs.len() as i32 - run_start,
             line_start,
             line_count: (ansi_line_starts.len() as i32 - line_start).saturating_sub(1),
             table_cell_start,
@@ -253,21 +251,13 @@ pub(crate) fn preview(app: &AppWindow, source: Option<&str>) {
     refresh_source(app, source.unwrap_or(CHANGELOG), &ViewState::default());
 }
 
-fn local_anchor(url: &str) -> Option<SharedString> {
-    let anchor = url.strip_prefix('#')?;
-    let anchor = percent_encoding::percent_decode_str(anchor)
-        .decode_utf8()
-        .ok()?;
-    Some(anchor.as_ref().into())
-}
-
 pub(crate) fn install(app: &AppWindow) {
     let state = Rc::new(RefCell::new(ViewState::default()));
     refresh(app, &state);
     let markdown = app.global::<AboutMarkdown>();
     markdown.on_open_link(|url| {
         if let Some(anchor) = local_anchor(&url) {
-            return anchor;
+            return anchor.into();
         }
         let scheme = url.split(':').next().unwrap_or_default();
         if ["https", "http", "mailto"]
@@ -374,6 +364,7 @@ mod tests {
             .find(|block| block.kind == parser::BlockType::Ansi.id())
             .unwrap();
         assert!(ansi.line_count > 0);
+        assert!(ansi.run_count > 0);
         assert!(prepared.runs.iter().any(|run| run.has_foreground));
     }
 }

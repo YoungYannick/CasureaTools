@@ -2,9 +2,13 @@ use super::edit::{separated_insertion, table_size, toggle_task_edit};
 use super::images::{
     LoadedImage, decode_image, load_image, remote_url, safe_components, same_origin,
 };
-use super::prepare::{ImageOutcome, prepare};
+use super::prepare::{ImageOutcome, Prepared};
 use super::{Session, local_anchor};
 use crate::services::markdown::parser;
+
+fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
+    super::prepare::prepare(rendered, session, || false)
+}
 
 #[test]
 fn relative_resources_reject_absolute_traversal_and_encoded_separators() {
@@ -22,6 +26,70 @@ fn relative_resources_reject_absolute_traversal_and_encoded_separators() {
     ] {
         assert!(safe_components(invalid).is_none(), "{invalid}");
     }
+}
+
+#[test]
+fn remote_redirect_requires_permission_before_contacting_the_second_origin() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[expect(deprecated, reason = "与应用共用 ring 提供程序")]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let listen = || runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let origin = listen();
+    let destination = listen();
+    let source = format!("http://{}/start", origin.local_addr().unwrap());
+    let target = format!("http://{}/image", destination.local_addr().unwrap());
+    let redirect = format!(
+        "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let server = runtime.spawn(async move {
+        let oversized = "HTTP/1.1 200 OK\r\nContent-Length: 8388609\r\nConnection: close\r\n\r\n";
+        for (listener, response) in [
+            (&origin, redirect.as_str()),
+            (&origin, redirect.as_str()),
+            (&destination, oversized),
+        ] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 1024];
+            let mut used = 0;
+            while !request[..used].ends_with(b"\r\n\r\n") {
+                let count = stream.read(&mut request[used..]).await.unwrap();
+                assert!(count > 0);
+                used += count;
+            }
+            assert_eq!(&request[..4], b"GET ");
+            stream.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    let mut session = Session::default();
+    let load = |session: &Session| load_image(session, &source, Some(runtime.handle()));
+    assert!(matches!(load(&session), ImageOutcome::Blocked(url) if url == source));
+    session.remote_allowed.insert(source.clone());
+    assert!(matches!(load(&session), ImageOutcome::Blocked(url) if url == target));
+    session.remote_allowed.insert(target);
+    assert!(matches!(
+        load(&session),
+        ImageOutcome::Failed("markdown.image_size")
+    ));
+    runtime.block_on(server).unwrap();
+}
+
+#[test]
+fn cancelled_preview_stops_before_the_next_image_pair() {
+    let rendered = parser::parse(
+        "![a](a.png)\n\n![b](b.png)\n\n![c](c.png)",
+        false,
+        false,
+        &Default::default(),
+    )
+    .unwrap();
+    let checks = std::cell::Cell::new(0);
+    let result = super::prepare::prepare(rendered, &Session::default(), || {
+        checks.replace(checks.get() + 1) > 0
+    });
+    assert_eq!(result.image_failures, ["markdown.image_no_base"; 2]);
 }
 
 #[test]
@@ -140,6 +208,16 @@ fn svg_images_decode_to_static_rgba_pixels() {
 
 #[test]
 fn task_toggle_edits_only_the_checkbox_marker() {
+    let repeated = "- [X] 原样保留 [x]";
+    assert_eq!(
+        toggle_task_edit(repeated, 2, repeated.len() as i32, true).start,
+        2
+    );
+    assert_eq!(toggle_task_edit(repeated, 2, 4, true).start, -1);
+    assert_eq!(
+        toggle_task_edit(repeated, 6, repeated.len() as i32, true).start,
+        -1
+    );
     let unchecked = "- [ ] 未完成\n";
     let edit = toggle_task_edit(unchecked, 2, unchecked.len() as i32 - 1, false);
     assert_eq!(

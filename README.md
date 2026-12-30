@@ -467,7 +467,7 @@ CasureaTools/
 │   │   │   │   └── page.slint      文本对比页面
 │   │   │   ├── markdown/
 │   │   │   │   ├── edit.rs         Markdown 语法替换、表格与任务编辑
-│   │   │   │   ├── export.rs       Markdown 导出与保存路径处理
+│   │   │   │   ├── export.rs       Markdown 文件导入、图片目录授权与导出
 │   │   │   │   ├── images.rs       图片缓存、远程抓取与本地读取
 │   │   │   │   ├── inline.slint    行内文本与 ANSI 行组件
 │   │   │   │   ├── mod.rs          会话、预览任务与编辑回调
@@ -504,7 +504,7 @@ CasureaTools/
 │   │   ├── editor.slint            文本编辑器、行号和查找栏
 │   │   ├── hotkey.slint            全局快捷键显示与录制入口
 │   │   ├── icons.slint             系统图标字形与二维码路径图标
-│   │   ├── markdown.slint          公共 Markdown 显示模型与只读排版
+│   │   ├── markdown.slint          Markdown 显示模型、共用代码块与任务标记、只读排版
 │   │   ├── models.slint            界面数据类型
 │   │   ├── safe_triangle.slint     菜单安全三角与悬停停留判定
 │   │   ├── scroll.slint            公共窄滚动条与保留虚拟化的滚动容器

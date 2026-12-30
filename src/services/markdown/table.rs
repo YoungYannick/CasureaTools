@@ -1,3 +1,5 @@
+use super::parser::{MAX_TABLE_CELLS, MAX_TABLE_COLUMNS};
+
 pub(crate) struct Edit {
     pub start: usize,
     pub end: usize,
@@ -39,11 +41,15 @@ pub(crate) fn edit(
 ) -> Option<Edit> {
     let mut parsed = parse(source, start, end)?;
     let columns = parsed.delimiter.cells.len();
+    let rows = parsed.rows.len() + 1;
     if row > parsed.rows.len() || column >= columns {
         return None;
     }
     match action {
         0 | 1 => {
+            if columns >= MAX_TABLE_COLUMNS || rows * (columns + 1) > MAX_TABLE_CELLS {
+                return None;
+            }
             let at = column + usize::from(action == 1);
             parsed.header.cells.insert(at, String::new());
             parsed.delimiter.cells.insert(at, "---".to_owned());
@@ -62,7 +68,7 @@ pub(crate) fn edit(
             }
         }
         3 | 4 => {
-            if parsed.rows.len() + 1 >= 16_384 {
+            if (rows + 1) * columns > MAX_TABLE_CELLS {
                 return None;
             }
             let blank = || vec![String::new(); columns];
@@ -123,7 +129,11 @@ fn parse(source: &str, start: usize, end: usize) -> Option<Parsed> {
         .map(|line| row(line))
         .collect::<Option<Vec<_>>>()?;
     let columns = parsed[1].cells.len();
-    if columns == 0 || parsed[1].cells.iter().any(|cell| !delimiter(cell)) {
+    if !(1..=MAX_TABLE_COLUMNS).contains(&columns)
+        || (parsed.len() - 1) * columns > MAX_TABLE_CELLS
+        || parsed.iter().any(|row| row.cells.len() > columns)
+        || parsed[1].cells.iter().any(|cell| !delimiter(cell))
+    {
         return None;
     }
     let mut header = parsed[0].clone();
@@ -154,6 +164,7 @@ fn parse(source: &str, start: usize, end: usize) -> Option<Parsed> {
 
 fn row(line: &str) -> Option<Row> {
     let (prefix, rest) = split_prefix(line);
+    let rest = rest.trim_end();
     let leading = rest.starts_with('|');
     let body = if leading { &rest[1..] } else { rest };
     let trailing = rest
@@ -279,11 +290,11 @@ fn render(parsed: &Parsed) -> String {
 
 fn render_row(output: &mut String, row: &Row) {
     output.push_str(&row.prefix);
-    if row.leading {
+    if row.leading || row.cells.len() == 1 || row.cells[0].is_empty() {
         output.push_str("| ");
     }
     output.push_str(&row.cells.join(" | "));
-    if row.trailing {
+    if row.trailing || row.cells.len() == 1 || row.cells.last().is_some_and(String::is_empty) {
         output.push_str(" |");
     }
 }
@@ -321,12 +332,37 @@ mod tests {
         let source = "A | B\r\n--- | ---:\r\n1 | 2\r\n";
         assert_eq!(
             apply(source, 1, 1, 1, ""),
-            "A | B | \r\n--- | ---: | ---\r\n1 | 2 | \r\n"
+            "A | B |  |\r\n--- | ---: | ---\r\n1 | 2 |  |\r\n"
         );
         assert_eq!(
             apply(source, 1, 0, 6, "left | right\nnext"),
             "A | B\r\n--- | ---:\r\nleft \\| right next | 2\r\n"
         );
+    }
+
+    #[test]
+    fn edited_tables_keep_empty_edges_and_single_columns_parseable() {
+        let padded = "| A | B |  \n| --- | --- |  \n| 1 | 2 |  \n";
+        assert_eq!(apply(padded, 0, 0, 2, ""), "| B |\n| --- |\n| 2 |\n");
+        let source = "A | B\n--- | ---\n1 | 2\n";
+        for (column, action, columns) in [(0, 0, 3), (1, 1, 3), (0, 2, 1), (1, 2, 1)] {
+            let updated = apply(source, 0, column, action, "");
+            let rendered =
+                super::super::parser::parse(&updated, false, false, &Default::default()).unwrap();
+            let mut blocks = rendered.blocks;
+            assert_eq!(blocks[0].take_table().columns, columns);
+        }
+    }
+
+    #[test]
+    fn edits_stay_within_render_limits_and_never_truncate_extra_cells() {
+        let row = format!("|{}\n", " A |".repeat(64));
+        let header = format!("{row}|{}\n", " --- |".repeat(64));
+        assert!(edit(&header, 0, header.len(), 0, 0, 1, "").is_none());
+        let full = header + &row.repeat(255);
+        assert!(edit(&full, 0, full.len(), 0, 0, 4, "").is_none());
+        let extra = "A | B\n--- | ---\n1 | 2 | 3\n";
+        assert!(edit(extra, 0, extra.len(), 0, 0, 6, "new").is_none());
     }
 
     #[test]

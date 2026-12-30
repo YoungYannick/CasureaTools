@@ -41,6 +41,7 @@ export component MarkdownPage inherits Rectangle {
     private property <int> table-end;
     private property <bool> table-editor;
     private property <int> table-request;
+    private property <int> table-revision;
     private property <string> table-rows-text: "3";
     private property <string> table-columns-text: "3";
     private property <string> table-error;
@@ -65,6 +66,7 @@ export component MarkdownPage inherits Rectangle {
         }
     }
     function apply-table(start: int, end: int, row: int, column: int, action: int, value: string) {
+        if !MarkdownTool.preview-current { return; }
         let edit = MarkdownTool.edit-table(start, end, row, column, action, value);
         if edit.start >= 0 {
             source.replace-preview(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
@@ -73,6 +75,7 @@ export component MarkdownPage inherits Rectangle {
         }
     }
     function insert-preview(position: int, kind: int) {
+        if !MarkdownTool.preview-current { return; }
         let edit = MarkdownTool.insert-at(position, kind);
         if edit.start >= 0 {
             source.replace-preview(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
@@ -127,6 +130,8 @@ export component MarkdownPage inherits Rectangle {
         }
     }
     function open-table(start: int, end: int, editor: bool) {
+        if !editor && !MarkdownTool.preview-current { return; }
+        root.table-revision = MarkdownTool.revision;
         root.table-start = start;
         root.table-end = end;
         root.table-editor = editor;
@@ -138,6 +143,7 @@ export component MarkdownPage inherits Rectangle {
     }
     function confirm-table() {
         if !root.table-open { return; }
+        if root.table-revision != MarkdownTool.revision { root.close-table(); return; }
         let edit = MarkdownTool.create-table(
             root.table-start,
             root.table-end,
@@ -156,6 +162,7 @@ export component MarkdownPage inherits Rectangle {
         }
     }
     function replace-block(start: int, end: int, replacement: string) {
+        if !MarkdownTool.preview-current { return; }
         source.replace-preview(
             start,
             end,
@@ -165,6 +172,7 @@ export component MarkdownPage inherits Rectangle {
         );
     }
     function toggle-task(start: int, end: int, checked: bool) {
+        if !MarkdownTool.preview-current { return; }
         let edit = MarkdownTool.toggle-task(start, end, checked);
         if edit.start >= 0 {
             source.replace-preview(edit.start, edit.end, edit.replacement, edit.anchor, edit.cursor);
@@ -386,8 +394,8 @@ export component MarkdownPage inherits Rectangle {
                 text <=> MarkdownTool.text;
                 markdown-command(kind) => { root.insert(kind); }
                 edited(_) => {
+                    MarkdownTool.invalidate();
                     if MarkdownTool.view != 1 {
-                        MarkdownTool.invalidate();
                         delay.schedule();
                     }
                 }

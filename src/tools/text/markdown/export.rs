@@ -1,7 +1,6 @@
 use super::super::super::{Issue, Jobs, TEXT_LIMIT, decode, encode, save, tr};
-use super::SharedSession;
-use super::images::{clear_slint_image_cache, read_limited};
-use crate::services::lock_unpoisoned;
+use super::images::read_limited;
+use super::{SharedSession, reset_session};
 use crate::tools::network::file_share::path::{open_verified, validate_component};
 use crate::{AppWindow, EditorBus, MarkdownTool, Tools};
 use slint::ComponentHandle;
@@ -41,12 +40,9 @@ pub(super) fn open_path(app: &AppWindow, jobs: &Jobs, session: &SharedSession, p
             Ok((text, base))
         },
         move |app, result| match result {
+            _ if app.global::<MarkdownTool>().get_encoding() != encoding => (),
             Ok((text, base)) => {
-                {
-                    let mut current = lock_unpoisoned(&shared);
-                    current.reset(Some(base));
-                }
-                clear_slint_image_cache();
+                reset_session(app, &shared, Some(base));
                 app.global::<EditorBus>()
                     .invoke_deliver("markdown".into(), text.into());
             }

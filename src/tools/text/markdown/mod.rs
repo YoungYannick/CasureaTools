@@ -8,6 +8,7 @@ mod svg;
 mod tests;
 
 use super::super::{Issue, Jobs, tr};
+use crate::services::markdown::local_anchor;
 use crate::services::markdown::parser;
 use crate::services::{
     config::{LogLevel, MarkdownSettings},
@@ -15,7 +16,6 @@ use crate::services::{
 };
 use crate::{AppWindow, MarkdownEdit, MarkdownTool, Tools};
 use parser::ViewState;
-use percent_encoding::percent_decode_str;
 use slint::ComponentHandle;
 use std::{
     collections::HashSet,
@@ -68,12 +68,23 @@ impl Session {
 type SharedSession = Arc<Mutex<Session>>;
 type SharedImageCache = Arc<Mutex<ImageCache>>;
 
-fn local_anchor(target: &str) -> Option<String> {
-    let anchor = target.strip_prefix('#')?;
-    percent_decode_str(anchor)
-        .decode_utf8()
-        .ok()
-        .map(|value| value.into_owned())
+fn clear_preview(app: &AppWindow) {
+    let tool = app.global::<MarkdownTool>();
+    tool.set_preview_current(false);
+    tool.set_blocks(Default::default());
+    tool.set_runs(Default::default());
+    tool.set_ansi_line_starts(Default::default());
+    tool.set_table_cells(Default::default());
+    tool.set_tab_items(Default::default());
+    clear_slint_image_cache();
+}
+
+fn reset_session(app: &AppWindow, session: &SharedSession, base: Option<PathBuf>) {
+    let tool = app.global::<MarkdownTool>();
+    tool.invoke_invalidate();
+    lock_unpoisoned(session).reset(base);
+    tool.set_target_anchor(Default::default());
+    clear_preview(app);
 }
 
 fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
@@ -105,7 +116,7 @@ fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
             let rendered = parser::parse(&source, forum, ansi, &snapshot.view)
                 .map_err(|_| Issue::new("markdown.too_complex"))?;
             token.check()?;
-            let prepared = prepare(rendered, &snapshot);
+            let prepared = prepare(rendered, &snapshot, || token.check().is_err());
             token.check()?;
             let reasons =
                 lock_unpoisoned(&snapshot.cache).unreported_failures(&prepared.image_failures);
@@ -132,8 +143,14 @@ fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
             }
             tool.set_parsing(false);
             match result {
-                Ok(prepared) => apply_prepared(&app, prepared),
-                Err(issue) => tool.set_issue(issue.text(&app)),
+                Ok(prepared) => {
+                    apply_prepared(&app, prepared);
+                    tool.set_preview_current(true);
+                }
+                Err(issue) => {
+                    clear_preview(&app);
+                    tool.set_issue(issue.text(&app));
+                }
             }
         },
     );
@@ -141,6 +158,7 @@ fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
 
 fn bump_and_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
     let tool = app.global::<MarkdownTool>();
+    tool.set_preview_current(false);
     tool.set_revision(tool.get_revision().wrapping_add(1));
     tool.set_issue(Default::default());
     request_render(app, jobs, session);
@@ -231,7 +249,9 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
     tool.on_invalidate(move || {
         if let Some(app) = weak.upgrade() {
             reads.cancel("markdown.preview");
+            reads.cancel("markdown.open");
             let tool = app.global::<MarkdownTool>();
+            tool.set_preview_current(false);
             tool.set_parsing(false);
             tool.set_revision(tool.get_revision().wrapping_add(1));
             tool.set_issue(Default::default());
@@ -256,10 +276,11 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
     });
     let shared = session.clone();
     let reset_shared = shared.clone();
+    let reset_weak = weak.clone();
     tool.on_reset_session(move || {
-        let mut session = lock_unpoisoned(&reset_shared);
-        session.reset(None);
-        clear_slint_image_cache();
+        if let Some(app) = reset_weak.upgrade() {
+            reset_session(&app, &reset_shared, None);
+        }
     });
     let toggle_task_weak = weak.clone();
     tool.on_toggle_task(move |start, end, checked| {
@@ -319,15 +340,14 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, preferences: &MarkdownSettin
     let reads = jobs.clone();
     let shared = session.clone();
     tool.on_allow_image(move |source| {
-        if !remote_url(&source) {
+        let Some(app) = weak.upgrade() else { return };
+        if !app.global::<MarkdownTool>().get_preview_current() || !remote_url(&source) {
             return;
         }
         lock_unpoisoned(&shared)
             .remote_allowed
             .insert(source.to_string());
-        if let Some(app) = weak.upgrade() {
-            bump_and_render(&app, &reads, &shared);
-        }
+        bump_and_render(&app, &reads, &shared);
     });
     let shared = session.clone();
     let dispatch = jobs.clone();

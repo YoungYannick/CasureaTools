@@ -18,6 +18,8 @@ export component MarkdownTableCellView inherits Rectangle {
     );
     private property <string> draft: root.cell.raw;
     private property <bool> editing;
+    private property <int> revision: MarkdownTool.revision;
+    changed revision => { if root.editing { root.cancel(); } }
     callback edit(int, int, string);
     callback context-menu(length, length, int, int);
     changed cell => {
@@ -73,6 +75,7 @@ export component MarkdownTableCellView inherits Rectangle {
             if root.cell.link != "" {
                 MarkdownTool.follow-link(root.cell.link);
             } else {
+                if !MarkdownTool.preview-current { return; }
                 root.editing = true;
                 input.focus();
             }

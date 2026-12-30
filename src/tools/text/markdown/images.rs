@@ -6,6 +6,7 @@ use super::{
 };
 use crate::services::lock_unpoisoned;
 use crate::tools::network::file_share::path::{open_verified, validate_component};
+use image::ImageDecoder;
 use percent_encoding::percent_decode_str;
 use reqwest::{
     Client, StatusCode,
@@ -159,18 +160,22 @@ fn fetch_remote(
     let client = Client::builder()
         .redirect(Policy::none())
         .no_proxy()
-        .timeout(REMOTE_TIMEOUT)
         .build()
         .map_err(|_| FetchError::Failed("markdown.image_remote"))?;
     handle.block_on(async move {
+        let started = std::time::Instant::now();
         let mut current =
             reqwest::Url::parse(source).map_err(|_| FetchError::Failed("markdown.image_remote"))?;
         for redirect in 0..=REMOTE_REDIRECTS {
             if !matches!(current.scheme(), "http" | "https") {
                 return Err(FetchError::Failed("markdown.image_remote"));
             }
+            let remaining = REMOTE_TIMEOUT
+                .checked_sub(started.elapsed())
+                .ok_or(FetchError::Failed("markdown.image_remote"))?;
             let mut response = client
                 .get(current.clone())
+                .timeout(remaining)
                 .send()
                 .await
                 .map_err(|_| FetchError::Failed("markdown.image_remote"))?;
@@ -259,11 +264,20 @@ pub(super) fn decode_image(bytes: &[u8]) -> Result<LoadedImage, &'static str> {
     limits.max_image_width = Some(MAX_IMAGE_EDGE);
     limits.max_image_height = Some(MAX_IMAGE_EDGE);
     limits.max_alloc = Some(MAX_IMAGE_ALLOC);
-    reader.limits(limits);
-    let decoded = reader.decode().map_err(|_| "markdown.image_decode")?;
-    if u64::from(decoded.width()).saturating_mul(u64::from(decoded.height())) > MAX_IMAGE_PIXELS {
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder().map_err(|_| "markdown.image_decode")?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
         return Err("markdown.image_pixels");
     }
+    limits
+        .reserve(decoder.total_bytes())
+        .map_err(|_| "markdown.image_pixels")?;
+    decoder
+        .set_limits(limits)
+        .map_err(|_| "markdown.image_pixels")?;
+    let decoded =
+        image::DynamicImage::from_decoder(decoder).map_err(|_| "markdown.image_decode")?;
     let display = if decoded.width().max(decoded.height()) > MAX_DISPLAY_EDGE {
         decoded.thumbnail(MAX_DISPLAY_EDGE, MAX_DISPLAY_EDGE)
     } else {
@@ -394,10 +408,14 @@ pub(super) fn load_images(
     session: &Session,
     jobs: &[ImageJob],
     runtime: Option<&tokio::runtime::Handle>,
+    cancelled: impl Fn() -> bool,
 ) -> Vec<ImageOutcome> {
     std::thread::scope(|scope| {
         let mut outcomes = Vec::with_capacity(jobs.len());
         for chunk in jobs.chunks(MAX_IMAGE_CONCURRENCY) {
+            if cancelled() {
+                break;
+            }
             let handles = chunk
                 .iter()
                 .map(|job| scope.spawn(move || load_image(session, &job.source, runtime)))

@@ -134,6 +134,78 @@ component AnsiLine inherits Rectangle {
     }
 }
 
+export component MarkdownCodeMeasure inherits VerticalLayout {
+    in property <MarkdownBlock> block;
+    visible: false;
+    padding: 8px;
+    padding-bottom: 20px;
+    spacing: 4px;
+    if root.block.language != "": Text {
+        text: root.block.language;
+        font-size: Theme.type-caption;
+        color: Theme.muted;
+    }
+    Text {
+        text: root.block.kind == 2 ? root.block.text : "";
+        font-family: "Consolas";
+        font-size: Theme.type-value;
+    }
+}
+
+export component MarkdownCode inherits Rectangle {
+    in property <MarkdownBlock> block;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.divider;
+    border-radius: 4px;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 4px;
+        if root.block.language != "": Text {
+            text: root.block.language;
+            font-size: Theme.type-caption;
+            color: Theme.muted;
+        }
+        code-scroll := ScrollView {
+            horizontal-scrollbar-policy: as-needed;
+            vertical-scrollbar-policy: always-off;
+            content-width: max(self.visible-width, code.preferred-width);
+            content-height: code.preferred-height;
+            height: code.preferred-height + 12px;
+            code := Text {
+                text: root.block.text;
+                color: Theme.body;
+                font-family: "Consolas";
+                font-size: Theme.type-value;
+                width: code-scroll.content-width;
+                height: self.preferred-height;
+            }
+        }
+    }
+}
+
+export component MarkdownCheck inherits Rectangle {
+    in property <bool> checked;
+    width: 11px;
+    height: 11px;
+    border-width: 1px;
+    border-color: Theme.secondary;
+    border-radius: 1px;
+    if root.checked: Path {
+        x: 1px;
+        y: 1px;
+        width: 9px;
+        height: 9px;
+        fill: transparent;
+        stroke: Theme.ink;
+        stroke-width: 1.2px;
+        fit: preserve;
+        MoveTo { x: 1; y: 4; }
+        LineTo { x: 3.5; y: 7; }
+        LineTo { x: 8; y: 1; }
+    }
+}
+
 component ReadBlock inherits Rectangle {
     in property <MarkdownBlock> block;
     in property <[MarkdownRun]> runs;
@@ -141,6 +213,7 @@ component ReadBlock inherits Rectangle {
     in property <[MarkdownTableCell]> table-cells;
     in property <[MarkdownTabItem]> tab-items;
     in property <string> target-anchor;
+    in property <int> anchor-request;
     callback follow(string) -> string;
     callback toggle(int, bool);
     callback select(int, int);
@@ -193,7 +266,7 @@ component ReadBlock inherits Rectangle {
         : 34px;
     height: root.content-height;
 
-    changed target-anchor => {
+    changed anchor-request => {
         if root.block.anchor != "" && root.block.anchor == root.target-anchor {
             root.reveal(root.y);
         }
@@ -205,13 +278,7 @@ component ReadBlock inherits Rectangle {
         text: root.block.styled;
         default-font-size: root.block.kind == 1 ? root.heading-size : Theme.type-body;
     }
-    code-measure := Text {
-        visible: false;
-        width: max(1px, root.content-width - 16px);
-        text: root.block.text;
-        font-family: "Consolas";
-        font-size: Theme.type-value;
-    }
+    code-measure := MarkdownCodeMeasure { block: root.block; width: root.content-width; }
 
     if root.block.grouped: Rectangle {
         width: parent.width;
@@ -269,46 +336,16 @@ component ReadBlock inherits Rectangle {
         font-size: Theme.type-body;
         vertical-alignment: top;
     }
-    if root.block.marker == "☑" || root.block.marker == "☐": Text {
-        x: root.marker-x;
-        y: 0;
-        width: 22px;
-        text: root.block.marker;
-        color: root.block.checked ? Theme.ink : Theme.secondary;
-        font-size: Theme.type-body;
+    if root.block.marker == "☑" || root.block.marker == "☐": MarkdownCheck {
+        x: root.marker-x + 1px;
+        y: 3px;
+        checked: root.block.checked;
     }
-    if root.block.kind == 2: Rectangle {
+    if root.block.kind == 2: MarkdownCode {
+        block: root.block;
         x: root.marker-x;
-        width: max(1px, parent.width - self.x);
+        width: root.content-width;
         height: root.content-height;
-        background: Theme.card;
-        border-width: 1px;
-        border-color: Theme.divider;
-        border-radius: 4px;
-        VerticalLayout {
-            padding: 8px;
-            spacing: 4px;
-            if root.block.language != "": Text {
-                text: root.block.language;
-                font-size: Theme.type-caption;
-                color: Theme.muted;
-            }
-            code-scroll := ScrollView {
-                horizontal-scrollbar-policy: as-needed;
-                vertical-scrollbar-policy: always-off;
-                content-width: max(self.visible-width, code.preferred-width);
-                content-height: code.preferred-height;
-                height: code.preferred-height + 12px;
-                code := Text {
-                    text: root.block.text;
-                    color: Theme.body;
-                    font-family: "Consolas";
-                    font-size: Theme.type-value;
-                    width: code-scroll.content-width;
-                    height: self.preferred-height;
-                }
-            }
-        }
     }
     if root.block.kind == 6: table-scroll := ScrollView {
         x: root.marker-x;
@@ -468,6 +505,7 @@ export component MarkdownContent inherits ScrollView {
     callback toggle(int, bool);
     callback select-tab(int, int);
     private property <string> target-anchor;
+    private property <int> anchor-request;
     content-width: self.visible-width;
     content-height: log.preferred-height;
     horizontal-scrollbar-policy: always-off;
@@ -485,9 +523,10 @@ export component MarkdownContent inherits ScrollView {
             table-cells: root.table-cells;
             tab-items: root.tab-items;
             target-anchor: root.target-anchor;
+            anchor-request: root.anchor-request;
             follow(url) => {
-                root.target-anchor = "";
                 root.target-anchor = root.follow-link(url);
+                root.anchor-request += 1;
                 return root.target-anchor;
             }
             toggle(control, collapsed) => { root.toggle(control, collapsed); }

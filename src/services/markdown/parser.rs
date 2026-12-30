@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, HashMap};
 pub(crate) const MAX_CONTAINER_DEPTH: usize = 32;
 const MAX_BLOCKS: usize = 4096;
 const MAX_ANSI_SPANS: usize = 16_384;
-const MAX_TABLE_COLUMNS: usize = 64;
-const MAX_TABLE_CELLS: usize = 16_384;
+pub(super) const MAX_TABLE_COLUMNS: usize = 64;
+pub(super) const MAX_TABLE_CELLS: usize = 16_384;
 
 pub(crate) fn parse(
     source: &str,

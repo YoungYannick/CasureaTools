@@ -555,4 +555,41 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         "正文\n",
         "表格弹窗取消后退场期间不能再次确认插入"
     );
+
+    let (_directory, paths) = crate::services::path_service::fixture();
+    let path = paths.root.join("document.md");
+    let image = paths.root.join("local.png");
+    image::RgbaImage::new(3, 2).save(&image).unwrap();
+    std::fs::write(&path, "\u{feff}![图片](local.png)\r\n").unwrap();
+    state.set_encoding(0);
+    assert!(jobs.dispatch(app, "markdown", vec![path.clone()]));
+    settle(jobs);
+    settle(jobs);
+    assert_eq!(state.get_text(), "![图片](local.png)\r\n");
+    let edit = state.invoke_create_table(0, 0, "2".into(), "2".into());
+    assert!(edit.replacement.contains("|\r\n|"));
+    assert_eq!(edit.cursor as usize, edit.replacement.trim_end().len());
+    let edit = state.invoke_syntax(0, 0, 19);
+    assert!(edit.replacement.contains("tabs\r\n"));
+    assert_eq!(edit.cursor as usize, edit.replacement.len());
+    assert_eq!(state.get_blocks().row_data(0).unwrap().image_width, 3);
+    image::RgbaImage::new(5, 2).save(&image).unwrap();
+    assert!(jobs.dispatch(app, "markdown", vec![path.clone()]));
+    settle(jobs);
+    settle(jobs);
+    assert_eq!(state.get_blocks().row_data(0).unwrap().image_width, 5);
+    state.invoke_render();
+    state.invoke_reset_session();
+    settle(jobs);
+    assert!(!state.get_preview_current());
+    assert_eq!(state.get_blocks().row_count(), 0);
+    assert!(!state.get_parsing());
+    state.invoke_render();
+    settle(jobs);
+    assert_eq!(state.get_blocks().row_data(0).unwrap().image_width, 0);
+    assert!(jobs.dispatch(app, "markdown", vec![path]));
+    state.set_text("保留新编辑".into());
+    state.invoke_invalidate();
+    settle(jobs);
+    assert_eq!(state.get_text(), "保留新编辑");
 }
