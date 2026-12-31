@@ -142,9 +142,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         let Some(app) = weak.upgrade() else { return };
         let ui = app.global::<Jwt>();
         ui.set_busy(false);
-        if ui.get_decoded() {
-            ui.set_error("".into());
-        }
+        ui.set_error("".into());
     });
     let weak = app.as_weak();
     let queue = jobs.clone();
@@ -155,8 +153,8 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         ui.set_busy(false);
         if ui.get_decoded() {
             clear_decoded(&app);
-            ui.set_error("".into());
         }
+        ui.set_error("".into());
     });
     let weak = app.as_weak();
     app.global::<Jwt>().on_copy(move |text| {

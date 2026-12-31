@@ -12,6 +12,7 @@ struct State {
     frequencies: Arc<Vec<Frequency>>,
     view: Arc<Vec<Frequency>>,
     fresh: bool,
+    distribution_error: bool,
 }
 
 struct Computed {
@@ -231,15 +232,29 @@ fn render(app: &AppWindow, jobs: &Jobs, shared: &Arc<Mutex<State>>) {
             Ok(rows)
         },
         move |app, result| {
-            if let Ok(rows) = result {
-                let rows = Arc::new(rows);
-                lock_unpoisoned(&shared).view = rows.clone();
-                let ui = app.global::<Strings>();
-                ui.set_rows(ModelRc::new(Frequencies {
-                    rows,
-                    labels: Labels::new(app),
-                }));
-                ui.set_analysis_ready(true);
+            let ui = app.global::<Strings>();
+            match result {
+                Ok(rows) => {
+                    let rows = Arc::new(rows);
+                    let clear_error = {
+                        let mut state = lock_unpoisoned(&shared);
+                        state.view = rows.clone();
+                        std::mem::take(&mut state.distribution_error)
+                    };
+                    ui.set_rows(ModelRc::new(Frequencies {
+                        rows,
+                        labels: Labels::new(app),
+                    }));
+                    if clear_error {
+                        ui.set_issue(Default::default());
+                    }
+                    ui.set_analysis_ready(true);
+                }
+                Err(issue) => {
+                    lock_unpoisoned(&shared).distribution_error = true;
+                    ui.set_issue(issue.text(app));
+                    ui.set_analysis_ready(true);
+                }
             }
         },
     );
@@ -256,7 +271,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         queue.cancel("strings");
         queue.cancel("strings.distribution");
         queue.cancel("strings.copy");
-        lock_unpoisoned(&state).fresh = false;
+        {
+            let mut state = lock_unpoisoned(&state);
+            state.fresh = false;
+            state.distribution_error = false;
+        }
         if let Some(app) = weak.upgrade() {
             let ui = app.global::<Strings>();
             ui.set_ready(false);
@@ -273,7 +292,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         let Some(app) = weak.upgrade() else { return };
         queue.cancel("strings.distribution");
         queue.cancel("strings.copy");
-        lock_unpoisoned(&state).fresh = false;
+        {
+            let mut state = lock_unpoisoned(&state);
+            state.fresh = false;
+            state.distribution_error = false;
+        }
         let ui = app.global::<Strings>();
         let source = ui.get_source().to_string();
         let anchor = ui.get_anchor().max(0) as usize;

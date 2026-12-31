@@ -159,6 +159,30 @@ pub(super) fn realtime_tools(app: &AppWindow, jobs: &crate::tools::Jobs) {
         (580., 254.),
         (460, 240, 600, 270),
     );
+    let timestamp = app.global::<crate::Timestamp>();
+    let zone = timestamp.get_zone();
+    let offset = timestamp.get_offset();
+    let millis = timestamp.get_millis();
+    for invalid in ["", "+24:00"] {
+        timestamp.set_zone(2);
+        timestamp.set_offset(invalid.into());
+        timestamp.invoke_update(crate::TimestampAction::Options);
+        assert_eq!(timestamp.get_issue(), "timestamp.invalid_offset");
+        timestamp.invoke_update(crate::TimestampAction::Clear);
+        assert_eq!(timestamp.get_issue(), "", "清空后应复位时差校验错误");
+        assert_eq!(timestamp.get_stamp(), "");
+        assert_eq!(timestamp.get_date(), "");
+        assert_eq!(timestamp.get_seconds(), "");
+        assert_eq!(timestamp.get_milliseconds(), "");
+        assert_eq!(timestamp.get_local_date(), "");
+        assert_eq!(timestamp.get_utc_date(), "");
+        assert_eq!(timestamp.get_custom_date(), "");
+    }
+    timestamp.set_zone(zone);
+    timestamp.set_offset(offset);
+    timestamp.set_millis(millis);
+    timestamp.invoke_update(crate::TimestampAction::Now);
+    assert_eq!(timestamp.get_issue(), "");
 }
 
 pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::Jobs) {

@@ -63,6 +63,13 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert!(!ui.get_decoded());
     assert!(ui.get_error().contains("3"), "{}", ui.get_error());
     snapshot(app, "jwt-error-light");
+    ui.invoke_edited();
+    assert_eq!(ui.get_error(), "", "编辑头部或载荷后应清除旧错误");
+    ui.invoke_decode();
+    settle(jobs);
+    assert!(ui.get_error().contains("3"), "{}", ui.get_error());
+    ui.invoke_token_edited();
+    assert_eq!(ui.get_error(), "", "编辑令牌后应清除旧错误");
     ui.set_token("a.b.c".into());
     ui.invoke_decode();
     settle(jobs);

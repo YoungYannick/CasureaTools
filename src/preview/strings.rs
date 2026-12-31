@@ -198,6 +198,74 @@ fn statistics_and_distribution(app: &AppWindow, jobs: &crate::tools::Jobs) {
         source,
         "分布合并、查找、排序和复制不能改写原文"
     );
+    let expected_rows = ui.get_rows().row_count();
+    for index in 0..16 {
+        jobs.run(
+            &format!("strings.hold-{index}"),
+            move |token| {
+                while token.check().is_ok() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                Ok(())
+            },
+            |_, _| {},
+        );
+    }
+    ui.invoke_render_distribution();
+    let start = std::time::Instant::now();
+    while ui.get_issue().is_empty() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(2),
+            "词频队列拒绝应显示失败提示"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        slint::quit_event_loop().unwrap();
+        slint::run_event_loop_until_quit().unwrap();
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(ui.get_issue(), crate::tools::tr(app, "tool.queue"));
+    assert!(ui.get_analysis_ready(), "词频重绘失败后应恢复可操作状态");
+    assert_eq!(
+        ui.get_rows().row_count(),
+        expected_rows,
+        "失败时保留上次分布结果"
+    );
+    for index in 0..16 {
+        jobs.cancel(&format!("strings.hold-{index}"));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let (probe_tx, probe_rx) = std::sync::mpsc::channel();
+        jobs.run(
+            "strings.queue-probe",
+            |_| Ok::<(), crate::tools::Issue>(()),
+            move |_, result| {
+                let _ = probe_tx.send(result.is_ok());
+            },
+        );
+        let accepted = loop {
+            slint::quit_event_loop().unwrap();
+            slint::run_event_loop_until_quit().unwrap();
+            slint::platform::update_timers_and_animations();
+            if let Ok(accepted) = probe_rx.try_recv() {
+                break accepted;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "持有队列许可的任务未释放"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        };
+        if accepted {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "词频队列未能恢复可用");
+    }
+    ui.invoke_render_distribution();
+    settle(jobs);
+    assert_eq!(ui.get_issue(), "", "重试成功后应清除分布失败提示");
+    assert!(ui.get_analysis_ready());
+    assert_eq!(ui.get_rows().row_count(), expected_rows);
     let rows = ui
         .get_rows()
         .iter()

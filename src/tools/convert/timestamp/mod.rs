@@ -135,7 +135,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
             TimestampAction::Now => Source::Instant(Utc::now()),
             TimestampAction::Clear => Source::Empty,
         };
-        let result = render(&ui, source);
+        let result = if action == TimestampAction::Clear {
+            Ok(Source::Empty)
+        } else {
+            render(&ui, source)
+        };
         logger.log(
             if action == TimestampAction::Now {
                 LogLevel::Info

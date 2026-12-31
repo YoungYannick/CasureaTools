@@ -158,14 +158,20 @@ impl Decimal {
         if other.is_zero() {
             return None;
         }
-        let (twos, fives, rest) = factor_2_5(&other.digits);
+        if self.is_zero() {
+            return Some(Self::zero());
+        }
+        let common = gcd(self.digits.clone(), other.digits.clone());
+        let numerator = &self.digits / &common;
+        let denominator = &other.digits / &common;
+        let (twos, fives, rest) = factor_2_5(&denominator);
         if rest != BigInt::from(1) {
             return None;
         }
         let e2 = self.exp - other.exp - twos;
         let e5 = self.exp - other.exp - fives;
         let shift = e2.min(e5).min(0);
-        let digits = &self.digits * pow2((e2 - shift) as u32) * pow5((e5 - shift) as u32);
+        let digits = &numerator * pow2((e2 - shift) as u32) * pow5((e5 - shift) as u32);
         Some(normalize(self.negative ^ other.negative, digits, shift))
     }
 
@@ -277,6 +283,16 @@ impl Decimal {
             group_plain(&rounded.plain())
         }
     }
+}
+
+fn gcd(mut left: BigInt, mut right: BigInt) -> BigInt {
+    let zero = BigInt::from(0);
+    while right != zero {
+        let remainder = &left % &right;
+        left = right;
+        right = remainder;
+    }
+    left
 }
 
 fn factor_2_5(value: &BigInt) -> (i32, i32, BigInt) {
@@ -624,6 +640,14 @@ mod tests {
         assert_eq!(row(&repeating, "rem").relation, "1 px ≈ 0.08333333333 rem");
         let negative = convert(Group::Css, "-1.5", 1, "16", "16").unwrap();
         assert_eq!(row(&negative, "px").result, "-24");
+        let reduced = convert(Group::Css, "1", 1, "18", "12").unwrap();
+        assert_eq!(row(&reduced, "em").result, "1.5");
+        assert_eq!(row(&reduced, "em").relation, "1 rem = 1.5 em");
+        let same = convert(Group::Css, "1", 1, "1.5", "1.5").unwrap();
+        assert_eq!(row(&same, "em").result, "1");
+        assert_eq!(row(&same, "em").relation, "1 rem = 1 em");
+        let common = convert(Group::Css, "1", 1, "6", "4").unwrap();
+        assert_eq!(row(&common, "em").relation, "1 rem = 1.5 em");
     }
 
     #[test]
