@@ -17,7 +17,6 @@ use slint::{Image, SharedPixelBuffer};
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet, VecDeque},
-    fs::File,
     hash::{DefaultHasher, Hash, Hasher},
     io::{Cursor, Read},
     path::Path,
@@ -121,12 +120,20 @@ pub(super) fn safe_components(source: &str) -> Option<Vec<String>> {
     Some(components.into_iter().map(str::to_owned).collect())
 }
 
-pub(super) fn read_limited(file: File, limit: usize) -> Result<Vec<u8>, ()> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReadError {
+    Io,
+    Limit,
+}
+
+pub(super) fn read_limited(file: impl Read, limit: usize) -> Result<Vec<u8>, ReadError> {
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| ())?;
-    (bytes.len() <= limit).then_some(bytes).ok_or(())
+        .map_err(|_| ReadError::Io)?;
+    (bytes.len() <= limit)
+        .then_some(bytes)
+        .ok_or(ReadError::Limit)
 }
 
 fn local_image(base: &Path, source: &str) -> Result<Vec<u8>, &'static str> {
@@ -135,7 +142,10 @@ fn local_image(base: &Path, source: &str) -> Result<Vec<u8>, &'static str> {
         .iter()
         .fold(base.to_path_buf(), |path, component| path.join(component));
     let file = open_verified(base, &candidate).map_err(|_| "markdown.image_path")?;
-    read_limited(file, MAX_IMAGE_BYTES).map_err(|_| "markdown.image_size")
+    read_limited(file, MAX_IMAGE_BYTES).map_err(|error| match error {
+        ReadError::Io => "tool.read",
+        ReadError::Limit => "markdown.image_size",
+    })
 }
 
 enum FetchError {

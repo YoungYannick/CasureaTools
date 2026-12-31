@@ -1,6 +1,7 @@
 use super::edit::{separated_insertion, table_size, toggle_task_edit};
 use super::images::{
-    LoadedImage, decode_image, load_image, remote_url, safe_components, same_origin,
+    LoadedImage, ReadError, decode_image, load_image, read_limited, remote_url, safe_components,
+    same_origin,
 };
 use super::prepare::{ImageOutcome, Prepared};
 use super::{Session, local_anchor};
@@ -218,6 +219,67 @@ fn task_toggle_edits_only_the_checkbox_marker() {
             (2, 5, replacement)
         );
     }
+}
+
+#[test]
+fn nested_task_toggle_uses_the_marker_range() {
+    let source = "- [ ] 父项\n  - [x] 子项\n";
+    let blocks = parser::parse(source, false, false, &Default::default())
+        .unwrap()
+        .blocks;
+    let child = blocks.iter().find(|block| block.raw == "子项").unwrap();
+    let range = child.task_range.as_ref().unwrap();
+    let edit = toggle_task_edit(source, range.start as i32, range.end as i32, true);
+    assert_eq!(
+        (edit.start, edit.end, edit.replacement.as_str()),
+        (range.start as i32, range.end as i32, "[ ]")
+    );
+    let mut updated = source.to_owned();
+    updated.replace_range(edit.start as usize..edit.end as usize, &edit.replacement);
+    assert_eq!(updated, "- [ ] 父项\n  - [ ] 子项\n");
+    assert_eq!(blocks[0].marker, "☐");
+}
+
+#[test]
+fn image_read_failures_are_distinct_from_size_limits() {
+    use std::io::{self, Cursor, Read};
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("broken"))
+        }
+    }
+    assert!(matches!(read_limited(Broken, 8), Err(ReadError::Io)));
+    assert!(matches!(
+        read_limited(Cursor::new(vec![0; 9]), 8),
+        Err(ReadError::Limit)
+    ));
+    assert_eq!(
+        read_limited(Cursor::new(vec![1, 2, 3]), 3).unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(super::export::read_issue(ReadError::Io).key(), "tool.read");
+    assert_eq!(
+        super::export::read_issue(ReadError::Limit).key(),
+        "tool.limit"
+    );
+
+    let (_directory, paths) = crate::services::path_service::fixture();
+    let base = paths.root.clone();
+    let session = Session {
+        base: Some(base.clone()),
+        ..Default::default()
+    };
+    std::fs::create_dir(base.join("folder")).unwrap();
+    assert!(matches!(
+        load_image(&session, "folder", None),
+        ImageOutcome::Failed("tool.read")
+    ));
+    std::fs::write(base.join("large.png"), vec![0; super::MAX_IMAGE_BYTES + 1]).unwrap();
+    assert!(matches!(
+        load_image(&session, "large.png", None),
+        ImageOutcome::Failed("markdown.image_size")
+    ));
 }
 
 #[test]

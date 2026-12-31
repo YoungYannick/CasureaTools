@@ -74,6 +74,7 @@ struct Image {
     destination: String,
     alt: String,
     marker: String,
+    task_range: Option<Range<usize>>,
     link: String,
     depth: usize,
     indent: i32,
@@ -89,6 +90,7 @@ pub(super) struct Renderer<'a, 'document, 'source> {
     current_range: Range<usize>,
     item_range: Option<Range<usize>>,
     task_range: Option<Range<usize>>,
+    inline_range: Option<Range<usize>>,
     draft: Option<Draft>,
     styles: Vec<ActiveStyle>,
     quotes: usize,
@@ -115,6 +117,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             current_range: 0..0,
             item_range: None,
             task_range: None,
+            inline_range: None,
             draft: None,
             styles: Vec::new(),
             quotes: 0,
@@ -175,6 +178,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                                 ..Default::default()
                             }),
                             marker: image.marker,
+                            task_range: image.task_range,
                             text: image.alt,
                             anchor: image.link,
                             indent: image.indent,
@@ -210,32 +214,58 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     result?;
                 }
             }
-            Event::Start(tag) => self.start(tag)?,
-            Event::End(tag) => self.end(tag)?,
+            Event::Start(tag) => {
+                if matches!(
+                    &tag,
+                    Tag::Strong | Tag::Emphasis | Tag::Strikethrough | Tag::Link { .. }
+                ) {
+                    self.extend_inline_range();
+                }
+                self.start(tag)?;
+            }
+            Event::End(tag) => {
+                if matches!(
+                    &tag,
+                    TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough | TagEnd::Link
+                ) {
+                    self.extend_inline_range();
+                }
+                self.end(tag)?;
+            }
             Event::Text(value) => {
                 if let Some(code) = self.code.as_mut() {
                     code.text.push_str(&value);
                 } else {
+                    self.extend_inline_range();
                     self.text(&value);
                 }
             }
-            Event::Code(value) => self.inline().code(&value),
-            Event::InlineHtml(value) => self.inline_html(&value)?,
+            Event::Code(value) => {
+                self.extend_inline_range();
+                self.inline().code(&value);
+            }
+            Event::InlineHtml(value) => {
+                self.extend_inline_range();
+                self.inline_html(&value)?;
+            }
             Event::Html(value) => {
                 if let Some((html, range)) = self.html.as_mut() {
                     html.push_str(&value);
                     range.start = range.start.min(self.current_range.start);
                     range.end = range.end.max(self.current_range.end);
                 } else {
+                    self.extend_inline_range();
                     self.html_block(&value)?;
                 }
             }
             Event::SoftBreak => {
+                self.extend_inline_range();
                 let inline = self.inline();
                 inline.text.push('\n');
                 inline.markup.push('\n');
             }
             Event::HardBreak => {
+                self.extend_inline_range();
                 let inline = self.inline();
                 inline.text.push('\n');
                 inline.markup.push('\n');
@@ -262,12 +292,29 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     self.task_range = Some(self.current_range.clone());
                 }
             }
-            Event::FootnoteReference(value) => self.inline().literal(&format!("[{value}]")),
+            Event::FootnoteReference(value) => {
+                self.extend_inline_range();
+                self.inline().literal(&format!("[{value}]"));
+            }
             Event::InlineMath(value) | Event::DisplayMath(value) => {
-                self.inline().literal(&format!("${value}$"))
+                self.extend_inline_range();
+                self.inline().literal(&format!("${value}$"));
             }
         }
         Ok(())
+    }
+
+    fn extend_inline_range(&mut self) {
+        let range = self.current_range.clone();
+        if let Some(draft) = self.draft.as_mut() {
+            draft.range.start = draft.range.start.min(range.start);
+            draft.range.end = draft.range.end.max(range.end);
+        } else if let Some(inline) = self.inline_range.as_mut() {
+            inline.start = inline.start.min(range.start);
+            inline.end = inline.end.max(range.end);
+        } else {
+            self.inline_range = Some(range);
+        }
     }
 
     fn inline_html(&mut self, value: &str) -> Result<(), Failure> {
@@ -376,12 +423,10 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         match tag {
             Tag::Paragraph => {
                 let marker = self.item_marker.take().unwrap_or_default();
-                let range = if let Some(task) = self.task_range.take() {
-                    task.start.min(self.current_range.start)..task.end.max(self.current_range.end)
-                } else {
-                    self.current_range.clone()
-                };
+                let task_range = self.task_range.take();
+                let range = self.current_range.clone();
                 self.item_range = None;
+                self.inline_range = None;
                 let (kind, level) = if self.quotes > 0 {
                     (DraftKind::Quote, self.quotes.saturating_sub(1) as i32)
                 } else if !self.lists.is_empty() {
@@ -398,7 +443,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     marker: marker.trim_end().to_owned(),
                     inline: Inline::default(),
                     range,
-                    task_range: None,
+                    task_range,
                 });
             }
             Tag::Heading { level, .. } => {
@@ -442,15 +487,21 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     range: self.current_range.clone(),
                 });
             }
-            Tag::List(start) => self.lists.push(List {
-                ordered: start.is_some(),
-                next: start.unwrap_or(1),
-            }),
+            Tag::List(start) => {
+                self.finish_draft()?;
+                self.lists.push(List {
+                    ordered: start.is_some(),
+                    next: start.unwrap_or(1),
+                });
+            }
             Tag::Item => {
+                self.finish_draft()?;
                 if self.item_marker.is_some() {
                     let indent = self.lists.len().saturating_sub(1) as i32;
                     self.finish_pending_item(indent, indent.saturating_sub(1))?;
                 }
+                self.inline_range = None;
+                self.task_range = None;
                 let marker = if let Some(list) = self.lists.last_mut() {
                     if list.ordered {
                         let marker = format!("{}. ", list.next);
@@ -477,6 +528,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                         .item_marker
                         .take()
                         .map_or_else(String::new, |marker| marker.trim_end().to_owned()),
+                    task_range: self.task_range.take(),
                     link: self
                         .styles
                         .iter()
@@ -539,6 +591,8 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             TagEnd::List(_) => {
                 self.lists.pop();
                 self.item_marker = None;
+                self.task_range = None;
+                self.inline_range = None;
             }
             TagEnd::Item => {
                 self.finish_draft()?;
@@ -804,14 +858,11 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                 quote: self.quotes as i32,
                 marker: marker.trim_end().to_owned(),
                 inline,
-                range: self.task_range.take().map_or_else(
-                    || self.current_range.clone(),
-                    |task| {
-                        task.start.min(self.current_range.start)
-                            ..task.end.max(self.current_range.end)
-                    },
-                ),
-                task_range: None,
+                range: self
+                    .inline_range
+                    .take()
+                    .unwrap_or_else(|| self.current_range.clone()),
+                task_range: self.task_range.take(),
             }
         });
         &mut self.draft.insert(draft).inline
@@ -821,23 +872,27 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
         let Some(marker) = self.item_marker.take() else {
             return Ok(());
         };
-        let range = self
-            .task_range
-            .take()
+        let task_range = self.task_range.take();
+        let range = task_range
+            .clone()
             .or_else(|| self.item_range.take())
             .unwrap_or(0..0);
+        self.item_range = None;
+        self.inline_range = None;
         let block = Block {
             kind: BlockKind::List,
             level,
             indent,
             quote: self.quotes as i32,
             marker: marker.trim_end().to_owned(),
+            task_range,
             ..Default::default()
         };
         self.push_block(block, &range)
     }
 
     fn finish_draft(&mut self) -> Result<(), Failure> {
+        self.inline_range = None;
         let Some(draft) = self.draft.take() else {
             return Ok(());
         };
@@ -865,6 +920,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
             },
             link: draft.inline.link,
             marker,
+            task_range: draft.task_range,
             ..Default::default()
         };
         self.push_block(block, &range)

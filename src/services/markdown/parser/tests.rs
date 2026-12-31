@@ -111,11 +111,77 @@ fn quote_soft_breaks_and_task_ranges_keep_their_source() {
     let source = "- [ ] 未完成\n";
     let task = markdown(source);
     assert_eq!(task[0].marker, "☐");
-    assert_eq!(task[0].raw, "[ ] 未完成");
+    assert_eq!(task[0].raw, "未完成");
     assert_eq!(
         &source[task[0].source_start..task[0].source_end],
         task[0].raw
     );
+    let range = task[0].task_range.as_ref().unwrap();
+    assert_eq!(&source[range.start..range.end], "[ ]");
+}
+
+#[test]
+fn nested_task_lists_keep_each_item_marker_and_editable_range() {
+    let source = "- [ ] 父项\n  - [x] 子项\n- [ ] 兄弟\n";
+    let blocks = markdown(source);
+    assert_eq!(kinds(&blocks), [List, List, List]);
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|block| (block.marker.as_str(), block.indent, block.raw.as_str()))
+            .collect::<Vec<_>>(),
+        [("☐", 1, "父项"), ("☑", 2, "子项"), ("☐", 1, "兄弟")]
+    );
+    for (block, marker) in blocks.iter().zip(["[ ]", "[x]", "[ ]"]) {
+        let range = block.task_range.as_ref().unwrap();
+        assert_eq!(&source[range.start..range.end], marker);
+        assert_eq!(&source[block.source_start..block.source_end], block.raw);
+    }
+    assert_eq!(blocks[1].text, "☑ 子项");
+    assert_eq!(blocks[1].level, 1);
+    assert_eq!(blocks[1].styled, "子项");
+}
+
+#[test]
+fn loose_and_formatted_task_lists_separate_marker_and_content_ranges() {
+    let source = "- [ ] **粗体** 与 [链接](https://example.org)\n";
+    let blocks = markdown(source);
+    assert_eq!(blocks[0].marker, "☐");
+    assert_eq!(blocks[0].raw, "**粗体** 与 [链接](https://example.org)");
+    assert_eq!(
+        &source[blocks[0].source_start..blocks[0].source_end],
+        blocks[0].raw
+    );
+    let range = blocks[0].task_range.as_ref().unwrap();
+    assert_eq!(&source[range.start..range.end], "[ ]");
+
+    let loose = "- [ ] 父项\n\n  - [x] 子项\n";
+    let blocks = markdown(loose);
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0].marker, "☐");
+    assert_eq!(blocks[0].raw, "父项\n");
+    assert_eq!(blocks[1].marker, "☑");
+    assert_eq!(blocks[1].indent, 2);
+    assert_eq!(blocks[1].raw, "子项");
+    assert_eq!(
+        &loose[blocks[0].task_range.as_ref().unwrap().start
+            ..blocks[0].task_range.as_ref().unwrap().end],
+        "[ ]"
+    );
+    assert_eq!(
+        &loose[blocks[1].task_range.as_ref().unwrap().start
+            ..blocks[1].task_range.as_ref().unwrap().end],
+        "[x]"
+    );
+
+    let ordered = "1. 父项\n   - [x] 子项\n";
+    let blocks = markdown(ordered);
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0].marker, "1.");
+    assert_eq!(blocks[0].raw, "父项");
+    assert_eq!(blocks[1].marker, "☑");
+    assert_eq!(blocks[1].indent, 2);
+    assert_eq!(blocks[1].raw, "子项");
 }
 
 #[test]

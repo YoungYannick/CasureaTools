@@ -519,4 +519,50 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     state.invoke_invalidate();
     settle(jobs);
     assert_eq!(state.get_text(), "保留新编辑");
+
+    let too_complex = "段落\n\n".repeat(4100);
+    set_markdown_preview(app, jobs, "# 旧预览\n\n正文\n", 2);
+    assert!(state.get_preview_current());
+    assert_eq!(state.get_blocks().row_count(), 2);
+    state.set_text(too_complex.clone().into());
+    state.invoke_invalidate();
+    state.invoke_render();
+    settle(jobs);
+    assert!(!state.get_preview_current());
+    assert!(!state.get_parsing());
+    assert_eq!(state.get_blocks().row_count(), 2);
+    assert_eq!(state.get_blocks().row_data(0).unwrap().text, "旧预览");
+    assert!(!state.get_issue().is_empty());
+
+    set_markdown_preview(app, jobs, "# 新预览\n", 2);
+    assert!(state.get_preview_current());
+    assert_eq!(state.get_blocks().row_data(0).unwrap().text, "新预览");
+    assert!(state.get_issue().is_empty());
+
+    state.set_text(too_complex.into());
+    state.invoke_invalidate();
+    state.invoke_render();
+    settle(jobs);
+    assert_eq!(state.get_blocks().row_data(0).unwrap().text, "新预览");
+    state.invoke_reset_session();
+    settle(jobs);
+    assert!(!state.get_preview_current());
+    assert_eq!(state.get_blocks().row_count(), 0);
+    assert!(state.get_issue().is_empty());
+
+    set_markdown_preview(app, jobs, "# 旧预览\n", 2);
+    state.set_text("段落\n\n".repeat(4100).into());
+    state.invoke_invalidate();
+    state.invoke_render();
+    settle(jobs);
+    assert_eq!(state.get_blocks().row_data(0).unwrap().text, "旧预览");
+    let other = paths.root.join("other.md");
+    std::fs::write(&other, "# 文档切换\n").unwrap();
+    assert!(jobs.dispatch(app, "markdown", vec![other]));
+    settle(jobs);
+    settle(jobs);
+    assert!(state.get_preview_current());
+    assert_eq!(state.get_text().as_str(), "# 文档切换\n");
+    assert_eq!(state.get_blocks().row_data(0).unwrap().text, "文档切换");
+    assert!(state.get_issue().is_empty());
 }

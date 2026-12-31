@@ -148,7 +148,7 @@ fn request_render(app: &AppWindow, jobs: &Jobs, session: &SharedSession) {
                     tool.set_preview_current(true);
                 }
                 Err(issue) => {
-                    clear_preview(&app);
+                    tool.set_preview_current(false);
                     tool.set_issue(issue.text(&app));
                 }
             }

@@ -182,6 +182,8 @@ fn prepare(source: &str, images: &[(&str, &[u8])], state: &ViewState) -> Prepare
             raw: block.raw.into(),
             source_start: block.source_start as i32,
             source_end: block.source_end as i32,
+            task_start: -1,
+            task_end: -1,
             marker: block.marker.into(),
             language: language.into(),
             image: image.unwrap_or_default(),

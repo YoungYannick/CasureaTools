@@ -1,5 +1,6 @@
 use super::super::ansi::AnsiSpan;
 use std::collections::HashMap;
+use std::ops::Range;
 
 // 块类型编号与界面模型和已保存的交互状态保持一致
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -131,6 +132,7 @@ pub(crate) struct Block {
     pub raw: String,
     pub source_start: usize,
     pub source_end: usize,
+    pub task_range: Option<Range<usize>>,
     pub marker: String,
 }
 

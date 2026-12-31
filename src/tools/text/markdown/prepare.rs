@@ -59,6 +59,8 @@ pub(super) struct PreparedBlock {
     pub(super) raw: String,
     pub(super) source_start: i32,
     pub(super) source_end: i32,
+    pub(super) task_start: i32,
+    pub(super) task_end: i32,
     pub(super) marker: String,
     pub(super) language: String,
     pub(super) image: Option<LoadedImage>,
@@ -298,6 +300,14 @@ pub(super) fn prepare(
             raw: block.raw,
             source_start: block.source_start.min(i32::MAX as usize) as i32,
             source_end: block.source_end.min(i32::MAX as usize) as i32,
+            task_start: block
+                .task_range
+                .as_ref()
+                .map_or(-1, |range| range.start.min(i32::MAX as usize) as i32),
+            task_end: block
+                .task_range
+                .as_ref()
+                .map_or(-1, |range| range.end.min(i32::MAX as usize) as i32),
             marker: block.marker,
             language,
             image,
@@ -417,6 +427,8 @@ pub(super) fn apply_prepared(app: &AppWindow, prepared: Prepared) {
                 raw: block.raw.into(),
                 source_start: block.source_start,
                 source_end: block.source_end,
+                task_start: block.task_start,
+                task_end: block.task_end,
                 marker: block.marker.into(),
                 language: block.language.into(),
                 image,

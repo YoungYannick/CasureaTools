@@ -1,10 +1,17 @@
 use super::super::super::{Issue, Jobs, TEXT_LIMIT, decode, encode, save, tr};
-use super::images::read_limited;
+use super::images::{ReadError, read_limited};
 use super::{SharedSession, reset_session};
 use crate::tools::network::file_share::path::{open_verified, validate_component};
 use crate::{AppWindow, EditorBus, MarkdownTool, Tools};
 use slint::ComponentHandle;
 use std::path::PathBuf;
+
+pub(super) fn read_issue(error: ReadError) -> Issue {
+    match error {
+        ReadError::Io => Issue::new("tool.read"),
+        ReadError::Limit => Issue::new("tool.limit"),
+    }
+}
 
 pub(super) fn open_path(app: &AppWindow, jobs: &Jobs, session: &SharedSession, path: PathBuf) {
     let encoding = app.global::<MarkdownTool>().get_encoding();
@@ -26,7 +33,7 @@ pub(super) fn open_path(app: &AppWindow, jobs: &Jobs, session: &SharedSession, p
                 .ok_or_else(|| Issue::new("tool.read"))?;
             let file =
                 open_verified(&base, &base.join(name)).map_err(|_| Issue::new("tool.read"))?;
-            let bytes = read_limited(file, TEXT_LIMIT).map_err(|_| Issue::new("tool.limit"))?;
+            let bytes = read_limited(file, TEXT_LIMIT).map_err(read_issue)?;
             token.check()?;
             let data = if encoding == 0 {
                 bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes)

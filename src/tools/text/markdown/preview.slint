@@ -672,7 +672,7 @@ export component PreviewBlock inherits Rectangle {
         accessible-checkable: true;
         accessible-checked: root.block.checked;
         pressed => { task-check.focus(); }
-        clicked => { root.run-toggle-task(root.block.source-start, root.block.source-end, root.block.checked); }
+        clicked => { root.run-toggle-task(root.block.task-start, root.block.task-end, root.block.checked); }
         context-menu(x, y) => {
             root.open-menu(
                 task-check.absolute-position.x + x * 1px,
