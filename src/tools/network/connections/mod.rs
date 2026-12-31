@@ -50,7 +50,6 @@ fn bind_refresh(
         }
         ui.set_active(true);
         ui.set_busy(true);
-        let labels = Labels::new(&app);
         let logger = jobs.clone();
         jobs.run(
             TASK,
@@ -63,15 +62,16 @@ fn bind_refresh(
                     })
                 })?;
                 token.check()?;
-                Ok((View::new(ports, &labels), partial))
+                Ok((ports, partial))
             },
             move |app, result| {
                 let ui = app.global::<Connections>();
                 ui.set_busy(false);
                 match result {
-                    Ok((rows, partial)) => {
+                    Ok((ports, partial)) => {
                         ui.set_message(if partial { "connections.partial" } else { "" }.into());
-                        ui.set_rows(ModelRc::new(rows));
+                        let labels = Labels::new(app);
+                        ui.set_rows(ModelRc::new(View::new(ports, &labels)));
                     }
                     Err(err) => {
                         if ui.get_message().as_str() != err.key() {
@@ -102,6 +102,14 @@ pub(crate) fn install_with(
 ) {
     bind_refresh(app, jobs, read);
     let ui = app.global::<Connections>();
+    let weak = app.as_weak();
+    ui.on_relabel(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let ui = app.global::<Connections>();
+        let Some(current) = view(&app) else { return };
+        let labels = Labels::new(&app);
+        ui.set_rows(ModelRc::new(current.relabel(&labels)));
+    });
 
     // 右键时固定进程身份，菜单和确认框存续期间允许快照继续更新
     let pending = Rc::new(RefCell::new(None));

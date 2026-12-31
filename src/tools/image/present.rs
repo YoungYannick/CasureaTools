@@ -279,6 +279,7 @@ pub(super) fn refresh_preview(
         )
     };
     let worker = shared.clone();
+    let record_signature = signature;
     jobs.run(
         &job(index, "preview"),
         move |token| {
@@ -300,8 +301,9 @@ pub(super) fn refresh_preview(
         move |app, result| {
             let mut s = lock_unpoisoned(&worker);
             if s.generation != generation
-                || s.selected != row
-                || s.records.get(row).is_none_or(|r| r.layer != layer)
+                || s.records
+                    .get(row)
+                    .is_none_or(|r| r.layer != layer || r.signature != record_signature)
             {
                 return;
             }
@@ -313,9 +315,15 @@ pub(super) fn refresh_preview(
                         output.preview = preview;
                     }
                 }
-                Err(e) => s.message = Some(e),
+                Err(e) => {
+                    if s.selected == row {
+                        s.message = Some(e);
+                    }
+                }
             }
-            present(app, index, &s);
+            if s.selected == row {
+                present(app, index, &s);
+            }
         },
     );
 }

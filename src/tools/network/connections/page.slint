@@ -12,6 +12,7 @@ export global Connections {
     in-out property <bool> active;
     in-out property <int> interval-index: 2;
     callback refresh();
+    callback relabel();
     callback clear();
     callback pick(int) -> string;
     callback confirm();
@@ -19,6 +20,8 @@ export global Connections {
 }
 
 export component ConnectionsPage inherits Rectangle {
+    private property <int> locale-revision: I18n.revision;
+    changed locale-revision => { Connections.relabel(); }
     private property <[int]> seconds: [0, 1, 2, 5, 10];
     private property <string> unit: I18n.t("connections.seconds");
     private property <[string]> headers: [I18n.t("port.process"), I18n.t("port.path"), "PID",

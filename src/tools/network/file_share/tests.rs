@@ -101,6 +101,7 @@ fn editor_commits_name_and_path_as_one_saved_change() {
     let controller = Controller {
         inner: Arc::new(Mutex::new(Inner {
             config: initial,
+            port_draft: None,
             language: LanguageCatalog::builtins(),
             status: ServiceStatus::Stopped,
             generation: 0,
@@ -160,6 +161,7 @@ fn persisted_mutations_roll_back_when_the_store_refuses_to_write() {
     let controller = Controller {
         inner: Arc::new(Mutex::new(Inner {
             config: initial.clone(),
+            port_draft: None,
             language: LanguageCatalog::builtins(),
             status: ServiceStatus::Stopped,
             generation: 0,
@@ -190,4 +192,48 @@ fn persisted_mutations_roll_back_when_the_store_refuses_to_write() {
     assert!(!inner.config.allow_external);
     assert_eq!(inner.message, Some("share.error_save"));
     assert_eq!(initial.port, 8080);
+}
+
+#[test]
+fn port_draft_writes_only_after_valid_confirmation() {
+    let (_directory, paths) = fixture();
+    let mut controller =
+        Controller::for_test(RuntimeConfig::from_settings(&FileShareSettings::default()));
+    controller.paths = Some(paths.clone());
+    let settings_file = paths.file_share.join("settings.json");
+    assert_eq!(controller.port_text(), "8080");
+    assert!(!settings_file.exists());
+
+    controller.set_port_draft("");
+    assert_eq!(controller.port_text(), "");
+    assert_eq!(controller.config().port, 8080);
+    assert!(!settings_file.exists(), "编辑中的端口草稿不应写入配置");
+    assert!(!controller.commit_port(""));
+    assert_eq!(controller.config().port, 8080);
+    assert_eq!(controller.port_text(), "");
+    assert_eq!(controller.lock().message, Some("share.error_port"));
+    assert!(!settings_file.exists());
+
+    controller.set_port_draft("9");
+    assert_eq!(controller.lock().message, None);
+    assert_eq!(controller.port_text(), "9");
+    assert!(!settings_file.exists());
+    assert!(controller.commit_port("9"));
+    assert_eq!(controller.config().port, 9);
+    assert_eq!(controller.port_text(), "9");
+    assert_eq!(file_share_store::load(&paths).unwrap().0.port, 9);
+
+    controller.set_port_draft("99999");
+    assert_eq!(controller.port_text(), "99999");
+    assert!(!controller.commit_port("99999"));
+    assert_eq!(controller.config().port, 9);
+    assert_eq!(controller.port_text(), "99999");
+    assert_eq!(controller.lock().message, Some("share.error_port"));
+    assert_eq!(file_share_store::load(&paths).unwrap().0.port, 9);
+
+    assert!(controller.commit_port(" 8080 "));
+    assert_eq!(controller.config().port, 8080);
+    assert_eq!(controller.port_text(), "8080");
+    assert_eq!(controller.lock().message, None);
+    assert_eq!(file_share_store::load(&paths).unwrap().0.port, 8080);
 }

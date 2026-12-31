@@ -137,6 +137,22 @@ impl View {
             .and_then(|&i| self.entries.get(i))
             .map(|entry| &entry.owner)
     }
+
+    pub(super) fn relabel(&self, labels: &Labels) -> Self {
+        let entries = self
+            .entries
+            .iter()
+            .map(|entry| Entry {
+                id: entry.id,
+                owner: entry.owner.clone(),
+                cells: labels.cells(&entry.owner),
+            })
+            .collect();
+        Self {
+            entries: Arc::new(entries),
+            index: self.index.clone(),
+        }
+    }
 }
 
 // 只在列表请求可见行时分配 Slint 模型
@@ -266,5 +282,34 @@ mod tests {
         assert_eq!(refusal(&protected), Some("connections.self"));
         protected.pid = 4;
         assert_eq!(refusal(&protected), Some("connections.protected"));
+    }
+
+    #[test]
+    fn relabel_updates_translated_cells_without_changing_identity() {
+        let port = sample();
+        let first = View::new(vec![port.clone()], &labels());
+        let before = first.row_data(0).unwrap();
+        let english = Labels {
+            listening: "Listening".into(),
+            established: "Established".into(),
+            closed: "Closed".into(),
+            stateless: "Stateless".into(),
+            denied: "Access denied".into(),
+            exited: "Process exited".into(),
+            unavailable: "Unavailable".into(),
+        };
+        let relabeled = first.relabel(&english);
+        let after = relabeled.row_data(0).unwrap();
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.cells.row_data(9).unwrap(), "Established");
+        assert_eq!(relabeled.owner(after.id).unwrap().pid, 12345);
+        let mut denied = port;
+        denied.name.clear();
+        denied.path.clear();
+        denied.issue = Some(ProcessIssue::Denied);
+        let with_denied = View::new(vec![denied], &labels()).relabel(&english);
+        let row = with_denied.row_data(0).unwrap();
+        assert_eq!(row.cells.row_data(0).unwrap(), "Access denied");
+        assert_eq!(row.cells.row_data(1).unwrap(), "Access denied");
     }
 }

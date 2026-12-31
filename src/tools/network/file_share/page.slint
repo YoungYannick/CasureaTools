@@ -62,6 +62,8 @@ export component FileSharePage inherits Rectangle {
                 read-only: !root.editable;
                 placeholder: "8080";
                 edited(value) => { FileShare.port-edit(value); }
+                accepted(value) => { FileShare.port-commit(value); }
+                committed(value) => { FileShare.port-commit(value); }
             }
             Check {
                 text: I18n.t("share.allow_external");

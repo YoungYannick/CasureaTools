@@ -304,6 +304,88 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
         .on_copy(move |text| weak.unwrap().invoke_copy(text));
 
     let reads = READS.load(Relaxed);
+    let zh_state = ui
+        .get_rows()
+        .row_data(0)
+        .unwrap()
+        .cells
+        .row_data(9)
+        .unwrap()
+        .to_string();
+    let zh_denied = ui
+        .get_rows()
+        .row_data(3)
+        .unwrap()
+        .cells
+        .row_data(0)
+        .unwrap()
+        .to_string();
+    language(app, 1);
+    settle(jobs);
+    assert_eq!(
+        READS.load(Relaxed),
+        reads,
+        "暂停时切换语言不应重新读取系统连接"
+    );
+    assert_eq!(ui.get_rows().row_count(), 4);
+    assert_eq!(
+        ui.get_rows()
+            .row_data(0)
+            .unwrap()
+            .cells
+            .row_data(9)
+            .unwrap(),
+        "Established"
+    );
+    assert_eq!(
+        ui.get_rows()
+            .row_data(3)
+            .unwrap()
+            .cells
+            .row_data(0)
+            .unwrap(),
+        "Access denied"
+    );
+    assert_eq!(
+        ui.get_rows()
+            .row_data(3)
+            .unwrap()
+            .cells
+            .row_data(1)
+            .unwrap(),
+        "Access denied"
+    );
+    assert_eq!(
+        ui.get_rows()
+            .row_data(3)
+            .unwrap()
+            .cells
+            .row_data(9)
+            .unwrap(),
+        "Stateless"
+    );
+    language(app, 0);
+    settle(jobs);
+    assert_eq!(READS.load(Relaxed), reads);
+    assert_eq!(
+        ui.get_rows()
+            .row_data(0)
+            .unwrap()
+            .cells
+            .row_data(9)
+            .unwrap(),
+        zh_state
+    );
+    assert_eq!(
+        ui.get_rows()
+            .row_data(3)
+            .unwrap()
+            .cells
+            .row_data(0)
+            .unwrap(),
+        zh_denied
+    );
+
     ui.invoke_clear();
     slint::platform::update_timers_and_animations();
     assert!(!ui.get_active());

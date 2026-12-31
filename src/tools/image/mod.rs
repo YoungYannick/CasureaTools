@@ -442,8 +442,13 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                     stop(&app, &j, i, shared);
                     let mut state = lock_unpoisoned(shared);
                     state.profile = key;
+                    state.completed = 0;
                     for r in &mut state.records {
                         r.result = None;
+                        r.processing = false;
+                        if r.format.is_some() {
+                            r.error = None;
+                        }
                     }
                     state.message = None;
                     present(&app, i, &state);

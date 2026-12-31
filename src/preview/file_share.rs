@@ -112,6 +112,29 @@ pub(super) fn check_modal_keyboard(app: &AppWindow) {
         0,
         "全部模态卸载后应归还主窗口提示层"
     );
+
+    state.invoke_port_edit("".into());
+    assert_eq!(state.get_port_text(), "");
+    assert_eq!(state.get_message(), "", "端口输入中间态不应立即报错");
+    state.invoke_action("refresh".into());
+    assert_eq!(state.get_port_text(), "", "刷新应保留端口草稿");
+    state.invoke_port_commit("".into());
+    assert!(!state.get_message().is_empty());
+    assert_eq!(state.get_port_text(), "", "非法端口确认后仍应保留草稿");
+    state.invoke_port_edit("9090".into());
+    assert!(state.get_message().is_empty(), "继续编辑应清除端口校验错误");
+    state.invoke_port_commit("9090".into());
+    assert!(state.get_message().is_empty());
+    assert_eq!(state.get_port_text(), "9090");
+    state.invoke_port_edit("99999".into());
+    state.invoke_action("start".into());
+    assert_eq!(state.get_status(), 0, "非法端口不应启动服务");
+    assert!(!state.get_message().is_empty());
+    assert_eq!(state.get_port_text(), "99999");
+    state.invoke_port_edit("8080".into());
+    state.invoke_port_commit("8080".into());
+    assert!(state.get_message().is_empty());
+    assert_eq!(state.get_port_text(), "8080");
     app.set_page(entry);
 }
 

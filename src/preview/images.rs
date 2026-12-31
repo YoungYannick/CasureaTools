@@ -468,6 +468,98 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     app.window().set_size(slint::LogicalSize::new(960., 600.));
     snapshot(app, "image-compress-en-dark-compact");
 
+    api.invoke_clear(1);
+    assert!(jobs.dispatch(
+        app,
+        "image_convert",
+        vec![outputs[0].clone(), outputs[1].clone()]
+    ));
+    settle(jobs);
+    api.invoke_layer(1, 0);
+    api.invoke_select(1, 1);
+    settle(jobs);
+    api.invoke_select(1, 0);
+    let restored_layer = session(app, 1);
+    assert_eq!(restored_layer.layer, 0);
+    assert_eq!(
+        restored_layer.original.size().width,
+        16,
+        "切走后再切回应显示已完成的图层预览"
+    );
+    api.invoke_layer(1, 1);
+    api.invoke_select(1, 1);
+    api.invoke_select(1, 0);
+    settle(jobs);
+    let restored_layer = session(app, 1);
+    assert_eq!(restored_layer.layer, 1);
+    assert_eq!(restored_layer.original.size().width, 32);
+
+    api.invoke_clear(1);
+    edit(app, 1, |options| {
+        options.format = codec::Format::Png.index();
+        options.same_directory = true;
+        options.suffix = "_stats".into();
+    });
+    let stats_corrupt = dir.path().join("stats-corrupt.png");
+    fs::write(&stats_corrupt, [137, 80, 78, 71, 13, 10, 26, 10]).unwrap();
+    let stats_missing = dir.path().join("stats-missing.png");
+    let stats_animated = dir.path().join("stats-animated.gif");
+    {
+        let mut encoder =
+            image::codecs::gif::GifEncoder::new(fs::File::create(&stats_animated).unwrap());
+        encoder.encode_frame(Frame::new(fixture())).unwrap();
+        encoder.encode_frame(Frame::new(fixture())).unwrap();
+    }
+    assert!(jobs.dispatch(
+        app,
+        "image_convert",
+        vec![source.clone(), stats_corrupt, stats_animated, stats_missing]
+    ));
+    settle(jobs);
+    api.invoke_run(1);
+    settle(jobs);
+    let processed = session(app, 1);
+    assert_eq!(
+        (
+            processed.completed,
+            processed.total,
+            processed.success,
+            processed.failed,
+            processed.skipped
+        ),
+        (4, 4, 1, 2, 1)
+    );
+    fs::write(&source, &bytes).unwrap();
+    api.invoke_run(1);
+    settle(jobs);
+    let failed = session(app, 1);
+    assert_eq!(failed.success, 0);
+    assert_eq!(
+        failed.rows.row_data(0).unwrap().status,
+        crate::tools::tr(app, "image.changed")
+    );
+    edit(app, 1, |options| {
+        options.quality = "80".into();
+    });
+    let reset = session(app, 1);
+    assert_eq!(reset.completed, 0, "修改参数后应重置上一轮进度");
+    assert_eq!(reset.success, 0);
+    assert_eq!(reset.failed, 2, "导入失败信息应保留");
+    assert_eq!(reset.skipped, 1);
+    assert_eq!(
+        reset.rows.row_data(0).unwrap().status,
+        crate::tools::tr(app, "image.ready")
+    );
+    assert_eq!(reset.message, "");
+    assert_ne!(
+        reset.rows.row_data(1).unwrap().status,
+        crate::tools::tr(app, "image.ready")
+    );
+    assert_ne!(
+        reset.rows.row_data(2).unwrap().status,
+        crate::tools::tr(app, "image.ready")
+    );
+
     app.set_page(entry);
     language(app, 0);
     app.window().set_size(original_size);

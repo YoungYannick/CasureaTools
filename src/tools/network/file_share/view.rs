@@ -59,7 +59,7 @@ pub fn refresh(app: &AppWindow, controller: &Controller, availability: bool) {
     };
     let global = app.global::<FileShare>();
     global.set_status(status.index());
-    global.set_port_text(config.port.to_string().into());
+    global.set_port_text(controller.port_text().into());
     global.set_allow_external(config.allow_external);
     global.set_trusted_cidrs(model(
         config

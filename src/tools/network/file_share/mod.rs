@@ -50,6 +50,7 @@ enum EditOutcome {
 
 struct Inner {
     config: RuntimeConfig,
+    port_draft: Option<String>,
     language: LanguageCatalog,
     status: ServiceStatus,
     generation: u64,
@@ -86,6 +87,7 @@ impl Controller {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 config,
+                port_draft: None,
                 language: LanguageCatalog::builtins(),
                 status: ServiceStatus::Stopped,
                 generation: 0,
@@ -116,6 +118,49 @@ impl Controller {
 
     pub(super) fn config(&self) -> RuntimeConfig {
         self.lock().config.clone()
+    }
+
+    fn port_text(&self) -> String {
+        let inner = self.lock();
+        inner
+            .port_draft
+            .clone()
+            .unwrap_or_else(|| inner.config.port.to_string())
+    }
+
+    fn set_port_draft(&self, text: &str) {
+        let mut inner = self.lock();
+        inner.port_draft = Some(text.to_string());
+        if inner.message == Some("share.error_port") {
+            inner.message = None;
+        }
+    }
+
+    fn commit_port(&self, text: &str) -> bool {
+        let port = text.trim().parse::<u16>().ok().filter(|port| *port != 0);
+        let Some(port) = port else {
+            let mut inner = self.lock();
+            inner.port_draft = Some(text.to_string());
+            inner.message = Some("share.error_port");
+            return false;
+        };
+        if self.config().port == port {
+            let mut inner = self.lock();
+            inner.port_draft = None;
+            if inner.message == Some("share.error_port") {
+                inner.message = None;
+            }
+            return true;
+        }
+        let saved = self.mutate(|config| config.port = port);
+        let mut inner = self.lock();
+        let committed = saved && inner.config.port == port;
+        if committed {
+            inner.port_draft = None;
+        } else {
+            inner.port_draft = Some(text.to_string());
+        }
+        committed
     }
 
     pub(super) fn language(&self) -> LanguageCatalog {
@@ -436,6 +481,7 @@ pub fn install(
     let controller = Controller {
         inner: Arc::new(Mutex::new(Inner {
             config: RuntimeConfig::from_settings(settings),
+            port_draft: None,
             language,
             status: ServiceStatus::Stopped,
             generation: 0,
@@ -472,21 +518,16 @@ pub fn install(
         let Some(app) = weak.upgrade() else {
             return;
         };
-        let Ok(port) = text.trim().parse::<u16>() else {
-            let mut inner = state.lock();
-            inner.message = Some("share.error_port");
-            drop(inner);
-            view::refresh(&app, &state, false);
+        state.set_port_draft(&text);
+        view::refresh(&app, &state, false);
+    });
+    let weak = app.as_weak();
+    let state = controller.clone();
+    app.global::<FileShare>().on_port_commit(move |text| {
+        let Some(app) = weak.upgrade() else {
             return;
         };
-        if port == 0 {
-            let mut inner = state.lock();
-            inner.message = Some("share.error_port");
-            drop(inner);
-            view::refresh(&app, &state, false);
-            return;
-        }
-        state.mutate(|config| config.port = port);
+        state.commit_port(&text);
         view::refresh(&app, &state, false);
     });
     let weak = app.as_weak();
@@ -745,7 +786,19 @@ fn action(app: &AppWindow, jobs: &Jobs, controller: &Controller, action: &str) {
 }
 
 fn start(app: &AppWindow, jobs: &Jobs, controller: &Controller) {
+    if !matches!(
+        controller.lock().status,
+        ServiceStatus::Stopped | ServiceStatus::Failed
+    ) {
+        return;
+    }
+    let text = app.global::<FileShare>().get_port_text().to_string();
+    if !controller.commit_port(&text) {
+        view::refresh(app, controller, false);
+        return;
+    }
     let Some((generation, config, stop)) = controller.begin_start() else {
+        view::refresh(app, controller, false);
         return;
     };
     view::refresh(app, controller, false);
