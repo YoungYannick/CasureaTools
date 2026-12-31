@@ -19,7 +19,7 @@ required-features = ["desktop"]
 default = ["desktop"]
 png = []
 desktop = [
-    "dep:arboard", "dep:base64", "dep:chrono", "dep:croner", "dep:dunce", "dep:encoding_rs", "dep:gif",
+    "dep:arboard", "dep:base64", "dep:bytes", "dep:chrono", "dep:croner", "dep:dunce", "dep:encoding_rs", "dep:gif",
     "dep:hmac", "dep:html-escape", "dep:htmlparser", "dep:icu_locale_core", "dep:image", "dep:md-5", "dep:noyalib",
     "dep:num-bigint", "dep:open", "dep:pulldown-cmark", "dep:rand", "dep:rfd", "dep:serde",
     "dep:sha1", "dep:similar", "dep:slint", "dep:sysinfo", "dep:tiff", "dep:tokio", "dep:toml", "dep:uuid",
@@ -39,6 +39,7 @@ tempfile = "3"
 # 单独构建打包工具时跳过桌面程序及其构建依赖
 arboard = { version = "3.7", optional = true, default-features = false }
 base64 = { version = "0.22", optional = true }
+bytes = { version = "1", optional = true }
 chrono = { version = "0.4", optional = true }
 croner = { version = "5", optional = true }
 dunce = { version = "1", optional = true }

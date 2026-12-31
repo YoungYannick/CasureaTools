@@ -1,4 +1,5 @@
 use super::{assemble::validate_url, model::*};
+use bytes::Bytes;
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use reqwest::{
     Client, Method, Url,
@@ -87,8 +88,8 @@ fn response_headers(headers: &HeaderMap) -> Vec<Pair> {
     output
 }
 
-fn strip_body(headers: &mut Vec<EffectiveHeader>, body: &mut Vec<u8>) {
-    body.clear();
+fn strip_body(headers: &mut Vec<EffectiveHeader>, body: &mut Bytes) {
+    *body = Bytes::new();
     headers.retain(|header| {
         !matches!(
             header.name.to_ascii_lowercase().as_str(),
@@ -424,9 +425,37 @@ mod tests {
             method: "GET".into(),
             url,
             headers: Vec::new(),
-            body: Vec::new(),
+            body: Bytes::new(),
             settings: Settings::default(),
         }
+    }
+
+    #[test]
+    fn cloned_prepared_body_shares_bytes_and_strip_body_releases_it() {
+        let prepared = Prepared {
+            body: Bytes::from(vec![7; 32]),
+            ..request("http://example.invalid".into())
+        };
+        let copy = prepared.clone();
+        assert_eq!(prepared.body.as_ptr(), copy.body.as_ptr());
+        let mut body = copy.body;
+        let mut headers = vec![
+            EffectiveHeader {
+                name: "Content-Type".into(),
+                value: "text/plain".into(),
+                sensitive: false,
+            },
+            EffectiveHeader {
+                name: "X-Keep".into(),
+                value: "1".into(),
+                sensitive: false,
+            },
+        ];
+        strip_body(&mut headers, &mut body);
+        assert!(body.is_empty());
+        assert_eq!(headers.len(), 1);
+        assert_eq!(headers[0].name, "X-Keep");
+        assert_eq!(prepared.body.len(), 32);
     }
 
     #[test]

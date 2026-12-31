@@ -2,6 +2,7 @@ pub mod codec;
 pub mod color_picker;
 pub mod exif;
 pub(crate) mod files;
+mod helpers;
 mod preferences;
 mod present;
 mod process;
@@ -21,9 +22,11 @@ use std::{
     time::Duration,
 };
 
+use helpers::read_source;
+pub(crate) use helpers::size_text;
 pub use preferences::{self_check, sync_preferences, update_preferences};
 use present::{options, present, profile, refresh_preview, thumb};
-use process::{extract, process, read_source, save_batch};
+use process::{extract, process, save_batch};
 
 const IDS: [&str; 2] = ["image_compress", "image_convert"];
 const QUEUE_LIMIT: usize = 128;

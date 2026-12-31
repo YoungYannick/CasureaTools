@@ -445,6 +445,31 @@ fn initialize_window(app: &AppWindow, shared: &SharedState) {
     sync_locale(app, &state);
 }
 
+fn copy_to_clipboard(app: &slint::Weak<AppWindow>, shared: &SharedState, text: String) -> bool {
+    match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
+        Ok(()) => {
+            shared
+                .borrow()
+                .log(LogLevel::Debug, "clipboard.copy.completed", &[]);
+            if let Some(app) = app.upgrade() {
+                let message = shared.borrow().locale.tr("notice.copied");
+                notify(&app, shared, message);
+            }
+            true
+        }
+        Err(error) => {
+            shared
+                .borrow()
+                .log(LogLevel::Warn, "clipboard.copy.failed", &[]);
+            if let Some(app) = app.upgrade() {
+                let message = shared.borrow().locale.tr("notice.copy_failed");
+                notify(&app, shared, format!("{message}: {error}"));
+            }
+            false
+        }
+    }
+}
+
 fn register_callbacks(
     app: &AppWindow,
     shared: &SharedState,
@@ -466,29 +491,7 @@ fn register_callbacks(
     app.on_copy({
         let app = app.as_weak();
         let shared = shared.clone();
-        move |text| {
-            let result = arboard::Clipboard::new()
-                .and_then(|mut clipboard| clipboard.set_text(text.to_string()));
-            if let Err(error) = result {
-                shared
-                    .borrow()
-                    .log(LogLevel::Warn, "clipboard.copy.failed", &[]);
-                if let Some(app) = app.upgrade() {
-                    let message = shared.borrow().locale.tr("notice.copy_failed");
-                    notify(&app, &shared, format!("{message}: {error}"));
-                }
-                false
-            } else {
-                shared
-                    .borrow()
-                    .log(LogLevel::Debug, "clipboard.copy.completed", &[]);
-                if let Some(app) = app.upgrade() {
-                    let message = shared.borrow().locale.tr("notice.copied");
-                    notify(&app, &shared, message);
-                }
-                true
-            }
-        }
+        move |text| copy_to_clipboard(&app, &shared, text.to_string())
     });
     app.on_copy_all({
         let app = app.as_weak();
@@ -510,26 +513,7 @@ fn register_callbacks(
                     })
                     .unwrap_or_default()
             };
-            match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
-                Ok(()) => {
-                    shared
-                        .borrow()
-                        .log(LogLevel::Debug, "clipboard.copy.completed", &[]);
-                    if let Some(app) = app.upgrade() {
-                        let message = shared.borrow().locale.tr("notice.copied");
-                        notify(&app, &shared, message);
-                    }
-                }
-                Err(error) => {
-                    shared
-                        .borrow()
-                        .log(LogLevel::Warn, "clipboard.copy.failed", &[]);
-                    if let Some(app) = app.upgrade() {
-                        let message = shared.borrow().locale.tr("notice.copy_failed");
-                        notify(&app, &shared, format!("{message}: {error}"));
-                    }
-                }
-            }
+            copy_to_clipboard(&app, &shared, text);
         }
     });
     app.on_preferences({

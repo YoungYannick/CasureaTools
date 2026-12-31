@@ -1,21 +1,12 @@
-use super::process::{preview_pair, read_source};
+use super::helpers::{read_source, rgba_image, size_text};
+use super::process::preview_pair;
 use super::{Batch, Shared, THUMB, job};
 use crate::services::jobs::Jobs;
 use crate::services::lock_unpoisoned;
 use crate::tools::{Issue, model, tr};
 use crate::{AppWindow, ImageBatch, ImageOptions, ImageSession, PictureRow};
 use image::RgbaImage;
-use slint::{ComponentHandle, Image, Model, SharedPixelBuffer};
-
-fn size(bytes: usize) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
-    }
-}
+use slint::{ComponentHandle, Image, Model};
 
 pub(super) fn thumb(pixels: &RgbaImage) -> RgbaImage {
     let (w, h) = pixels.dimensions();
@@ -29,15 +20,7 @@ pub(super) fn thumb(pixels: &RgbaImage) -> RgbaImage {
 }
 
 fn image(pixels: Option<&RgbaImage>) -> Image {
-    pixels
-        .map(|p| {
-            Image::from_rgba8(SharedPixelBuffer::clone_from_slice(
-                p.as_raw(),
-                p.width(),
-                p.height(),
-            ))
-        })
-        .unwrap_or_default()
+    pixels.map(rgba_image).unwrap_or_default()
 }
 
 fn board() -> Image {
@@ -118,11 +101,11 @@ pub(super) fn present(app: &AppWindow, index: usize, state: &Batch) {
                     .map(|f| format!("{}  {} x {}", f.label(), r.dimensions.0, r.dimensions.1))
                     .unwrap_or_default()
                     .into(),
-                original_size: size(r.size).into(),
+                original_size: size_text(r.size).into(),
                 result_size: r
                     .result
                     .as_ref()
-                    .map(|v| size(v.bytes.len()))
+                    .map(|v| size_text(v.bytes.len()))
                     .unwrap_or_default()
                     .into(),
                 change: r

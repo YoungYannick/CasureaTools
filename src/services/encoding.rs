@@ -35,19 +35,21 @@ pub fn encode(text: &str, encoding: i32) -> Result<Vec<u8>, Issue> {
 }
 
 pub fn decode(bytes: &[u8], encoding: i32) -> Result<String, Issue> {
+    decode_with_limit(bytes, encoding, None, "tool.limit")
+}
+
+pub(crate) fn decode_with_limit(
+    bytes: &[u8],
+    encoding: i32,
+    limit: Option<usize>,
+    limit_key: &'static str,
+) -> Result<String, Issue> {
     let (charset, start) = match encoding {
         0 => (UTF_8, 0),
         1 => (GBK, 0),
         2 => (GB18030, 0),
         3 if bytes.starts_with(&[0xfe, 0xff]) => (UTF_16BE, 2),
-        3 => (
-            UTF_16LE,
-            if bytes.starts_with(&[0xff, 0xfe]) {
-                2
-            } else {
-                0
-            },
-        ),
+        3 => (UTF_16LE, usize::from(bytes.starts_with(&[0xff, 0xfe])) * 2),
         _ => return Err(Issue::new("tool.invalid")),
     };
     // encoding_rs 为浏览器兼容将 GBK 与 GB18030 共用解码器，禁止四字节序列混入 GBK
@@ -64,20 +66,23 @@ pub fn decode(bytes: &[u8], encoding: i32) -> Result<String, Issue> {
         }
     }
     let mut decoder = charset.new_decoder_without_bom_handling();
-    let mut text = String::with_capacity(
-        decoder
-            .max_utf8_buffer_length_without_replacement(bytes.len())
-            .ok_or(Issue::new("tool.limit"))?,
-    );
+    let capacity = decoder
+        .max_utf8_buffer_length_without_replacement(bytes.len())
+        .ok_or(Issue::new(limit_key))?;
+    let capacity = limit.map_or(capacity, |limit| capacity.min(limit.saturating_add(4)));
+    let mut text = String::with_capacity(capacity);
     let (result, read) =
         decoder.decode_to_string_without_replacement(&bytes[start..], &mut text, true);
+    if limit.is_some_and(|limit| text.len() > limit) {
+        return Err(Issue::new(limit_key));
+    }
     match result {
         DecoderResult::InputEmpty => Ok(text),
         DecoderResult::Malformed(length, after) => Err(invalid(
             "tool.bytes",
             start + read - usize::from(length) - usize::from(after),
         )),
-        DecoderResult::OutputFull => Err(Issue::new("tool.limit")),
+        DecoderResult::OutputFull => Err(Issue::new(limit_key)),
     }
 }
 
@@ -95,5 +100,30 @@ mod tests {
         assert!(decode(&[0x80], 0).is_err());
         assert!(encode("汉🦀", 1).is_err());
         assert!(decode(&encode("🦀", 2).unwrap(), 1).is_err());
+    }
+
+    #[test]
+    fn bounded_decode_keeps_strictness_bom_and_limit_key() {
+        let bytes = encode("中文", 1).unwrap();
+        assert_eq!(
+            decode_with_limit(&bytes, 1, Some(6), "gzip.text_limit").unwrap(),
+            "中文"
+        );
+        assert_eq!(
+            decode_with_limit(&[0xfe, 0xff, 0, 65], 3, Some(1), "gzip.text_limit").unwrap(),
+            "A"
+        );
+        assert_eq!(
+            decode_with_limit(&[b'a'; 10], 0, Some(4), "gzip.text_limit")
+                .unwrap_err()
+                .key(),
+            "gzip.text_limit"
+        );
+        assert_eq!(
+            decode_with_limit(&[0x80], 0, None, "tool.limit")
+                .unwrap_err()
+                .key(),
+            "tool.bytes"
+        );
     }
 }

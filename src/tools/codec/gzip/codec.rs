@@ -1,6 +1,6 @@
+use crate::services::encoding::decode_with_limit;
 use crate::tools::{Issue, TEXT_LIMIT, codec::encode_text};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use encoding_rs::{DecoderResult, GB18030, GBK, UTF_8, UTF_16BE, UTF_16LE};
 use flate2::{Compression, GzBuilder, bufread::MultiGzDecoder};
 use std::io::{Read, Write};
 
@@ -30,49 +30,6 @@ fn b64_error(error: base64::DecodeError, text: &str) -> Issue {
             .count()
             + 1,
     )
-}
-
-// 编码后字节与 UTF-8 文本分别限额，UTF-16 的合法字节数可达文本的两倍
-fn decode_bounded(bytes: &[u8], encoding: i32) -> Result<String, Issue> {
-    let (charset, start) = match encoding {
-        0 => (UTF_8, 0),
-        1 => (GBK, 0),
-        2 => (GB18030, 0),
-        3 if bytes.starts_with(&[0xfe, 0xff]) => (UTF_16BE, 2),
-        3 => (UTF_16LE, usize::from(bytes.starts_with(&[0xff, 0xfe])) * 2),
-        _ => return Err(Issue::new("tool.invalid")),
-    };
-    if encoding == 1 {
-        let mut index = 0;
-        while index < bytes.len() {
-            if (0x81..=0xfe).contains(&bytes[index]) {
-                if bytes.get(index + 1).is_some_and(u8::is_ascii_digit) {
-                    return Err(Issue::new("tool.bytes").with("pos", index + 1));
-                }
-                index += 1;
-            }
-            index += 1;
-        }
-    }
-    let mut decoder = charset.new_decoder_without_bom_handling();
-    let capacity = decoder
-        .max_utf8_buffer_length_without_replacement(bytes.len())
-        .ok_or(Issue::new("gzip.text_limit"))?
-        .min(TEXT_LIMIT + 4);
-    let mut text = String::with_capacity(capacity);
-    let (result, read) =
-        decoder.decode_to_string_without_replacement(&bytes[start..], &mut text, true);
-    if text.len() > TEXT_LIMIT {
-        return Err(Issue::new("gzip.text_limit"));
-    }
-    match result {
-        DecoderResult::InputEmpty => Ok(text),
-        DecoderResult::Malformed(length, after) => Err(Issue::new("tool.bytes").with(
-            "pos",
-            start + read - usize::from(length) - usize::from(after) + 1,
-        )),
-        DecoderResult::OutputFull => Err(Issue::new("gzip.text_limit")),
-    }
 }
 
 struct LimitedOutput(Vec<u8>);
@@ -135,7 +92,8 @@ pub(super) fn process(
             bytes.extend_from_slice(&chunk[..count]);
         }
         check()?;
-        let text = decode_bounded(&bytes, encoding)?;
+        // 编码后字节与 UTF-8 文本分别限额，UTF-16 的合法字节数可达文本的两倍
+        let text = decode_with_limit(&bytes, encoding, Some(TEXT_LIMIT), "gzip.text_limit")?;
         Ok(Output {
             text,
             plain_bytes: bytes.len(),

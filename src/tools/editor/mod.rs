@@ -12,7 +12,8 @@ mod lines;
 mod tests;
 
 use edit::{
-    byte_length, line_starts, lines_for, lines_for_selection, selection, splice_text, text_slice,
+    byte_length, line_starts, lines_for, lines_for_selection, lines_model, selection, splice_text,
+    text_slice,
 };
 use find::find;
 use lines::{Lines, is_large_text};
@@ -105,11 +106,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         let mut models = character_models.borrow_mut();
         let (lines, _) = models
             .entry(slot)
-            .or_insert_with(|| {
-                let lines = Rc::new(Lines::new(text.clone(), None));
-                let model = ModelRc::new(lines.clone());
-                (lines, model)
-            })
+            .or_insert_with(|| lines_model(text.clone()))
             .clone();
         drop(models);
         lines.count_for(text, anchor, cursor)
@@ -119,11 +116,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         let mut models = line_models.borrow_mut();
         let (lines, model) = models
             .entry(slot)
-            .or_insert_with(|| {
-                let lines = Rc::new(Lines::new(text.clone(), None));
-                let model = ModelRc::new(lines.clone());
-                (lines, model)
-            })
+            .or_insert_with(|| lines_model(text.clone()))
             .clone();
         drop(models);
         lines.update(text, syntax.then_some(ink), selection(anchor, cursor));

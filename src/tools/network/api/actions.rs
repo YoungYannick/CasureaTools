@@ -112,7 +112,7 @@ fn finish_persist(
     if let Some(error) = &state.error {
         state.save_error = Some(error.clone());
     }
-    view::refresh(app, state, session.store.as_ref());
+    view::refresh(app, state);
 }
 
 pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
@@ -130,7 +130,7 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
         if !state.collapsed.insert(key.to_string()) {
             state.collapsed.remove(key);
         }
-        view::refresh(app, &state, session.store.as_ref());
+        view::refresh(app, &state);
         return;
     }
     if let Some(target) = name.strip_prefix("move-to:") {
@@ -169,8 +169,8 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
     match name {
         "refresh" => {
             let state = session.lock();
-            view::refresh(app, &state, session.store.as_ref());
-            view::response(app, &state, session.store.as_ref());
+            view::refresh(app, &state);
+            view::response(app, &state);
         }
         "new-tab" | "new-request" => {
             let mut state = session.lock();
@@ -186,14 +186,14 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
             }
             workspace::new_tab(&mut state.workspace, tab);
             state.error = None;
-            view::refresh(app, &state, session.store.as_ref());
-            view::response(app, &state, session.store.as_ref());
+            view::refresh(app, &state);
+            view::response(app, &state);
         }
         "save-request" => {
             let mut state = session.lock();
             if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
                 state.error = Some(error);
-                view::refresh(app, &state, session.store.as_ref());
+                view::refresh(app, &state);
                 return;
             }
             let tab_id = state.workspace.active_tab.clone();
@@ -211,7 +211,7 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
                 cancel.store(true, Ordering::Release);
                 workspace::active_mut(&mut state.workspace).send_error = check(&cancel).err();
                 state.error = None;
-                view::refresh(app, &state, session.store.as_ref());
+                view::refresh(app, &state);
             }
         }
         "new-folder" => open_dialog(
@@ -239,7 +239,7 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
                     state.collapsed.insert(id.clone());
                     state.selected = id;
                     state.error = None;
-                    view::refresh(app, &state, session.store.as_ref());
+                    view::refresh(app, &state);
                 }
                 Err(error) => {
                     finish_persist(app, session, &mut state, "api.workspace.save", Err(error))
@@ -248,7 +248,7 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
         }
         "prepare-move" => {
             let state = session.lock();
-            view::refresh(app, &state, session.store.as_ref());
+            view::refresh(app, &state);
         }
         "delete-node" => {
             let detail = {
@@ -358,7 +358,7 @@ fn send(app: &AppWindow, jobs: &Jobs, session: &Session) {
         }
         if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
             state.error = Some(error);
-            view::refresh(app, &state, session.store.as_ref());
+            view::refresh(app, &state);
             return;
         }
         let tab = workspace::active(&state.workspace);
@@ -371,7 +371,7 @@ fn send(app: &AppWindow, jobs: &Jobs, session: &Session) {
         state.running.insert(tab_id.clone(), cancel.clone());
         workspace::active_mut(&mut state.workspace).send_error = None;
         state.error = None;
-        view::refresh(app, &state, session.store.as_ref());
+        view::refresh(app, &state);
         (tab_id, draft, cancel)
     };
     let worker = session.clone();
@@ -415,9 +415,9 @@ fn send(app: &AppWindow, jobs: &Jobs, session: &Session) {
                     tab.response = Some(Arc::new(response));
                 }
             }
-            view::refresh(app, &state, worker.store.as_ref());
+            view::refresh(app, &state);
             if state.workspace.active_tab == tab_id {
-                view::response(app, &state, worker.store.as_ref());
+                view::response(app, &state);
             }
         },
     );

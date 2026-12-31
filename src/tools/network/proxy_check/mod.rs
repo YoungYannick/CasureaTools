@@ -8,9 +8,9 @@ use self::{
 use crate::{
     AppWindow, EditorBus, NetworkRow, ProxyCheck, Tools,
     services::{config::LogLevel, jobs::Token, lock_unpoisoned},
-    tools::{Issue, Jobs, editor, model},
+    tools::{Issue, Jobs, editor, model, tr},
 };
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, SharedString};
 use std::{
     collections::{BTreeSet, HashSet},
     sync::{Arc, Mutex},
@@ -25,8 +25,12 @@ struct Record {
     result: Option<Outcome>,
 }
 
+fn tag_key(value: &str) -> Option<&str> {
+    value.strip_prefix('@')
+}
+
 impl Record {
-    fn row(&self, id: usize) -> NetworkRow {
+    fn row(&self, id: usize, translate: impl Fn(&str) -> SharedString) -> NetworkRow {
         let (protocol, host, port, username, password, status, ping, tcp, reason) =
             match (&self.entry.endpoint, &self.result) {
                 (Err(reason), _) => (
@@ -77,6 +81,7 @@ impl Record {
                     )
                 }
             };
+        let translated = |value: &str| tag_key(value).map_or_else(|| value.into(), &translate);
         NetworkRow {
             id: id as i32,
             cells: model(vec![
@@ -86,10 +91,10 @@ impl Record {
                 port.into(),
                 username.into(),
                 password.into(),
-                status.into(),
+                translated(status),
                 ping.into(),
                 tcp.into(),
-                reason.into(),
+                translated(reason),
             ]),
             ..Default::default()
         }
@@ -190,7 +195,10 @@ fn log_batch(jobs: &Jobs, state: &State, status: &str) {
     );
 }
 
-fn rows_and_counts(records: &[Record]) -> (Vec<NetworkRow>, i32, i32, i32) {
+fn rows_and_counts(
+    records: &[Record],
+    translate: impl Fn(&str) -> SharedString,
+) -> (Vec<NetworkRow>, i32, i32, i32) {
     let mut ok = 0;
     let mut failed = 0;
     let mut invalid = 0;
@@ -207,7 +215,7 @@ fn rows_and_counts(records: &[Record]) -> (Vec<NetworkRow>, i32, i32, i32) {
                 failed += 1;
             }
         }
-        rows.push(record.row(id));
+        rows.push(record.row(id, &translate));
     }
     (rows, ok, failed, invalid)
 }
@@ -215,7 +223,7 @@ fn rows_and_counts(records: &[Record]) -> (Vec<NetworkRow>, i32, i32, i32) {
 fn present(app: &AppWindow, state: &State) {
     let ui = app.global::<ProxyCheck>();
     ui.set_completed(state.completed);
-    let (rows, ok, failed, invalid) = rows_and_counts(&state.records);
+    let (rows, ok, failed, invalid) = rows_and_counts(&state.records, |key| tr(app, key));
     ui.set_ok(ok);
     ui.set_failed(failed);
     ui.set_invalid(invalid);
@@ -278,6 +286,12 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         } else {
             Issue::new("tool.single").show(app);
         }
+    });
+    let weak = app.as_weak();
+    let stored = state.clone();
+    ui.on_relabel(move || {
+        let Some(app) = weak.upgrade() else { return };
+        present(&app, &lock_unpoisoned(&stored));
     });
     let weak = app.as_weak();
     let stored = state.clone();
@@ -465,8 +479,8 @@ mod tests {
                     protocol: "HTTP",
                     candidates: vec!["HTTP"],
                     address: "proxy.test:8080".into(),
-                    username: "name".into(),
-                    password: "key".into(),
+                    username: "@proxy.ok".into(),
+                    password: "@proxy.failed".into(),
                 }),
             },
             result: None,
@@ -478,7 +492,11 @@ mod tests {
             },
             result: None,
         };
-        let (rows, ok, failed, invalid_count) = rows_and_counts(&[valid, invalid]);
+        let translate = |key: &str| SharedString::from(format!("<{key}>"));
+        let invalid_row = invalid.row(0, translate);
+        assert_eq!(invalid_row.cells.row_data(6).unwrap(), "<proxy.invalid>");
+        assert_eq!(invalid_row.cells.row_data(9).unwrap(), "<proxy.format>");
+        let (rows, ok, failed, invalid_count) = rows_and_counts(&[valid, invalid], translate);
         assert_eq!((rows.len(), ok, failed, invalid_count), (1, 0, 0, 1));
         let row = rows.into_iter().next().unwrap();
         let cell = |index| row.cells.row_data(index).unwrap();
@@ -486,9 +504,9 @@ mod tests {
         assert_eq!(row.cells.row_count(), 10);
         assert_eq!(cell(2), "proxy.test");
         assert_eq!(cell(3), "8080");
-        assert_eq!(cell(4), "name");
-        assert_eq!(cell(5), "key");
-        assert_eq!(cell(6), "@proxy.pending");
+        assert_eq!(cell(4), "@proxy.ok");
+        assert_eq!(cell(5), "@proxy.failed");
+        assert_eq!(cell(6), "<proxy.pending>");
         assert!(cell(7).is_empty() && cell(8).is_empty());
     }
 }

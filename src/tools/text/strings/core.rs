@@ -165,70 +165,118 @@ fn title(text: &str) -> String {
     initial(&text.to_lowercase())
 }
 
-fn name_words(text: &str) -> Vec<&str> {
-    let clusters: Vec<_> = text.grapheme_indices(true).collect();
-    let mut words = Vec::new();
-    let mut start = None;
-    for (i, &(offset, grapheme)) in clusters.iter().enumerate() {
-        let Some(ch) = grapheme.chars().next() else {
-            continue;
-        };
-        if !ch.is_alphanumeric() {
-            if let Some(start) = start.take() {
-                words.push(&text[start..offset]);
-            }
-            continue;
-        }
-        if let Some(begin) = start {
-            let next = clusters.get(i + 1).and_then(|(_, s)| s.chars().next());
-            let boundary = clusters[i - 1].1.chars().next().is_some_and(|previous| {
-                (previous.is_lowercase() || previous.is_numeric()) && upper_like(ch)
-                    || upper_like(previous)
-                        && upper_like(ch)
-                        && next.is_some_and(char::is_lowercase)
-            });
-            if boundary {
-                words.push(&text[begin..offset]);
-                start = Some(offset);
-            }
-        } else {
-            start = Some(offset);
-        }
-    }
-    if let Some(start) = start {
-        words.push(&text[start..]);
-    }
-    words
+struct NameWords<'a> {
+    clusters: std::iter::Peekable<unicode_segmentation::GraphemeIndices<'a>>,
+    text: &'a str,
+    start: Option<usize>,
+    previous: Option<char>,
 }
 
-fn named(text: &str, operation: usize) -> String {
-    let words = name_words(text);
+impl<'a> Iterator for NameWords<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while let Some((offset, grapheme)) = self.clusters.next() {
+            let current = grapheme.chars().next();
+            let previous = self.previous;
+            self.previous = current;
+            let Some(ch) = current else {
+                continue;
+            };
+            if !ch.is_alphanumeric() {
+                if let Some(start) = self.start.take() {
+                    return Some(&self.text[start..offset]);
+                }
+                continue;
+            }
+            if let Some(begin) = self.start {
+                let next = self
+                    .clusters
+                    .peek()
+                    .and_then(|(_, grapheme)| grapheme.chars().next());
+                let boundary = previous.is_some_and(|previous| {
+                    (previous.is_lowercase() || previous.is_numeric()) && upper_like(ch)
+                        || upper_like(previous)
+                            && upper_like(ch)
+                            && next.is_some_and(char::is_lowercase)
+                });
+                if boundary {
+                    self.start = Some(offset);
+                    return Some(&self.text[begin..offset]);
+                }
+            } else {
+                self.start = Some(offset);
+            }
+        }
+        self.start.take().map(|start| &self.text[start..])
+    }
+}
+
+fn name_words(text: &str) -> NameWords<'_> {
+    NameWords {
+        clusters: text.grapheme_indices(true).peekable(),
+        text,
+        start: None,
+        previous: None,
+    }
+}
+
+fn push_initial(result: &mut String, text: &str) {
+    let mut first = true;
+    for ch in text.chars() {
+        if first && cased(ch) {
+            result.extend(ch.to_uppercase());
+            first = false;
+        } else {
+            result.push(ch);
+        }
+    }
+}
+
+fn named(
+    text: &str,
+    operation: usize,
+    check: &impl Fn() -> Result<(), Issue>,
+) -> Result<String, Issue> {
     let separator = match operation {
         6 | 7 => "_",
         8 => "-",
         _ => "",
     };
-    words
-        .iter()
-        .enumerate()
-        .map(|(i, word)| match operation {
-            4 if i == 0 => word.to_lowercase(),
-            4 | 5 => title(word),
-            7 => word.to_uppercase(),
-            _ => word.to_lowercase(),
-        })
-        .collect::<Vec<_>>()
-        .join(separator)
+    let mut result = String::with_capacity(text.len());
+    check()?;
+    for (i, word) in name_words(text).enumerate() {
+        if i > 0 {
+            result.push_str(separator);
+        }
+        if i % 4096 == 0 {
+            check()?;
+        }
+        match operation {
+            4 if i == 0 => result.push_str(&word.to_lowercase()),
+            4 | 5 => push_initial(&mut result, &word.to_lowercase()),
+            7 => result.push_str(&word.to_uppercase()),
+            _ => result.push_str(&word.to_lowercase()),
+        }
+    }
+    check()?;
+    Ok(result)
 }
 
-fn sentence_case(text: &str) -> String {
+fn sentence_case(text: &str, check: &impl Fn() -> Result<(), Issue>) -> Result<String, Issue> {
     let lower = text.to_lowercase();
     let mut result = String::with_capacity(lower.len());
+    let mut count = 0usize;
+    check()?;
     // 在 Unicode 句界基础上补充小写句首，满足手工输入的句子转换约定
     for sentence in lower.split_sentence_bounds() {
         let mut first = true;
-        let chars: Vec<_> = sentence.chars().collect();
-        for (i, &ch) in chars.iter().enumerate() {
+        let mut chars = sentence.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if count.is_multiple_of(4096) {
+                check()?;
+            }
+            count += 1;
             if first && cased(ch) {
                 result.extend(ch.to_uppercase());
                 first = false;
@@ -236,13 +284,14 @@ fn sentence_case(text: &str) -> String {
                 result.push(ch);
             }
             if matches!(ch, '!' | '?' | '。' | '！' | '？' | '\r' | '\n')
-                || ch == '.' && chars.get(i + 1).is_none_or(|c| c.is_whitespace())
+                || ch == '.' && chars.peek().is_none_or(|c| c.is_whitespace())
             {
                 first = true;
             }
         }
     }
-    result
+    check()?;
+    Ok(result)
 }
 
 fn transform(
@@ -251,17 +300,19 @@ fn transform(
     check: &impl Fn() -> Result<(), Issue>,
 ) -> Result<String, Issue> {
     let result = match operation {
-        0 => sentence_case(text),
+        0 => sentence_case(text, check)?,
         1 => text.to_lowercase(),
         2 => text.to_uppercase(),
         3 => {
             let mut result = String::with_capacity(text.len());
             let mut end = 0;
-            for (i, word) in text.unicode_word_indices() {
-                check()?;
-                result.push_str(&text[end..i]);
+            for (i, (offset, word)) in text.unicode_word_indices().enumerate() {
+                if i % 4096 == 0 {
+                    check()?;
+                }
+                result.push_str(&text[end..offset]);
                 result.push_str(&title(word));
-                end = i + word.len();
+                end = offset + word.len();
             }
             result.push_str(&text[end..]);
             result
@@ -269,8 +320,7 @@ fn transform(
         4..=8 => {
             let mut result = String::with_capacity(text.len());
             for line in lines(text) {
-                check()?;
-                result.push_str(&named(line.content, operation));
+                result.push_str(&named(line.content, operation, check)?);
                 result.push_str(line.separator);
             }
             result

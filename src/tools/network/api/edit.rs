@@ -157,12 +157,12 @@ pub fn edit(app: &AppWindow, session: &Session, key: &str, value: &str) {
         result = pending.map_or(Ok(()), Err);
     }
     state.error = result.err();
-    view::refresh(app, &state, session.store.as_ref());
+    view::refresh(app, &state);
     if matches!(
         key,
         "response-view" | "reveal-secrets" | "settings.auto_codec"
     ) {
-        view::response(app, &state, session.store.as_ref());
+        view::response(app, &state);
     }
 }
 
@@ -273,7 +273,7 @@ pub fn row(app: &AppWindow, session: &Session, row: i32, column: i32, value: &st
     }
     if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
         state.error = Some(error);
-        view::refresh(app, &state, session.store.as_ref());
+        view::refresh(app, &state);
         return;
     }
     let multipart = matches!(
@@ -293,7 +293,7 @@ pub fn row(app: &AppWindow, session: &Session, row: i32, column: i32, value: &st
             _ => {}
         }
         state.error = None;
-        view::refresh(app, &state, session.store.as_ref());
+        view::refresh(app, &state);
     }
 }
 
@@ -310,7 +310,7 @@ pub fn row_operation(
     }
     if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
         state.error = Some(error);
-        view::refresh(app, &state, session.store.as_ref());
+        view::refresh(app, &state);
         return;
     }
     if let Some(rows) = rows_mut(&mut state) {
@@ -331,7 +331,7 @@ pub fn row_operation(
             _ => {}
         }
         state.error = None;
-        view::refresh(app, &state, session.store.as_ref());
+        view::refresh(app, &state);
     }
 }
 
@@ -342,7 +342,7 @@ pub fn set_file(app: &AppWindow, session: &Session, target: &str, row: i32, path
     }
     if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
         state.error = Some(error);
-        view::refresh(app, &state, session.store.as_ref());
+        view::refresh(app, &state);
         return;
     }
     let tab = workspace::active_mut(&mut state.workspace);
@@ -355,5 +355,5 @@ pub fn set_file(app: &AppWindow, session: &Session, target: &str, row: i32, path
         field.file = Some(path);
     }
     state.error = None;
-    view::refresh(app, &state, session.store.as_ref());
+    view::refresh(app, &state);
 }

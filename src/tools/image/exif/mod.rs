@@ -2,21 +2,21 @@
 pub(crate) mod fixtures;
 mod meta;
 
+use super::helpers::{preview, read_source, rgba_image, size_text};
 use crate::services::config::LogLevel;
 use crate::services::jobs::Jobs;
 use crate::services::lock_unpoisoned;
 use crate::tools::image::codec;
-use crate::tools::{Issue, model, read, tr};
+use crate::tools::{Issue, model, tr};
 use crate::{AppWindow, ExifRow, ImageExif, Tools};
 use image::RgbaImage;
 use meta::{Category, Detail, Discovery, FieldValue, Group};
 use sha2::{Digest, Sha256};
-use slint::{ComponentHandle, Image, SharedPixelBuffer};
+use slint::ComponentHandle;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const PREVIEW_MAX: u32 = 1024;
 const LOAD_JOB: &str = "image_exif.load";
 const PROCESS_JOB: &str = "image_exif.process";
 const SAVE_JOB: &str = "image_exif.save";
@@ -55,55 +55,6 @@ struct State {
     processed: Option<Processed>,
     saved: Option<PathBuf>,
     message: Option<Issue>,
-}
-
-fn size_text(bytes: usize) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
-    }
-}
-
-fn rgba_image(pixels: &RgbaImage) -> Image {
-    Image::from_rgba8(SharedPixelBuffer::clone_from_slice(
-        pixels.as_raw(),
-        pixels.width(),
-        pixels.height(),
-    ))
-}
-
-fn preview(pixels: &RgbaImage) -> RgbaImage {
-    let (width, height) = pixels.dimensions();
-    let edge = width.max(height);
-    if edge <= PREVIEW_MAX {
-        return pixels.clone();
-    }
-    let scale = f64::from(PREVIEW_MAX) / f64::from(edge);
-    let target_width = ((f64::from(width) * scale).round() as u32).max(1);
-    let target_height = ((f64::from(height) * scale).round() as u32).max(1);
-    image::imageops::resize(
-        pixels,
-        target_width,
-        target_height,
-        image::imageops::FilterType::Lanczos3,
-    )
-}
-
-fn read_source(path: &Path, signature: Option<[u8; 32]>) -> Result<Vec<u8>, Issue> {
-    let bytes = read(path, codec::FILE_LIMIT).map_err(|error| {
-        if error.key() == "tool.limit" {
-            Issue::new("image.large").with("max", codec::FILE_LIMIT / 1024 / 1024)
-        } else {
-            error
-        }
-    })?;
-    if signature.is_some_and(|expected| expected != <[u8; 32]>::from(Sha256::digest(&bytes))) {
-        return Err(Issue::new("image.changed"));
-    }
-    Ok(bytes)
 }
 
 fn same_file(source: &Path, target: &Path) -> bool {

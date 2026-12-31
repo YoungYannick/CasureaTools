@@ -287,7 +287,7 @@ pub fn prepare(request: &Request, check: &impl Fn() -> Result<()>) -> Result<Pre
         method: method.to_string(),
         url: url.to_string(),
         headers,
-        body,
+        body: body.into(),
         settings: settings.clone(),
     })
 }
@@ -548,7 +548,7 @@ mod tests {
             ..Request::default()
         };
         assert_eq!(
-            prepare(&request, &|| Ok(())).unwrap().body,
+            &prepare(&request, &|| Ok(())).unwrap().body[..],
             "中文".as_bytes()
         );
         let limited = Request {
@@ -619,6 +619,9 @@ mod tests {
             },
             ..Request::default()
         };
-        assert_eq!(prepare(&form, &|| Ok(())).unwrap().body, b"name=a+b%2Bc");
+        assert_eq!(
+            &prepare(&form, &|| Ok(())).unwrap().body[..],
+            b"name=a+b%2Bc"
+        );
     }
 }

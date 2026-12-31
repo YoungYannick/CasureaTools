@@ -162,8 +162,8 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
         jobs: Some(jobs.clone()),
     };
     session.log_outcome("api.workspace.load", load_error.as_ref());
-    view::refresh(app, &session.lock(), session.store.as_ref());
-    view::response(app, &session.lock(), session.store.as_ref());
+    view::refresh(app, &session.lock());
+    view::response(app, &session.lock());
 
     let weak = app.as_weak();
     let state = session.clone();
@@ -192,8 +192,8 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
         {
             guard.workspace.active_tab = tab.id.clone();
             guard.error = None;
-            view::refresh(&app, &guard, state.store.as_ref());
-            view::response(&app, &guard, state.store.as_ref());
+            view::refresh(&app, &guard);
+            view::response(&app, &guard);
         }
     });
     let weak = app.as_weak();
@@ -222,8 +222,8 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
                 .id
                 .clone();
             }
-            view::refresh(&app, &guard, state.store.as_ref());
-            view::response(&app, &guard, state.store.as_ref());
+            view::refresh(&app, &guard);
+            view::response(&app, &guard);
         }
     });
     let weak = app.as_weak();
@@ -242,8 +242,8 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
         {
             guard.error = workspace::open_request(&mut guard.workspace, &key).err();
         }
-        view::refresh(&app, &guard, state.store.as_ref());
-        view::response(&app, &guard, state.store.as_ref());
+        view::refresh(&app, &guard);
+        view::response(&app, &guard);
     });
     let weak = app.as_weak();
     let state = session.clone();
@@ -253,7 +253,7 @@ pub(crate) fn install(app: &AppWindow, jobs: &Jobs, paths: &Paths) -> Session {
         };
         let mut guard = state.lock();
         guard.selected = key.to_string();
-        view::refresh(&app, &guard, state.store.as_ref());
+        view::refresh(&app, &guard);
     });
     let weak = app.as_weak();
     let state = session.clone();

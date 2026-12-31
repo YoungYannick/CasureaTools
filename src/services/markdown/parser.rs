@@ -279,14 +279,7 @@ pub(crate) fn tabs_insertion(
         let frame = &frames[index];
         let required = match frame.kind {
             ContainerKind::Tabs => child_fence + 1,
-            ContainerKind::TabItem => {
-                if child_kind == ContainerKind::Tabs {
-                    child_fence + 1
-                } else {
-                    child_fence
-                }
-            }
-            ContainerKind::Details => {
+            ContainerKind::TabItem | ContainerKind::Details => {
                 if child_kind == ContainerKind::Tabs {
                     child_fence + 1
                 } else {

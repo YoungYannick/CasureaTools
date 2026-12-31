@@ -64,6 +64,22 @@ pub struct Activity {
     inner: Arc<Mutex<Inner>>,
 }
 
+fn sample_speed(transfer: &mut ActiveTransfer, now: Instant) {
+    let elapsed = now.duration_since(transfer.sample_at);
+    if elapsed >= Duration::from_millis(500) {
+        let bytes = transfer.sent.saturating_sub(transfer.sample_bytes);
+        transfer.speed = (bytes as u128 * 1_000_000 / elapsed.as_micros().max(1)) as u64;
+        transfer.sample_at = now;
+        transfer.sample_bytes = transfer.sent;
+    }
+}
+
+fn prune_visitors(inner: &mut Inner, now: Instant) {
+    inner
+        .visitors
+        .retain(|_, visitor| now.duration_since(visitor.seen) < VISITOR_TIMEOUT);
+}
+
 impl Activity {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner
@@ -161,13 +177,7 @@ impl Activity {
         let now = Instant::now();
         transfer.sent = sent.min(transfer.total);
         transfer.last_progress = now;
-        let elapsed = now.duration_since(transfer.sample_at);
-        if elapsed >= Duration::from_millis(500) {
-            let bytes = transfer.sent.saturating_sub(transfer.sample_bytes);
-            transfer.speed = (bytes as u128 * 1_000_000 / elapsed.as_micros().max(1)) as u64;
-            transfer.sample_at = now;
-            transfer.sample_bytes = transfer.sent;
-        }
+        sample_speed(transfer, now);
     }
 
     pub fn finish(&self, id: u64, state: TransferState) {
@@ -244,9 +254,7 @@ impl Activity {
     pub fn heartbeat(&self, peer: IpAddr, id: &str) -> bool {
         let mut inner = self.lock();
         let now = Instant::now();
-        inner
-            .visitors
-            .retain(|_, visitor| now.duration_since(visitor.seen) < VISITOR_TIMEOUT);
+        prune_visitors(&mut inner, now);
         let key = format!("{}|{id}", normalize(peer));
         if !inner.visitors.contains_key(&key) && inner.visitors.len() >= VISITOR_LIMIT {
             return false;
@@ -264,19 +272,11 @@ impl Activity {
     pub fn snapshot(&self) -> (Vec<TransferView>, usize) {
         let mut inner = self.lock();
         let now = Instant::now();
-        inner
-            .visitors
-            .retain(|_, visitor| now.duration_since(visitor.seen) < VISITOR_TIMEOUT);
+        prune_visitors(&mut inner, now);
         let visitors = inner.visitors.len();
         let mut rows = Vec::with_capacity(inner.active.len() + inner.finished.len());
         for transfer in inner.active.values_mut() {
-            let elapsed = now.duration_since(transfer.sample_at);
-            if elapsed >= Duration::from_millis(500) {
-                let bytes = transfer.sent.saturating_sub(transfer.sample_bytes);
-                transfer.speed = (bytes as u128 * 1_000_000 / elapsed.as_micros().max(1)) as u64;
-                transfer.sample_at = now;
-                transfer.sample_bytes = transfer.sent;
-            }
+            sample_speed(transfer, now);
             rows.push(TransferView {
                 file: transfer.file.clone(),
                 source: transfer.peer.to_string(),
@@ -298,6 +298,12 @@ impl Activity {
         }));
         rows.truncate(HISTORY_LIMIT + ACTIVE_LIMIT);
         (rows, visitors)
+    }
+
+    pub fn visitor_count(&self) -> usize {
+        let mut inner = self.lock();
+        prune_visitors(&mut inner, Instant::now());
+        inner.visitors.len()
     }
 
     pub fn active_transfers(&self) -> usize {
@@ -361,8 +367,10 @@ mod tests {
             )
             .unwrap();
         assert!(activity.heartbeat("192.168.1.5".parse().unwrap(), "visitor"));
+        assert_eq!(activity.visitor_count(), 1);
         activity.stop();
         assert!(transfer.cancel.load(Ordering::Acquire));
+        assert_eq!(activity.visitor_count(), 0);
         assert_eq!(activity.snapshot().1, 0);
         assert_eq!(activity.snapshot().0[0].state, TransferState::Stopped);
 

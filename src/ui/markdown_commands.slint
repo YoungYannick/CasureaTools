@@ -1,0 +1,32 @@
+import { I18n } from "theme.slint";
+
+export global MarkdownCommands {
+    out property <[int]> insert-ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    out property <[string]> insert-labels: [
+        I18n.t("markdown.insert_heading"),
+        I18n.t("markdown.insert_bold"),
+        I18n.t("markdown.insert_italic"),
+        I18n.t("markdown.insert_strike"),
+        I18n.t("markdown.insert_code"),
+        I18n.t("markdown.insert_link"),
+        I18n.t("markdown.insert_image"),
+        I18n.t("markdown.insert_quote"),
+        I18n.t("markdown.insert_list"),
+        I18n.t("markdown.insert_ordered"),
+        I18n.t("markdown.insert_task"),
+        I18n.t("markdown.insert_table"),
+        I18n.t("markdown.insert_rule")
+    ];
+    out property <[int]> forum-ids: [13, 14, 15, 16, 17, 18, 19];
+    out property <[string]> forum-labels: [
+        I18n.t("markdown.callout_note"),
+        I18n.t("markdown.callout_tip"),
+        I18n.t("markdown.callout_important"),
+        I18n.t("markdown.callout_warning"),
+        I18n.t("markdown.callout_critical"),
+        I18n.t("markdown.details"),
+        I18n.t("markdown.tabs")
+    ];
+    out property <int> ansi-id: 20;
+    out property <string> ansi-label: I18n.t("markdown.ansi");
+}

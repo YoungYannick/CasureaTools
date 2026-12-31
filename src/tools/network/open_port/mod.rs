@@ -38,18 +38,20 @@ fn parse(text: &str) -> Result<Vec<bool>, Issue> {
     Ok(ports)
 }
 
-fn row(id: usize, port: &LocalPort) -> NetworkRow {
+fn row(app: &AppWindow, id: usize, port: &LocalPort) -> NetworkRow {
     NetworkRow {
         id: id as i32,
         can_close: port.can_terminate(),
         cells: model(vec![
             port.address.port().to_string().into(),
-            if port.is_udp() {
-                "@port.bound"
-            } else {
-                "@port.listening"
-            }
-            .into(),
+            tr(
+                app,
+                if port.is_udp() {
+                    "port.bound"
+                } else {
+                    "port.listening"
+                },
+            ),
             if port.is_udp() { "UDP" } else { "TCP" }.into(),
             super::results::address(port.address).into(),
             port.pid.to_string().into(),
@@ -187,7 +189,11 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
             api.set_udp((ports.len() - tcp) as i32);
             api.set_message(status.into());
             api.set_rows(model(
-                ports.iter().enumerate().map(|(id, p)| row(id, p)).collect(),
+                ports
+                    .iter()
+                    .enumerate()
+                    .map(|(id, p)| row(app, id, p))
+                    .collect(),
             ));
             *lock_unpoisoned(&owners) = ports;
         },
@@ -197,6 +203,20 @@ fn refresh(app: &AppWindow, jobs: &Jobs, owners: &Owners, target: Option<LocalPo
 pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let api = app.global::<OpenPort>();
     let owners = Owners::default();
+    let weak = app.as_weak();
+    let state = owners.clone();
+    api.on_relabel(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let ports = lock_unpoisoned(&state).clone();
+        let api = app.global::<OpenPort>();
+        api.set_rows(model(
+            ports
+                .iter()
+                .enumerate()
+                .map(|(id, p)| row(&app, id, p))
+                .collect(),
+        ));
+    });
     let weak = app.as_weak();
     let pool = jobs.clone();
     let state = owners.clone();

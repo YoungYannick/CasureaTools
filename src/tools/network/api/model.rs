@@ -1,3 +1,4 @@
+use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA: u32 = 2;
@@ -213,7 +214,7 @@ pub struct Prepared {
     pub method: String,
     pub url: String,
     pub headers: Vec<EffectiveHeader>,
-    pub body: Vec<u8>,
+    pub body: Bytes,
     pub settings: Settings,
 }
 

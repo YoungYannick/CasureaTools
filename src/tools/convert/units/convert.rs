@@ -470,6 +470,18 @@ fn format_relation(from: &str, to: &str, factor: &Decimal, exact: bool) -> Strin
     }
 }
 
+fn divide(value: &Decimal, factor: &Decimal) -> Result<(Decimal, bool), UnitsError> {
+    match value.div_exact(factor) {
+        Some(exact) => Ok((exact, true)),
+        None => Ok((
+            value
+                .div_round(factor, SIGNIFICANT_DIGITS)
+                .ok_or(UnitsError::Invalid)?,
+            false,
+        )),
+    }
+}
+
 pub fn convert(
     group: Group,
     value_text: &str,
@@ -511,28 +523,12 @@ pub fn convert(
     };
     let from_factor = factor(from_index).ok_or(UnitsError::Invalid)?;
     let from_name = units[from_index];
+    let scaled = value.mul(&from_factor);
     let mut rows = Vec::with_capacity(units.len());
     for (index, &to_name) in units.iter().enumerate() {
         let to_factor = factor(index).ok_or(UnitsError::Invalid)?;
-        let scaled = value.mul(&from_factor);
-        let (result, _) = match scaled.div_exact(&to_factor) {
-            Some(exact) => (exact, true),
-            None => (
-                scaled
-                    .div_round(&to_factor, SIGNIFICANT_DIGITS)
-                    .ok_or(UnitsError::Invalid)?,
-                false,
-            ),
-        };
-        let (relation_factor, exact) = match from_factor.div_exact(&to_factor) {
-            Some(exact) => (exact, true),
-            None => (
-                from_factor
-                    .div_round(&to_factor, SIGNIFICANT_DIGITS)
-                    .ok_or(UnitsError::Invalid)?,
-                false,
-            ),
-        };
+        let (result, _) = divide(&scaled, &to_factor)?;
+        let (relation_factor, exact) = divide(&from_factor, &to_factor)?;
         rows.push(Row {
             unit: to_name,
             result: result.format_result(),

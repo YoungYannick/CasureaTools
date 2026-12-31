@@ -14,11 +14,14 @@ export global OpenPort {
     in property <int> tcp;
     in property <int> udp;
     callback run();
+    callback relabel();
     callback confirm(int);
     callback clear();
 }
 
 export component PortPage inherits Rectangle {
+    private property <int> locale-revision: I18n.revision;
+    changed locale-revision => { OpenPort.relabel(); }
     private property <string> status: OpenPort.message == "" ? "" : I18n.t(OpenPort.message);
     private property <int> pending: -1;
     private property <bool> dirty;

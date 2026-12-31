@@ -11,7 +11,7 @@ export struct NetworkRow {
 }
 
 export global Results {
-    pure callback arrange([NetworkRow], int, bool, string, int, bool, bool) -> [NetworkRow];
+    pure callback arrange([NetworkRow], int, bool, string, bool) -> [NetworkRow];
     pure callback includes([int], int) -> bool;
     pure callback column-widths([float], float) -> [float];
     pure callback toggle([int], int) -> [int];
@@ -123,9 +123,9 @@ component ResultGrid inherits Rectangle {
                     background: cell.has-hover && !line.chosen ? Theme.hover : transparent;
                     Label {
                         x: 6px; width: parent.width - 8px; font-size: Theme.type-body; text: value;
-                        font-weight: row.hits[col] ? 700 : 400;
+                        font-weight: row.hits.length > col && row.hits[col] ? 700 : 400;
                     }
-                    if row.hits[col]: Rectangle { x: 6px; y: parent.height - 3px; height: 2px; width: parent.width - 12px; background: Theme.ink; }
+                    if row.hits.length > col && row.hits[col]: Rectangle { x: 6px; y: parent.height - 3px; height: 2px; width: parent.width - 12px; background: Theme.ink; }
                     cell := TipArea {
                         tip: value;
                         pointer-event(event) => {
@@ -163,7 +163,7 @@ export component ResultTable inherits Surface {
     private property <int> sort: -1;
     private property <bool> reverse;
     private property <string> query;
-    private property <[NetworkRow]> view: Results.arrange(root.rows, root.sort, root.reverse, root.query, I18n.revision, root.ports, root.proxy);
+    private property <[NetworkRow]> view: Results.arrange(root.rows, root.sort, root.reverse, root.query, root.proxy);
     out property <[int]> selection;
     private property <int> anchor: -1;
     private property <int> cell-index;

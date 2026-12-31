@@ -405,6 +405,7 @@ CasureaTools/
 │   │   │   ├── codec.rs            静态图片解码、编码、缩放与 ICO 图层
 │   │   │   ├── codec_tests.rs      格式读写、透明度、元数据与边界回归测试
 │   │   │   ├── files.rs            目录展开、队列限制与原子避重保存
+│   │   │   ├── helpers.rs          共用图片大小、预览、像素转换与源文件读取
 │   │   │   ├── mod.rs              图片队列状态、回调注册与文件选择
 │   │   │   ├── page.slint          两页共用的队列、预览和参数布局
 │   │   │   ├── preferences.rs      偏好同步、校验与包内自检
@@ -455,6 +456,7 @@ CasureaTools/
 │   │   ├── hotkey.slint            全局快捷键显示与录制入口
 │   │   ├── icons.slint             系统图标字形与二维码路径图标
 │   │   ├── markdown.slint          Markdown 显示模型、共用代码块与任务标记、只读排版
+│   │   ├── markdown_commands.slint 共用 Markdown 右键命令编号与文案
 │   │   ├── models.slint            界面数据类型
 │   │   ├── safe_triangle.slint     菜单安全三角与悬停停留判定
 │   │   ├── scroll.slint            公共窄滚动条与保留虚拟化的滚动容器

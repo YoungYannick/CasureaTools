@@ -121,19 +121,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     app.global::<Jwt>().on_clear(move || {
         queue.cancel(JOB);
         let Some(app) = weak.upgrade() else { return };
-        let ui = app.global::<Jwt>();
-        ui.set_busy(false);
-        ui.set_token("".into());
-        ui.set_header("".into());
-        ui.set_payload("".into());
-        ui.set_raw_header("".into());
-        ui.set_raw_payload("".into());
-        ui.set_raw_signature("".into());
-        ui.set_iat("".into());
-        ui.set_nbf("".into());
-        ui.set_exp("".into());
-        ui.set_error("".into());
-        ui.set_decoded(false);
+        reset(&app);
     });
     let weak = app.as_weak();
     let queue = jobs.clone();
@@ -177,6 +165,14 @@ fn apply_claims(app: &AppWindow, claims: &Claims) {
     ui.set_iat(claim_text(&claims.iat).into());
     ui.set_nbf(claim_text(&claims.nbf).into());
     ui.set_exp(claim_text(&claims.exp).into());
+}
+
+fn reset(app: &AppWindow) {
+    let ui = app.global::<Jwt>();
+    ui.set_busy(false);
+    ui.set_token("".into());
+    ui.set_error("".into());
+    clear_decoded(app);
 }
 
 fn clear_decoded(app: &AppWindow) {

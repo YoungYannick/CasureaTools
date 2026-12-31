@@ -235,7 +235,6 @@ fn delimiter(cell: &str) -> bool {
 
 fn fit(row: &mut Row, columns: usize) {
     row.cells.resize(columns, String::new());
-    row.cells.truncate(columns);
 }
 
 fn cell(value: &str) -> String {
@@ -274,13 +273,13 @@ fn render(parsed: &Parsed) -> String {
     render_row(&mut output, &parsed.delimiter);
     for cells in &parsed.rows {
         output.push_str(&parsed.newline);
-        let row = Row {
-            prefix: parsed.header.prefix.clone(),
-            leading: parsed.header.leading,
-            trailing: parsed.header.trailing,
-            cells: cells.clone(),
-        };
-        render_row(&mut output, &row);
+        render_cells(
+            &mut output,
+            &parsed.header.prefix,
+            parsed.header.leading,
+            parsed.header.trailing,
+            cells,
+        );
     }
     if parsed.trailing_newline {
         output.push_str(&parsed.newline);
@@ -289,12 +288,22 @@ fn render(parsed: &Parsed) -> String {
 }
 
 fn render_row(output: &mut String, row: &Row) {
-    output.push_str(&row.prefix);
-    if row.leading || row.cells.len() == 1 || row.cells[0].is_empty() {
+    render_cells(output, &row.prefix, row.leading, row.trailing, &row.cells);
+}
+
+fn render_cells(
+    output: &mut String,
+    prefix: &str,
+    leading: bool,
+    trailing: bool,
+    cells: &[String],
+) {
+    output.push_str(prefix);
+    if leading || cells.len() == 1 || cells[0].is_empty() {
         output.push_str("| ");
     }
-    output.push_str(&row.cells.join(" | "));
-    if row.trailing || row.cells.len() == 1 || row.cells.last().is_some_and(String::is_empty) {
+    output.push_str(&cells.join(" | "));
+    if trailing || cells.len() == 1 || cells.last().is_some_and(String::is_empty) {
         output.push_str(" |");
     }
 }

@@ -34,6 +34,21 @@ const LOG_STATUSES: [u16; 14] = [
     200, 201, 206, 304, 400, 403, 404, 405, 411, 413, 416, 500, 503, 507,
 ];
 
+pub(super) fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
 #[derive(Clone)]
 struct ShareEditor {
     id: String,
@@ -435,7 +450,7 @@ impl Control {
                 .flatten();
             (inner.status, home_url)
         };
-        let (_, visitors) = self.controller.activity.snapshot();
+        let visitors = self.controller.activity.visitor_count();
         Snapshot {
             status,
             home_url,

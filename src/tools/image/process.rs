@@ -1,15 +1,14 @@
 use super::codec;
 use super::files;
+use super::helpers::read_source;
 use super::present::{options, present, profile};
 use super::{IDS, Output, RESULT_LIMIT, Shared, THUMB, job};
 use crate::services::config::LogLevel;
 use crate::services::jobs::Jobs;
 use crate::services::lock_unpoisoned;
-use crate::tools::{Issue, read, tr};
+use crate::tools::{Issue, tr};
 use crate::{AppWindow, ImageOptions};
 use image::{RgbaImage, imageops};
-use sha2::{Digest, Sha256};
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -96,20 +95,6 @@ fn parse_options(o: &ImageOptions, format: codec::Format) -> Result<codec::Optio
         ico_sizes,
         keep_metadata: o.keep_metadata,
     })
-}
-
-pub(super) fn read_source(path: &Path, signature: Option<[u8; 32]>) -> Result<Vec<u8>, Issue> {
-    let bytes = read(path, codec::FILE_LIMIT).map_err(|e| {
-        if e.key == "tool.limit" {
-            Issue::new("image.large").with("max", codec::FILE_LIMIT / 1024 / 1024)
-        } else {
-            e
-        }
-    })?;
-    if signature.is_some_and(|expected| expected != <[u8; 32]>::from(Sha256::digest(&bytes))) {
-        return Err(Issue::new("image.changed"));
-    }
-    Ok(bytes)
 }
 
 // 将两幅图放在同一尺寸的透明画布上，预览保持相同像素比例

@@ -39,10 +39,9 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(proxy.get_rows().row_count(), 4);
     assert_eq!(proxy.get_invalid(), 1);
     assert!(
-        proxy
-            .get_rows()
-            .iter()
-            .all(|row| row.cells.row_data(6).unwrap() != "@proxy.invalid")
+        proxy.get_rows().iter().all(|row| {
+            row.cells.row_data(6).unwrap() == crate::tools::tr(app, "proxy.pending")
+        })
     );
     snapshot(app, "proxy-configs");
     let copied = Rc::new(RefCell::new(String::new()));
@@ -121,6 +120,8 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
         let confirmed = confirmed.clone();
         move |id| confirmed.set(id)
     });
+    let listening = crate::tools::tr(app, "port.listening");
+    let bound = crate::tools::tr(app, "port.bound");
     let row = |id, cells: [&str; 9]| NetworkRow {
         id,
         cells: model(cells.map(SharedString::from).to_vec()),
@@ -135,7 +136,7 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
             0,
             [
                 "80",
-                "@port.listening",
+                listening.as_str(),
                 "TCP",
                 "127.0.0.1",
                 "4180",
@@ -149,7 +150,7 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
             1,
             [
                 "443",
-                "@port.bound",
+                bound.as_str(),
                 "UDP",
                 "::1",
                 "3336",
@@ -163,7 +164,7 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
             2,
             [
                 "8080",
-                "@port.listening",
+                listening.as_str(),
                 "TCP",
                 "127.0.0.1",
                 "12340",
@@ -388,10 +389,11 @@ fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {
         assert!(row.cells.row_data(7).unwrap().parse::<f64>().is_ok());
         assert!(row.cells.row_data(8).unwrap().parse::<f64>().is_ok());
     }
+    let auth = crate::tools::tr(app, "proxy.auth");
     let rejected = || {
         ui.get_rows()
             .iter()
-            .filter(|r| r.cells.row_data(9).unwrap() == "@proxy.auth")
+            .filter(|r| r.cells.row_data(9).unwrap() == auth)
             .map(|r| r.id)
             .collect::<Vec<_>>()
     };

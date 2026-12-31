@@ -1,5 +1,5 @@
 use crate::services::lock_unpoisoned;
-use crate::tools::image::codec;
+use crate::tools::image::{codec, size_text};
 use crate::tools::{Issue, Jobs, TEXT_LIMIT, read, save, tr};
 use crate::{AppWindow, EditorBus, ImageCodec};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -185,12 +185,7 @@ fn show(ui: &ImageCodec, current: &Current, preview: Preview) {
         dimensions: (width, height),
         pixels,
     } = preview;
-    let bytes = source.bytes.len();
-    let size = if bytes < 1024 {
-        format!("{bytes} B")
-    } else {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    };
+    let size = size_text(source.bytes.len());
     ui.set_details(format!("{width} × {height}    ·    {size}").into());
     ui.set_name(source.name.as_str().into());
     ui.set_preview(Image::from_rgba8(

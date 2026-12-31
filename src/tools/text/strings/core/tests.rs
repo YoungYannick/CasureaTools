@@ -1,4 +1,33 @@
 use super::*;
+use std::cell::Cell;
+
+#[test]
+fn streaming_transforms_check_cancellation_and_keep_large_inputs_bounded() {
+    let text = "alphaBeta ".repeat(5000);
+    let checks = Cell::new(0);
+    let cancelled = || {
+        checks.set(checks.get() + 1);
+        if checks.get() > 2 {
+            Err(Issue::new("tool.cancelled"))
+        } else {
+            Ok(())
+        }
+    };
+    assert!(preview(&text, None, Operation::Transform(6), false, cancelled).is_err());
+    assert!(checks.get() > 2);
+    let sentence = "hello. world! ".repeat(5000);
+    let checks = Cell::new(0);
+    let cancelled = || {
+        checks.set(checks.get() + 1);
+        if checks.get() > 2 {
+            Err(Issue::new("tool.cancelled"))
+        } else {
+            Ok(())
+        }
+    };
+    assert!(preview(&sentence, None, Operation::Transform(0), false, cancelled).is_err());
+    assert!(checks.get() > 2);
+}
 
 #[test]
 fn dense_lines_and_distinct_words_fail_without_partial_results() {

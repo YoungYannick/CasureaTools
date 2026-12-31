@@ -41,6 +41,12 @@ pub(super) fn splice_text(
     output.into()
 }
 
+pub(super) fn lines_model(text: SharedString) -> (Rc<Lines>, ModelRc<EditorLine>) {
+    let lines = Rc::new(Lines::new(text, None));
+    let model = ModelRc::new(lines.clone());
+    (lines, model)
+}
+
 pub(super) fn lines_for(
     models: &mut HashMap<SharedString, (Rc<Lines>, ModelRc<EditorLine>)>,
     slot: &SharedString,
@@ -48,11 +54,7 @@ pub(super) fn lines_for(
 ) -> Rc<Lines> {
     let lines = models
         .entry(slot.clone())
-        .or_insert_with(|| {
-            let lines = Rc::new(Lines::new(text.clone(), None));
-            let model = ModelRc::new(lines.clone());
-            (lines, model)
-        })
+        .or_insert_with(|| lines_model(text.clone()))
         .0
         .clone();
     lines.ensure(text, None);
@@ -68,11 +70,7 @@ pub(super) fn lines_for_selection(
 ) -> Rc<Lines> {
     let lines = models
         .entry(slot.clone())
-        .or_insert_with(|| {
-            let lines = Rc::new(Lines::new(text.clone(), None));
-            let model = ModelRc::new(lines.clone());
-            (lines, model)
-        })
+        .or_insert_with(|| lines_model(text.clone()))
         .0
         .clone();
     lines.ensure(text, selection(anchor, cursor));

@@ -576,10 +576,10 @@ fn transfer_row(app: &AppWindow, transfer: TransferView) -> ShareTransfer {
         file: transfer.file.into(),
         source: transfer.source.into(),
         progress,
-        sent: bytes(transfer.sent).into(),
-        total: bytes(transfer.total).into(),
+        sent: human_size(transfer.sent).into(),
+        total: human_size(transfer.total).into(),
         speed: if transfer.state == TransferState::Active && transfer.speed > 0 {
-            format!("{}/s", bytes(transfer.speed)).into()
+            format!("{}/s", human_size(transfer.speed)).into()
         } else {
             "—".into()
         },
@@ -593,21 +593,6 @@ fn transfer_row(app: &AppWindow, transfer: TransferView) -> ShareTransfer {
                 TransferKind::Upload => "share.transfer_upload",
             },
         ),
-    }
-}
-
-fn bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit + 1 < UNITS.len() {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
     }
 }
 

@@ -3,6 +3,7 @@ import { Action, Surface, Field, IconButton, Check, Label, PopupSurface } from "
 import { Theme, I18n } from "theme.slint";
 import { Tools } from "toolkit.slint";
 import { Icons } from "icons.slint";
+import { MarkdownCommands } from "markdown_commands.slint";
 
 export struct EditorLine { text: string, styled: styled-text }
 export struct EditorMatch { start: int, end: int }
@@ -176,6 +177,11 @@ export component Editor inherits Surface {
         root.menu-open = false;
         menu-close-timer.stop();
         if (menu.is-open) { menu.close(); }
+    }
+    function markdown-menu-command(kind: int) {
+        root.close-menu-now();
+        input.focus();
+        root.markdown-command(kind);
     }
     changed menu-is-open => {
         if (!self.menu-is-open) {
@@ -939,15 +945,19 @@ export component Editor inherits Surface {
                             clicked => { root.close-menu-now(); input.focus(); root.select-all(); }
                         }
                         EditorMenuSeparator { shown: root.markdown-forum; }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_note"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(13); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_tip"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(14); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_important"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(15); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_warning"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(16); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.callout_critical"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(17); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.details"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(18); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-forum; label: I18n.t("markdown.tabs"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(19); } }
+                        for i in MarkdownCommands.forum-ids.length: EditorMenuItem {
+                            interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked);
+                            shown: root.markdown-forum;
+                            label: MarkdownCommands.forum-labels[i];
+                            clicked => { root.markdown-menu-command(MarkdownCommands.forum-ids[i]); }
+                        }
                         EditorMenuSeparator { shown: root.markdown-ansi; }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); shown: root.markdown-ansi; label: "ANSI"; clicked => { root.close-menu-now(); input.focus(); root.markdown-command(20); } }
+                        EditorMenuItem {
+                            interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked);
+                            shown: root.markdown-ansi;
+                            label: MarkdownCommands.ansi-label;
+                            clicked => { root.markdown-menu-command(MarkdownCommands.ansi-id); }
+                        }
                     }
                     Rectangle {
                         width: 1px;
@@ -957,19 +967,11 @@ export component Editor inherits Surface {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 0px;
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_heading"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(0); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_bold"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(1); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_italic"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(2); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_strike"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(3); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_code"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(4); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_link"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(5); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_image"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(6); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_quote"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(7); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_list"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(8); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_ordered"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(9); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_task"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(10); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_table"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(11); } }
-                        EditorMenuItem { interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked); label: I18n.t("markdown.insert_rule"); clicked => { root.close-menu-now(); input.focus(); root.markdown-command(12); } }
+                        for i in MarkdownCommands.insert-ids.length: EditorMenuItem {
+                            interactive: root.menu-open && !root.pending && (!root.large || !root.viewport.blocked);
+                            label: MarkdownCommands.insert-labels[i];
+                            clicked => { root.markdown-menu-command(MarkdownCommands.insert-ids[i]); }
+                        }
                     }
                 }
             }

@@ -98,7 +98,7 @@ pub fn save(paths: &Paths, settings: &FileShareSettings) -> io::Result<()> {
         Parsed::Missing => {}
         Parsed::Current(_) => {
             let previous = paths.read_limited(&primary, MAX_SETTINGS_BYTES)?;
-            atomic_write_bytes(paths, &backup, &previous)?;
+            atomic_write(paths, &backup, &previous)?;
         }
         Parsed::Invalid | Parsed::Newer(_) => {
             return Err(io::Error::new(
@@ -160,10 +160,6 @@ fn preserve_invalid(directory: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
 }
 
 fn atomic_write(paths: &Paths, path: &Path, bytes: &[u8]) -> io::Result<()> {
-    atomic_write_bytes(paths, path, bytes)
-}
-
-fn atomic_write_bytes(paths: &Paths, path: &Path, bytes: &[u8]) -> io::Result<()> {
     paths.check_file(path)?;
     let directory = path
         .parent()

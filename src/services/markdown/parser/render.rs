@@ -258,13 +258,7 @@ impl<'a, 'document, 'source> Renderer<'a, 'document, 'source> {
                     self.html_block(&value)?;
                 }
             }
-            Event::SoftBreak => {
-                self.extend_inline_range();
-                let inline = self.inline();
-                inline.text.push('\n');
-                inline.markup.push('\n');
-            }
-            Event::HardBreak => {
+            Event::SoftBreak | Event::HardBreak => {
                 self.extend_inline_range();
                 let inline = self.inline();
                 inline.text.push('\n');

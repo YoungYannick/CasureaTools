@@ -1,5 +1,5 @@
 use num_bigint::BigUint;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 const INPUT_LIMIT: usize = 128;
 
@@ -177,19 +177,16 @@ pub fn calculate(input: &str, full_groups: bool) -> Result<SubnetInfo, SubnetErr
     if address_text.is_empty() {
         return Err(SubnetError::InvalidAddress);
     }
-    let family = if address_text.parse::<Ipv4Addr>().is_ok() {
-        Family::V4
-    } else if address_text.parse::<Ipv6Addr>().is_ok() {
-        Family::V6
-    } else {
-        return Err(SubnetError::InvalidAddress);
+    let address = address_text
+        .parse::<IpAddr>()
+        .map_err(|_| SubnetError::InvalidAddress)?;
+    let family = match address {
+        IpAddr::V4(_) => Family::V4,
+        IpAddr::V6(_) => Family::V6,
     };
     let prefix = parse_prefix(prefix_text, family)?;
-    match family {
-        Family::V4 => {
-            let address = address_text
-                .parse::<Ipv4Addr>()
-                .map_err(|_| SubnetError::InvalidAddress)?;
+    match address {
+        IpAddr::V4(address) => {
             let mask = if prefix == 0 {
                 0
             } else {
@@ -222,10 +219,7 @@ pub fn calculate(input: &str, full_groups: bool) -> Result<SubnetInfo, SubnetErr
                 kind: classify_v4(network, prefix),
             })
         }
-        Family::V6 => {
-            let address = address_text
-                .parse::<Ipv6Addr>()
-                .map_err(|_| SubnetError::InvalidAddress)?;
+        IpAddr::V6(address) => {
             let mask = if prefix == 0 {
                 0
             } else {

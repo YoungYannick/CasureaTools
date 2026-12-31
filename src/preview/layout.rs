@@ -760,6 +760,8 @@ fn open_port(app: &AppWindow) {
     ui.set_closing(false);
     ui.set_tcp(3);
     ui.set_udp(0);
+    let listening = crate::tools::tr(app, "port.listening");
+    let bound = crate::tools::tr(app, "port.bound");
     let row = |id, cells: [&str; 9]| NetworkRow {
         id,
         cells: model(cells.map(SharedString::from).to_vec()),
@@ -771,7 +773,7 @@ fn open_port(app: &AppWindow) {
             0,
             [
                 "80",
-                "@port.listening",
+                listening.as_str(),
                 "TCP",
                 "127.0.0.1",
                 "4180",
@@ -785,7 +787,7 @@ fn open_port(app: &AppWindow) {
             1,
             [
                 "443",
-                "@port.bound",
+                bound.as_str(),
                 "UDP",
                 "::1",
                 "3336",
@@ -799,7 +801,7 @@ fn open_port(app: &AppWindow) {
             2,
             [
                 "8080",
-                "@port.listening",
+                listening.as_str(),
                 "TCP",
                 "127.0.0.1",
                 "12340",

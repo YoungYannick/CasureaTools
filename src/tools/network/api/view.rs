@@ -2,7 +2,6 @@ use super::{
     State,
     assemble::{self, sensitive},
     model::*,
-    store::Store,
     workspace,
 };
 use crate::{ApiChild, ApiField, ApiGroup, ApiNode, ApiRow, ApiTab, ApiWorkbench, AppWindow};
@@ -128,7 +127,7 @@ fn auth_fields(app: &AppWindow, value: &Auth) -> (i32, Vec<ApiField>) {
     }
 }
 
-pub fn refresh(app: &AppWindow, state: &State, _store: Option<&Store>) {
+pub fn refresh(app: &AppWindow, state: &State) {
     let ui = app.global::<ApiWorkbench>();
     let workspace = &state.workspace;
     let tab = workspace::active(workspace);
@@ -448,7 +447,7 @@ fn hex(bytes: &[u8]) -> String {
         .join("\n")
 }
 
-pub fn response(app: &AppWindow, state: &State, _store: Option<&Store>) {
+pub fn response(app: &AppWindow, state: &State) {
     let ui = app.global::<ApiWorkbench>();
     let tab = workspace::active(&state.workspace);
     ui.set_response_image(Default::default());

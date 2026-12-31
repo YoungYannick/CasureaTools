@@ -1,5 +1,6 @@
 pub(crate) mod qr;
 
+use super::helpers::{preview, rgba_image};
 use crate::services::config::LogLevel;
 use crate::services::jobs::Jobs;
 use crate::services::lock_unpoisoned;
@@ -8,7 +9,7 @@ use crate::tools::{Issue, read, tr};
 use crate::{AppWindow, QrCode, Tools};
 use image::RgbaImage;
 use qr::{Level, QrError, QrMatrix, RecognizeError, Recognized};
-use slint::{ComponentHandle, Image, SharedPixelBuffer};
+use slint::{ComponentHandle, Image};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -16,7 +17,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const PREVIEW_EDGE: u32 = 360;
-const PREVIEW_MAX: u32 = 1024;
 const RECOGNIZE_JOB: &str = "qr_code.recognize";
 const EXPORT_JOB: &str = "qr_code.export";
 const IMAGE_EXTENSIONS: &[&str] = &[
@@ -67,31 +67,6 @@ struct RecognizeState {
     result: Option<Recognized>,
     error: Option<Issue>,
     message: Option<Issue>,
-}
-
-fn rgba_image(pixels: &RgbaImage) -> Image {
-    Image::from_rgba8(SharedPixelBuffer::clone_from_slice(
-        pixels.as_raw(),
-        pixels.width(),
-        pixels.height(),
-    ))
-}
-
-fn preview(pixels: &RgbaImage) -> RgbaImage {
-    let (width, height) = pixels.dimensions();
-    let edge = width.max(height);
-    if edge <= PREVIEW_MAX {
-        return pixels.clone();
-    }
-    let scale = f64::from(PREVIEW_MAX) / f64::from(edge);
-    let target_width = ((f64::from(width) * scale).round() as u32).max(1);
-    let target_height = ((f64::from(height) * scale).round() as u32).max(1);
-    image::imageops::resize(
-        pixels,
-        target_width,
-        target_height,
-        image::imageops::FilterType::Lanczos3,
-    )
 }
 
 fn parse_number(text: &str) -> Option<u32> {

@@ -21,9 +21,12 @@ export global ProxyCheck {
     callback check([int]);
     callback reset();
     callback stop();
+    callback relabel();
 }
 
 export component ProxyPage inherits Rectangle {
+    private property <int> locale-revision: I18n.revision;
+    changed locale-revision => { ProxyCheck.relabel(); }
     private property <string> status: ProxyCheck.message != "" ? I18n.t(ProxyCheck.message) : "";
     private property <bool> valid: ProxyCheck.rows.length > 0;
     VerticalLayout {

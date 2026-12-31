@@ -18,11 +18,6 @@ pub(super) fn address(addr: std::net::SocketAddr) -> String {
     }
 }
 
-fn translated(ports: bool, proxy: bool, index: usize, value: &str) -> bool {
-    (ports && index == 1 && value.starts_with("@port."))
-        || (proxy && matches!(index, 6 | 9) && value.starts_with("@proxy."))
-}
-
 fn numeric_key(value: &str, latency: bool) -> Option<u64> {
     if latency {
         let (millis, fraction) = value.split_once('.')?;
@@ -39,38 +34,27 @@ fn numeric_key(value: &str, latency: bool) -> Option<u64> {
     }
 }
 
-fn arrange(
-    app: &AppWindow,
-    rows: Rows,
-    sort: i32,
-    reverse: bool,
-    query: &str,
-    ports: bool,
-    proxy: bool,
-) -> Rows {
+fn arrange(rows: Rows, sort: i32, reverse: bool, query: &str, proxy: bool) -> Rows {
     let needle = query.trim().to_lowercase();
+    if sort < 0 && needle.is_empty() {
+        return rows;
+    }
     let mut output = Vec::new();
     for mut row in rows.iter() {
-        let mut matches = Vec::new();
-        let cells: Vec<_> = row
-            .cells
-            .iter()
-            .enumerate()
-            .map(|(index, s)| {
-                let value = if translated(ports, proxy, index, &s) {
-                    tr(app, &s[1..])
-                } else {
-                    s
-                };
-                matches.push(!needle.is_empty() && value.to_lowercase().contains(&needle));
-                value
-            })
-            .collect();
-        if needle.is_empty() || matches.contains(&true) {
-            row.cells = model(cells);
+        if needle.is_empty() {
+            row.hits = Default::default();
+        } else {
+            let matches: Vec<_> = row
+                .cells
+                .iter()
+                .map(|value| value.to_lowercase().contains(&needle))
+                .collect();
+            if !matches.contains(&true) {
+                continue;
+            }
             row.hits = model(matches);
-            output.push(row);
         }
+        output.push(row);
     }
     if sort >= 0 {
         output.sort_by_cached_key(|row| {
@@ -177,32 +161,28 @@ fn lines(
             }
         })
         .collect();
-    let pick = |values: Labels, _id| {
+    let pick = |values: Labels| {
         cols.iter()
             .map(|&i| values.row_data(i).unwrap_or_default().to_string())
             .collect()
     };
     let mut lines = Vec::new();
     if header {
-        lines.push(pick(headers, -1));
+        lines.push(pick(headers));
     }
     for row in rows
         .iter()
         .filter(|r| selected.is_empty() || selected.contains(&r.id))
     {
-        lines.push(pick(row.cells, row.id));
+        lines.push(pick(row.cells));
     }
     lines
 }
 
 pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     let api = app.global::<Results>();
-    let weak = app.as_weak();
-    api.on_arrange(move |rows, sort, reverse, query, _, ports, proxy| {
-        let Some(app) = weak.upgrade() else {
-            return rows;
-        };
-        arrange(&app, rows, sort, reverse, &query, ports, proxy)
+    api.on_arrange(move |rows, sort, reverse, query, proxy| {
+        arrange(rows, sort, reverse, &query, proxy)
     });
     api.on_includes(|ids, id| ids.iter().any(|x| x == id));
     api.on_column_widths(|weights, available| {
@@ -264,23 +244,29 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
 mod tests {
     use super::*;
     #[test]
+    fn arrange_filters_without_rebuilding_cells_and_fast_paths_empty_queries() {
+        let rows = model(vec![NetworkRow {
+            id: 1,
+            cells: model(vec!["alpha".into(), "beta".into()]),
+            ..Default::default()
+        }]);
+        let arranged = arrange(rows.clone(), -1, false, "BETA", false);
+        assert_eq!(arranged.row_count(), 1);
+        let row = arranged.row_data(0).unwrap();
+        assert_eq!(row.cells.row_data(0).unwrap(), "alpha");
+        assert_eq!(row.hits.row_data(0), Some(false));
+        assert_eq!(row.hits.row_data(1), Some(true));
+        let fast = arrange(rows, -1, false, "  ", false);
+        assert_eq!(fast.row_count(), 1);
+        assert_eq!(fast.row_data(0).unwrap().hits.row_count(), 0);
+    }
+
+    #[test]
     fn latency_sort_uses_hundredths_of_a_millisecond() {
         assert!(numeric_key("2.99", true) < numeric_key("10.00", true));
         assert_eq!(numeric_key("0.01", true), Some(1));
         assert_eq!(numeric_key("", true), None);
         assert_eq!(numeric_key("65535", false), Some(65535));
-    }
-
-    #[test]
-    fn translation_is_limited_to_status_and_reason_columns() {
-        for index in 0..10 {
-            assert_eq!(
-                translated(false, true, index, "@proxy.ok"),
-                matches!(index, 6 | 9)
-            );
-            assert!(!translated(false, false, index, "@proxy.ok"));
-            assert_eq!(translated(true, false, index, "@port.bound"), index == 1);
-        }
     }
 
     #[test]
