@@ -1,4 +1,4 @@
-use super::{Session, State, assemble, model::*, view, workspace};
+use super::{Session, State, model::*, view, workspace};
 use crate::{ApiWorkbench, AppWindow};
 use slint::ComponentHandle;
 
@@ -44,6 +44,11 @@ pub fn edit(app: &AppWindow, session: &Session, key: &str, value: &str) {
         return;
     }
     let number = value.parse::<usize>().unwrap_or(0);
+    let pending = if state.read_only || matches!(key, "url" | "url-commit") {
+        None
+    } else {
+        workspace::commit_url(workspace::active_mut(&mut state.workspace)).err()
+    };
     let mut result = Ok(());
     match key {
         "request-view" => {
@@ -54,14 +59,12 @@ pub fn edit(app: &AppWindow, session: &Session, key: &str, value: &str) {
         }
         "reveal-secrets" => state.reveal = value == "true",
         "method" => workspace::active_mut(&mut state.workspace).draft.method = value.into(),
-        "url" => match assemble::parse_url(value) {
-            Ok((base, query)) => {
-                let tab = workspace::active_mut(&mut state.workspace);
-                tab.draft.url = base;
-                tab.draft.query = query;
-            }
-            Err(error) => result = Err(error),
-        },
+        "url" => {
+            workspace::active_mut(&mut state.workspace).url_text = Some(value.into());
+        }
+        "url-commit" => {
+            result = workspace::commit_url(workspace::active_mut(&mut state.workspace));
+        }
         "request-name" => {
             if value.chars().count() > 200 {
                 result =
@@ -92,13 +95,15 @@ pub fn edit(app: &AppWindow, session: &Session, key: &str, value: &str) {
                 },
                 2 => Body::Form {
                     fields: match old {
-                        Body::Form { fields } | Body::Multipart { fields } => fields,
+                        Body::Form { fields } => fields,
+                        Body::Multipart { fields } => text_fields(fields),
                         _ => Vec::new(),
                     },
                 },
                 3 => Body::Multipart {
                     fields: match old {
-                        Body::Form { fields } | Body::Multipart { fields } => fields,
+                        Body::Form { fields } => text_fields(fields),
+                        Body::Multipart { fields } => fields,
                         _ => Vec::new(),
                     },
                 },
@@ -148,6 +153,9 @@ pub fn edit(app: &AppWindow, session: &Session, key: &str, value: &str) {
         }
         _ => {}
     }
+    if result.is_ok() {
+        result = pending.map_or(Ok(()), Err);
+    }
     state.error = result.err();
     view::refresh(app, &state, session.store.as_ref());
     if matches!(
@@ -156,6 +164,16 @@ pub fn edit(app: &AppWindow, session: &Session, key: &str, value: &str) {
     ) {
         view::response(app, &state, session.store.as_ref());
     }
+}
+
+fn text_fields(fields: Vec<Pair>) -> Vec<Pair> {
+    fields
+        .into_iter()
+        .map(|mut pair| {
+            pair.file = None;
+            pair
+        })
+        .collect()
 }
 
 fn edit_auth(auth: &mut Auth, key: &str, value: &str) {
@@ -253,13 +271,25 @@ pub fn row(app: &AppWindow, session: &Session, row: i32, column: i32, value: &st
     if state.read_only || row < 0 {
         return;
     }
+    if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
+        state.error = Some(error);
+        view::refresh(app, &state, session.store.as_ref());
+        return;
+    }
+    let multipart = matches!(
+        workspace::active(&state.workspace).draft.body,
+        Body::Multipart { .. }
+    );
     if let Some(pair) = rows_mut(&mut state).and_then(|rows| rows.get_mut(row as usize)) {
         match column {
             0 => pair.name = value.into(),
-            1 => pair.value = value.into(),
+            1 => {
+                pair.value = value.into();
+                pair.file = None;
+            }
             2 => pair.has_equals = value == "true",
             3 => pair.enabled = value == "true",
-            4 => pair.file = (!value.is_empty()).then(|| value.into()),
+            4 => pair.file = (multipart && !value.is_empty()).then(|| value.into()),
             _ => {}
         }
         state.error = None;
@@ -276,6 +306,11 @@ pub fn row_operation(
 ) {
     let mut state = session.lock();
     if state.read_only {
+        return;
+    }
+    if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
+        state.error = Some(error);
+        view::refresh(app, &state, session.store.as_ref());
         return;
     }
     if let Some(rows) = rows_mut(&mut state) {
@@ -303,6 +338,11 @@ pub fn row_operation(
 pub fn set_file(app: &AppWindow, session: &Session, target: &str, row: i32, path: String) {
     let mut state = session.lock();
     if state.read_only {
+        return;
+    }
+    if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
+        state.error = Some(error);
+        view::refresh(app, &state, session.store.as_ref());
         return;
     }
     let tab = workspace::active_mut(&mut state.workspace);

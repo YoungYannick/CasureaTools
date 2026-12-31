@@ -578,6 +578,113 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     app.set_collapsed(true);
     snapshot(app, "api-collapsed-en-min-black");
 
+    language(app, 0);
+    action(app, "new-tab");
+    assert_eq!(ui.get_save_state(), "未持久化", "新建请求不应显示已保存");
+    edit(app, "request-name", "Regression");
+    edit(app, "request-view", "0");
+    ui.invoke_row_add();
+    ui.invoke_row_edit(0, 0, "old".into());
+    ui.invoke_row_edit(0, 1, "1".into());
+    ui.invoke_row_add();
+    ui.invoke_row_edit(1, 0, "off".into());
+    ui.invoke_row_edit(1, 1, "keep".into());
+    ui.invoke_row_toggle(1, false);
+    edit(app, "url", "http://example.invalid/path?");
+    assert_eq!(
+        ui.get_url(),
+        "http://example.invalid/path?",
+        "输入中的问号不能立即被规范化去掉"
+    );
+    edit(app, "url", "http://example.invalid/path?x=1&y=2");
+    assert_eq!(ui.get_url(), "http://example.invalid/path?x=1&y=2");
+    assert_eq!(ui.get_rows().row_count(), 2, "提交前不应重建 Query 行");
+    edit(app, "url-commit", "http://example.invalid/path?x=1&y=2");
+    let rows = ui.get_rows();
+    assert_eq!(rows.row_count(), 3);
+    assert_eq!(rows.row_data(0).unwrap().name, "x");
+    assert_eq!(rows.row_data(1).unwrap().name, "off");
+    assert!(!rows.row_data(1).unwrap().enabled);
+    assert_eq!(rows.row_data(2).unwrap().name, "y");
+    assert_eq!(ui.get_url(), "http://example.invalid/path?x=1&y=2");
+    edit(app, "url", "http://example.invalid/path?bad=%FF");
+    edit(app, "url-commit", "http://example.invalid/path?bad=%FF");
+    assert_eq!(
+        ui.get_url(),
+        "http://example.invalid/path?bad=%FF",
+        "无法解析的 URL 原文应保留"
+    );
+    assert!(!ui.get_error().is_empty());
+    edit(app, "url", "http://example.invalid/path?x=1&y=2");
+    edit(app, "url-commit", "http://example.invalid/path?x=1&y=2");
+    assert!(ui.get_error().is_empty());
+
+    action(app, "save-request");
+    assert_eq!(ui.get_save_state(), "已保存");
+    edit(app, "request-name", "Regression edited");
+    assert_eq!(
+        ui.get_save_state(),
+        "未持久化",
+        "修改已保存请求后应显示未持久化"
+    );
+    edit(app, "request-name", "Regression");
+    assert_eq!(ui.get_save_state(), "已保存");
+
+    edit(app, "request-view", "2");
+    edit(app, "body-mode", "3");
+    ui.invoke_row_add();
+    ui.invoke_row_edit(0, 0, "upload".into());
+    ui.invoke_row_edit(0, 1, "".into());
+    ui.invoke_row_edit(0, 4, "C:\\temp\\upload.txt".into());
+    assert_eq!(
+        ui.get_rows().row_data(0).unwrap().file,
+        "C:\\temp\\upload.txt"
+    );
+    edit(app, "body-mode", "2");
+    let row = ui.get_rows().row_data(0).unwrap();
+    assert_eq!(row.file, "", "切到表单模式应清除文件引用");
+    assert_eq!(row.value, "");
+    ui.invoke_row_edit(0, 1, "converted".into());
+    let row = ui.get_rows().row_data(0).unwrap();
+    assert_eq!(row.value, "converted");
+    assert_eq!(row.file, "");
+    ui.invoke_row_edit(0, 4, "C:\\temp\\upload.txt".into());
+    assert_eq!(
+        ui.get_rows().row_data(0).unwrap().file,
+        "",
+        "表单模式不能重新写入文件引用"
+    );
+    edit(app, "request-view", "0");
+
+    let tree_labels = || {
+        (0..ui.get_tree().row_count())
+            .map(|index| ui.get_tree().row_data(index).unwrap().label.to_string())
+            .collect::<Vec<_>>()
+    };
+    let core_id = ui.get_tree().row_data(0).unwrap().id;
+    ui.invoke_context_node(core_id.clone());
+    action(app, "duplicate-node");
+    ui.invoke_context_node(core_id.clone());
+    action(app, "duplicate-node");
+    let labels = tree_labels();
+    assert!(labels.contains(&"Core (2)".to_string()));
+    assert!(labels.contains(&"Core (3)".to_string()));
+    let long = "a".repeat(200);
+    action(app, "new-folder");
+    edit(app, "dialog-input", &long);
+    action(app, "dialog-confirm");
+    assert!(ui.get_error().is_empty());
+    action(app, "duplicate-node");
+    assert!(
+        ui.get_error().is_empty(),
+        "200 字文件夹复制后仍应通过保存校验"
+    );
+    assert!(
+        tree_labels().contains(&format!("{} (2)", "a".repeat(196))),
+        "复制后的 200 字名称应保留后缀"
+    );
+    ui.invoke_close_tab(1);
+
     app.window().set_size(size);
     app.set_theme(theme);
     app.set_pure_black(pure_black);

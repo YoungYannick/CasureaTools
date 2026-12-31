@@ -191,6 +191,11 @@ pub fn action(app: &AppWindow, jobs: &Jobs, session: &Session, name: &str) {
         }
         "save-request" => {
             let mut state = session.lock();
+            if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
+                state.error = Some(error);
+                view::refresh(app, &state, session.store.as_ref());
+                return;
+            }
             let tab_id = state.workspace.active_tab.clone();
             let fallback = view::text(app, "api.untitled");
             let result = commit(&mut state, session.store.as_ref(), |workspace| {
@@ -349,6 +354,11 @@ fn send(app: &AppWindow, jobs: &Jobs, session: &Session) {
     let (tab_id, draft, cancel) = {
         let mut state = session.lock();
         if state.read_only {
+            return;
+        }
+        if let Err(error) = workspace::commit_url(workspace::active_mut(&mut state.workspace)) {
+            state.error = Some(error);
+            view::refresh(app, &state, session.store.as_ref());
             return;
         }
         let tab = workspace::active(&state.workspace);

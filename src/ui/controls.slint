@@ -650,6 +650,7 @@ export component Field inherits Surface {
     in property <bool> read-only;
     callback edited(string);
     callback accepted(string);
+    callback committed(string);
     height: 32px;
     border-color: input.has-focus ? Theme.ring : Theme.outline;
     animate border-color { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
@@ -678,6 +679,9 @@ export component Field inherits Surface {
         accessible-label: root.placeholder;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }
+        changed has-focus => {
+            if (!self.has-focus) { root.committed(root.text); }
+        }
     }
 }
 

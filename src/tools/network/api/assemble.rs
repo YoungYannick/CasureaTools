@@ -53,6 +53,22 @@ pub fn parse_url(text: &str) -> Result<(String, Vec<Pair>)> {
     Ok((base.to_string(), rows))
 }
 
+pub fn merge_query(existing: Vec<Pair>, parsed: Vec<Pair>) -> Vec<Pair> {
+    let mut parsed = parsed.into_iter();
+    let mut merged = Vec::with_capacity(existing.len());
+    for row in existing {
+        if row.enabled {
+            if let Some(next) = parsed.next() {
+                merged.push(next);
+            }
+        } else {
+            merged.push(row);
+        }
+    }
+    merged.extend(parsed);
+    merged
+}
+
 pub fn query_url(url: &str, rows: &[Pair]) -> String {
     let base = url.split('#').next().unwrap_or(url);
     let base = base.split('?').next().unwrap_or(base);

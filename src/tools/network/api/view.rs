@@ -28,17 +28,10 @@ fn sync<T: Clone + PartialEq + 'static>(current: ModelRc<T>, items: Vec<T>) -> M
 
 pub fn state_status(app: &AppWindow, state: &State) {
     let ui = app.global::<ApiWorkbench>();
-    ui.set_save_state(
-        text(
-            app,
-            if state.read_only || state.save_error.is_some() {
-                "api.unsaved"
-            } else {
-                "api.saved"
-            },
-        )
-        .into(),
-    );
+    let tab = workspace::active(&state.workspace);
+    let unsaved =
+        state.read_only || state.save_error.is_some() || workspace::dirty(&state.workspace, tab);
+    ui.set_save_state(text(app, if unsaved { "api.unsaved" } else { "api.saved" }).into());
     let error = state
         .error
         .as_ref()
@@ -60,7 +53,15 @@ fn rows(state: &State) -> Vec<Pair> {
         0 => tab.draft.query.clone(),
         1 => tab.draft.headers.clone(),
         2 => match &tab.draft.body {
-            Body::Form { fields } | Body::Multipart { fields } => fields.clone(),
+            Body::Form { fields } => fields
+                .iter()
+                .cloned()
+                .map(|mut pair| {
+                    pair.file = None;
+                    pair
+                })
+                .collect(),
+            Body::Multipart { fields } => fields.clone(),
             _ => Vec::new(),
         },
         _ => Vec::new(),
@@ -293,7 +294,15 @@ pub fn refresh(app: &AppWindow, state: &State, _store: Option<&Store>) {
             .map_or(0, |index| index + 1) as i32,
     );
     ui.set_method(tab.draft.method.clone().into());
-    ui.set_url(assemble::query_url(&tab.draft.url, &tab.draft.query).into());
+    ui.set_url(
+        tab.url_text
+            .as_deref()
+            .map_or_else(
+                || assemble::query_url(&tab.draft.url, &tab.draft.query),
+                str::to_owned,
+            )
+            .into(),
+    );
     ui.set_request_name(tab.draft.name.clone().into());
     ui.set_request_view(tab.request_view);
     ui.set_response_view(tab.response_view);

@@ -193,7 +193,7 @@ component ApiRows inherits Rectangle {
                     height: 32px; spacing: 6px;
                     Check { width: 30px; checked: row.enabled; enabled: !ApiWorkbench.read-only; toggled(value) => { ApiWorkbench.row-toggle(index, value); } }
                     Field { min-width: 70px; horizontal-stretch: 1; text: row.name; read-only: ApiWorkbench.read-only; placeholder: I18n.t("api.name"); edited(value) => { ApiWorkbench.row-edit(index, 0, value); } }
-                    Field { min-width: 90px; horizontal-stretch: 2; text: row.file != "" ? row.file : row.value; read-only: row.file != "" || ApiWorkbench.read-only; secret: row.secret && !ApiWorkbench.reveal-secrets; placeholder: I18n.t("api.value"); edited(value) => { ApiWorkbench.row-edit(index, 1, value); } }
+                    Field { min-width: 90px; horizontal-stretch: 2; text: root.files && row.file != "" ? row.file : row.value; read-only: (root.files && row.file != "") || ApiWorkbench.read-only; secret: row.secret && !ApiWorkbench.reveal-secrets; placeholder: I18n.t("api.value"); edited(value) => { ApiWorkbench.row-edit(index, 1, value); } }
                     if root.query: Check { width: 48px; text: "="; checked: row.has-equals; enabled: !ApiWorkbench.read-only; toggled(value) => { ApiWorkbench.row-edit(index, 2, value ? "true" : "false"); } }
                     if root.files: IconButton { width: 28px; height: 28px; icon: Icons.open; label: I18n.t("api.choose_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-file(index); } }
                     if root.files && row.file != "": IconButton { width: 28px; height: 28px; icon: Icons.close; label: I18n.t("api.clear_file"); enabled: !ApiWorkbench.read-only; clicked => { ApiWorkbench.row-edit(index, 4, ""); } }
@@ -517,7 +517,7 @@ export component ApiPage inherits Rectangle {
                 HorizontalLayout {
                     height: 34px; spacing: 6px;
                     ApiMethod { }
-                    Field { min-width: 80px; horizontal-stretch: 1; text <=> ApiWorkbench.url; read-only: ApiWorkbench.read-only; placeholder: "https://"; edited(value) => { ApiWorkbench.edit("url", value); } accepted(_) => { ApiWorkbench.action("send"); } }
+                    Field { min-width: 80px; horizontal-stretch: 1; text <=> ApiWorkbench.url; read-only: ApiWorkbench.read-only; placeholder: "https://"; edited(value) => { ApiWorkbench.edit("url", value); } accepted(_) => { ApiWorkbench.action("send"); } committed(value) => { ApiWorkbench.edit("url-commit", value); } }
                     Button { width: 78px; primary: true; text: I18n.t(ApiWorkbench.busy ? "tool.stop" : "api.send"); enabled: ApiWorkbench.busy || !ApiWorkbench.read-only; clicked => { ApiWorkbench.action(ApiWorkbench.busy ? "cancel" : "send"); } }
                 }
                 Rectangle { height: 6px; }

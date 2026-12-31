@@ -242,6 +242,7 @@ pub struct Tab {
     pub response_view: i32,
     pub scroll: f32,
     pub response_scroll: f32,
+    pub url_text: Option<String>,
 }
 
 impl Default for Tab {
@@ -257,6 +258,7 @@ impl Default for Tab {
             response_view: 0,
             scroll: 0.0,
             response_scroll: 0.0,
+            url_text: None,
         }
     }
 }
