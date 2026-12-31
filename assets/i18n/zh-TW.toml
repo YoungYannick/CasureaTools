@@ -1344,6 +1344,7 @@ invalid = "此按鍵需要搭配修飾鍵，或使用 F1 至 F12"
 conflict = "快捷鍵已被其他程式占用"
 unsupported = "目前平台不支援全域快捷鍵"
 failed = "快捷鍵註冊失敗，請重試"
+clear_failed = "清除快捷鍵失敗，請重試"
 save_failed = "快捷鍵儲存失敗，已還原原綁定"
 
 [subnet]

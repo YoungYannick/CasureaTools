@@ -285,7 +285,11 @@ impl HotkeyRuntime {
             }
         };
         if let Err(error) = result {
-            return Err(error.key());
+            return Err(if desired.is_none() {
+                "hotkey.clear_failed"
+            } else {
+                error.key()
+            });
         }
         let canonical = desired.map(|hotkey| hotkey.display()).unwrap_or_default();
         let saved = {
@@ -432,6 +436,7 @@ pub(crate) fn verify_recording(app: &AppWindow) {
     #[derive(Default, Clone)]
     struct Fake {
         conflict: Rc<RefCell<Option<Hotkey>>>,
+        unregister_fails: Rc<RefCell<bool>>,
         calls: Rc<RefCell<Vec<String>>>,
     }
 
@@ -447,10 +452,15 @@ pub(crate) fn verify_recording(app: &AppWindow) {
             }
         }
 
-        fn unregister(&self, action: HotkeyAction) {
+        fn unregister(&self, action: HotkeyAction) -> Result<(), HotkeyError> {
             self.calls
                 .borrow_mut()
                 .push(format!("unregister:{}", action.config_key()));
+            if *self.unregister_fails.borrow() {
+                Err(HotkeyError::Failed)
+            } else {
+                Ok(())
+            }
         }
     }
 
@@ -458,6 +468,7 @@ pub(crate) fn verify_recording(app: &AppWindow) {
     let state = super::tests::test_state(app, &paths, LogLevel::Info);
     let fake = Fake {
         conflict: Rc::new(RefCell::new(Some(Hotkey::parse("Ctrl+Shift+C").unwrap()))),
+        unregister_fails: Rc::new(RefCell::new(false)),
         calls: Rc::new(RefCell::new(Vec::new())),
     };
     let fake_calls = fake.clone();
@@ -526,7 +537,26 @@ pub(crate) fn verify_recording(app: &AppWindow) {
         "[Warn] hotkey.rollback.failed action=\"color_picker\" reason=\"hotkey.conflict\""
     ));
     std::fs::write(&paths.config, config_bytes).unwrap();
+    *fake_calls.conflict.borrow_mut() = None;
+    runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
+    press(Modifiers::NONE, KeyCode::F9);
+    *fake_calls.unregister_fails.borrow_mut() = true;
     runtime.clear(app, &state, HotkeyAction::ColorPicker);
+    assert_eq!(app.get_hotkey_error(), "hotkey.clear_failed");
+    assert_binding("F9");
+    assert_eq!(
+        runtime
+            .state
+            .borrow()
+            .service
+            .as_ref()
+            .unwrap()
+            .active(HotkeyAction::ColorPicker),
+        Hotkey::parse("F9")
+    );
+    *fake_calls.unregister_fails.borrow_mut() = false;
+    runtime.clear(app, &state, HotkeyAction::ColorPicker);
+    assert_eq!(app.get_hotkey_error(), "");
     assert_binding("");
     runtime.shutdown();
     let calls = fake_calls.calls.borrow();

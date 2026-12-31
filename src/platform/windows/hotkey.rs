@@ -27,11 +27,12 @@ enum Command {
     Register {
         action: u32,
         hotkey: Hotkey,
-        request: Arc<Registration>,
+        request: Arc<Request>,
         reply: SyncSender<()>,
     },
     Unregister {
         action: u32,
+        request: Arc<Request>,
         reply: SyncSender<()>,
     },
     Shutdown {
@@ -40,7 +41,7 @@ enum Command {
 }
 
 #[derive(Default)]
-enum RegistrationState {
+enum RequestState {
     #[default]
     Pending,
     Cancelled,
@@ -48,16 +49,16 @@ enum RegistrationState {
 }
 
 #[derive(Default)]
-struct Registration(Mutex<RegistrationState>);
+struct Request(Mutex<RequestState>);
 
-impl Registration {
+impl Request {
     fn pending(&self) -> bool {
         matches!(
             *self
                 .0
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
-            RegistrationState::Pending
+            RequestState::Pending
         )
     }
 
@@ -66,8 +67,8 @@ impl Registration {
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if matches!(*state, RegistrationState::Pending) {
-            *state = RegistrationState::Completed(result);
+        if matches!(*state, RequestState::Pending) {
+            *state = RequestState::Completed(result);
             true
         } else {
             false
@@ -79,10 +80,10 @@ impl Registration {
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let RegistrationState::Completed(result) = *state {
+        if let RequestState::Completed(result) = *state {
             result
         } else {
-            *state = RegistrationState::Cancelled;
+            *state = RequestState::Cancelled;
             Err(HotkeyError::Failed)
         }
     }
@@ -124,7 +125,7 @@ impl Hotkeys {
     }
 
     pub(crate) fn register(&self, action: u32, hotkey: Hotkey) -> Result<(), HotkeyError> {
-        let request = Arc::new(Registration::default());
+        let request = Arc::new(Request::default());
         let (reply, response) = mpsc::sync_channel(1);
         if self
             .send(Command::Register {
@@ -141,11 +142,21 @@ impl Hotkeys {
         request.finish()
     }
 
-    pub(crate) fn unregister(&self, action: u32) {
+    pub(crate) fn unregister(&self, action: u32) -> Result<(), HotkeyError> {
+        let request = Arc::new(Request::default());
         let (reply, response) = mpsc::sync_channel(1);
-        if self.send(Command::Unregister { action, reply }).is_ok() {
+        if self
+            .send(Command::Unregister {
+                action,
+                request: request.clone(),
+                reply,
+            })
+            .is_ok()
+        {
             let _ = response.recv_timeout(REPLY_TIMEOUT);
         }
+        // 超时与完成在同一状态上交接，迟到的注销会回滚并保留原绑定
+        request.finish()
     }
 
     pub(crate) fn shutdown(&self) {
@@ -285,8 +296,16 @@ fn run_loop(
                             }
                             let _ = reply.send(());
                         }
-                        Command::Unregister { action, reply } => {
-                            unregister_action(window, &mut slots, action);
+                        Command::Unregister {
+                            action,
+                            request,
+                            reply,
+                        } => {
+                            if request.pending() {
+                                unregister_action(window, &mut slots, action, |result| {
+                                    request.complete(result)
+                                });
+                            }
                             let _ = reply.send(());
                         }
                         Command::Shutdown { reply } => {
@@ -374,14 +393,57 @@ fn register_action(
     slots.insert(slot, (action, hotkey));
 }
 
-fn unregister_action(window: HWND, slots: &mut HashMap<i32, (u32, Hotkey)>, action: u32) {
-    let slot = slots
+fn unregister_action(
+    window: HWND,
+    slots: &mut HashMap<i32, (u32, Hotkey)>,
+    action: u32,
+    complete: impl FnOnce(Result<(), HotkeyError>) -> bool,
+) {
+    let Some((slot, hotkey)) = slots
         .iter()
         .find(|(_, (owner, _))| *owner == action)
-        .map(|(slot, _)| *slot);
-    if let Some(slot) = slot {
-        // SAFETY: slot 由本线程注册，窗口句柄有效
-        let _ = unsafe { UnregisterHotKey(Some(window), slot) };
+        .map(|(slot, (_, hotkey))| (*slot, *hotkey))
+    else {
+        complete(Ok(()));
+        return;
+    };
+    unregister_slot(
+        slots,
+        slot,
+        hotkey,
+        |slot| {
+            // SAFETY: slot 由本线程注册，窗口句柄有效
+            unsafe { UnregisterHotKey(Some(window), slot).is_ok() }
+        },
+        |slot, hotkey| {
+            // SAFETY: 超时后回滚重新注册原组合，窗口句柄与槽位有效
+            unsafe {
+                RegisterHotKey(
+                    Some(window),
+                    slot,
+                    modifiers(hotkey),
+                    hotkey.key.virtual_key(),
+                )
+            }
+            .is_ok()
+        },
+        complete,
+    );
+}
+
+fn unregister_slot(
+    slots: &mut HashMap<i32, (u32, Hotkey)>,
+    slot: i32,
+    hotkey: Hotkey,
+    unregister: impl FnOnce(i32) -> bool,
+    register: impl FnOnce(i32, Hotkey) -> bool,
+    complete: impl FnOnce(Result<(), HotkeyError>) -> bool,
+) {
+    if !unregister(slot) {
+        complete(Err(HotkeyError::Failed));
+        return;
+    }
+    if complete(Ok(())) || !register(slot, hotkey) {
         slots.remove(&slot);
     }
 }
@@ -419,7 +481,7 @@ mod tests {
 
     #[test]
     fn expired_registration_cannot_commit_after_timeout() {
-        let request = Registration::default();
+        let request = Request::default();
         assert!(request.pending());
         assert_eq!(request.finish(), Err(HotkeyError::Failed));
         assert!(!request.pending());
@@ -430,10 +492,88 @@ mod tests {
     #[test]
     fn completed_registration_remains_visible_when_reply_is_missed() {
         for result in [Ok(()), Err(HotkeyError::Conflict)] {
-            let request = Registration::default();
+            let request = Request::default();
             assert!(request.complete(result));
             assert_eq!(request.finish(), result);
         }
+    }
+
+    #[test]
+    fn unregister_keeps_slot_on_failure_and_rolls_back_after_timeout() {
+        let key = Hotkey::parse("F8").unwrap();
+        let mut slots = HashMap::from([(1, (0, key))]);
+        let mut completed = None;
+        let mut registered = Vec::new();
+        unregister_slot(
+            &mut slots,
+            1,
+            key,
+            |_| false,
+            |slot, hotkey| {
+                registered.push((slot, hotkey));
+                true
+            },
+            |result| {
+                completed = Some(result);
+                true
+            },
+        );
+        assert_eq!(completed, Some(Err(HotkeyError::Failed)));
+        assert!(slots.contains_key(&1));
+        assert!(registered.is_empty());
+
+        let mut slots = HashMap::from([(1, (0, key))]);
+        let mut completed = None;
+        let mut registered = Vec::new();
+        unregister_slot(
+            &mut slots,
+            1,
+            key,
+            |_| true,
+            |slot, hotkey| {
+                registered.push((slot, hotkey));
+                true
+            },
+            |result| {
+                completed = Some(result);
+                false
+            },
+        );
+        assert_eq!(completed, Some(Ok(())));
+        assert_eq!(registered.as_slice(), &[(1, key)]);
+        assert!(slots.contains_key(&1));
+
+        let mut slots = HashMap::from([(1, (0, key))]);
+        let mut completed = None;
+        unregister_slot(
+            &mut slots,
+            1,
+            key,
+            |_| true,
+            |_, _| false,
+            |result| {
+                completed = Some(result);
+                false
+            },
+        );
+        assert_eq!(completed, Some(Ok(())));
+        assert!(slots.is_empty());
+
+        let mut slots = HashMap::from([(1, (0, key))]);
+        let mut completed = None;
+        unregister_slot(
+            &mut slots,
+            1,
+            key,
+            |_| true,
+            |_, _| true,
+            |result| {
+                completed = Some(result);
+                true
+            },
+        );
+        assert_eq!(completed, Some(Ok(())));
+        assert!(slots.is_empty());
     }
 
     #[test]

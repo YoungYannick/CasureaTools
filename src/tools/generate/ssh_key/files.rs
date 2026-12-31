@@ -13,7 +13,7 @@ pub(super) fn save(
     let mut file =
         tempfile::NamedTempFile::new_in(path.parent().ok_or_else(failed)?).map_err(|_| failed())?;
     if private {
-        restrict(&file).map_err(|_| failed())?;
+        crate::platform::restrict_private_file(file.path()).map_err(|_| failed())?;
     }
     file.write_all(contents)
         .and_then(|_| file.as_file().sync_all())
@@ -27,94 +27,6 @@ pub(super) fn save(
         })
     })?;
     Ok(())
-}
-
-#[cfg(unix)]
-fn restrict(file: &tempfile::NamedTempFile) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    file.as_file()
-        .set_permissions(std::fs::Permissions::from_mode(0o600))
-}
-
-#[cfg(windows)]
-fn restrict(file: &tempfile::NamedTempFile) -> windows::core::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::{
-        Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree},
-        Security::{
-            Authorization::{
-                ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-                SDDL_REVISION_1,
-            },
-            DACL_SECURITY_INFORMATION, GetTokenInformation, PROTECTED_DACL_SECURITY_INFORMATION,
-            PSECURITY_DESCRIPTOR, SetFileSecurityW, TOKEN_QUERY, TOKEN_USER, TokenUser,
-        },
-        System::Threading::{GetCurrentProcess, OpenProcessToken},
-    };
-    use windows::core::{PCWSTR, PWSTR};
-    struct Allocation(HLOCAL);
-    impl Drop for Allocation {
-        fn drop(&mut self) {
-            // SAFETY: self.0 来自 LocalFree 负责释放的 Win32 分配，且 Allocation 只析构一次
-            unsafe {
-                let _ = LocalFree(Some(self.0));
-            }
-        }
-    }
-    // SAFETY: 句柄、缓冲区和描述符都来自对应 Win32 查询，长度与对齐满足接口要求，取得的资源分别由 CloseHandle 和 Allocation 释放
-    unsafe {
-        let mut token = HANDLE::default();
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
-        let mut length = 0;
-        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut length);
-        // 使用 usize 缓冲区保证 TOKEN_USER 的指针对齐
-        let mut buffer = vec![0usize; (length as usize).div_ceil(std::mem::size_of::<usize>())];
-        let read = GetTokenInformation(
-            token,
-            TokenUser,
-            Some(buffer.as_mut_ptr().cast()),
-            length,
-            &mut length,
-        );
-        let _ = CloseHandle(token);
-        read?;
-        let user = &*buffer.as_ptr().cast::<TOKEN_USER>();
-        let mut sid = PWSTR::null();
-        ConvertSidToStringSidW(user.User.Sid, &mut sid)?;
-        let _sid = Allocation(HLOCAL(sid.0.cast()));
-        let sddl: Vec<u16> = format!("D:P(A;;FA;;;{})", sid.to_string()?)
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
-        let mut descriptor = PSECURITY_DESCRIPTOR::default();
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            PCWSTR(sddl.as_ptr()),
-            SDDL_REVISION_1,
-            &mut descriptor,
-            None,
-        )?;
-        let _descriptor = Allocation(HLOCAL(descriptor.0));
-        let path: Vec<u16> = file
-            .path()
-            .as_os_str()
-            .encode_wide()
-            .chain(Some(0))
-            .collect();
-        SetFileSecurityW(
-            PCWSTR(path.as_ptr()),
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            descriptor,
-        )
-        .ok()
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn restrict(_: &tempfile::NamedTempFile) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "private key permissions",
-    ))
 }
 
 #[cfg(test)]

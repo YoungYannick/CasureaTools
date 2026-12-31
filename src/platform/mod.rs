@@ -1,5 +1,7 @@
 pub mod capture;
+pub(crate) mod file_access;
 pub mod hotkey;
+pub(crate) mod network;
 pub mod pinyin;
 pub mod system_info;
 pub mod tray;
@@ -104,6 +106,21 @@ pub(crate) use windows::capture::{
 #[cfg(windows)]
 pub(crate) use windows::hotkey::Hotkeys;
 
+pub(crate) use file_access::DirectoryEntry;
+#[cfg(not(windows))]
+pub(crate) use file_access::{
+    final_path, is_reparse, list_directory, open_without_reparse, restrict_private_file,
+};
+pub(crate) use network::LocalAddress;
+#[cfg(not(windows))]
+pub(crate) use network::local_unicast_addresses;
+#[cfg(windows)]
+pub(crate) use windows::file_access::{
+    final_path, is_reparse, list_directory, open_without_reparse, restrict_private_file,
+};
+#[cfg(windows)]
+pub(crate) use windows::network::local_unicast_addresses;
+
 #[cfg(not(windows))]
 pub(crate) struct RawCapture {
     pub bounds: capture::Rect,
@@ -151,7 +168,9 @@ impl Hotkeys {
         Err(hotkey::HotkeyError::Unsupported)
     }
 
-    pub(crate) fn unregister(&self, _: u32) {}
+    pub(crate) fn unregister(&self, _: u32) -> Result<(), hotkey::HotkeyError> {
+        Err(hotkey::HotkeyError::Unsupported)
+    }
 
     pub(crate) fn shutdown(&self) {}
 }

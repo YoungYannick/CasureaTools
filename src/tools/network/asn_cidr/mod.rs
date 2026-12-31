@@ -6,7 +6,7 @@ mod tests;
 
 use crate::{
     AppWindow, AsnCidr, EditorBus, Tools,
-    services::config::LogLevel,
+    services::{config::LogLevel, lock_unpoisoned},
     tools::{Issue, Jobs, editor, save, tr},
 };
 use routes::{Summary, analyze};
@@ -97,11 +97,11 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             move |app, result| {
                 let report = match result {
                     Ok((routes, result)) => {
-                        *state.lock().unwrap() = Some(Arc::new(routes));
+                        *lock_unpoisoned(&state) = Some(Arc::new(routes));
                         result
                     }
                     Err(issue) => {
-                        *state.lock().unwrap() = None;
+                        *lock_unpoisoned(&state) = None;
                         Err(issue)
                     }
                 };
@@ -129,7 +129,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         let input = ui.get_input().to_string();
         let asn = ui.get_asn().to_string();
         let large = ui.get_large();
-        let saved = state.lock().unwrap().clone();
+        let saved = lock_unpoisoned(&state).clone();
         if input.is_empty() && saved.is_none() && !asn.is_empty() {
             return;
         }
@@ -159,7 +159,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
             ui.set_busy(false);
             ui.set_status_key("tool.cancelled".into());
         } else {
-            *current.lock().unwrap() = None;
+            *lock_unpoisoned(&current) = None;
             present(&ui, Summary::default(), "asn.ready");
         }
     });

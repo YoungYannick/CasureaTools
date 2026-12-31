@@ -173,15 +173,19 @@ CasureaTools/
 │   │       └── page.slint          设置页
 │   ├── platform/
 │   │   ├── capture.rs              捕获数据模型、坐标换算与边界校验
+│   │   ├── file_access.rs          文件路径、目录枚举与私有文件权限的平台占位
 │   │   ├── hotkey.rs               快捷键数据模型、解析与显示
 │   │   ├── mod.rs                  平台模块入口
+│   │   ├── network.rs              本机网络地址类型与平台占位
 │   │   ├── pinyin.rs               系统拼音转换
 │   │   ├── tray.rs                 系统托盘图标、事件与菜单窗口配置
 │   │   ├── system_info.rs          设备信息汇总与格式化
 │   │   └── windows/
 │   │       ├── capture.rs          桌面快照、显示器枚举与浮层窗口配置
+│   │       ├── file_access.rs      受限文件打开、路径转换、目录枚举与私钥 ACL
 │   │       ├── hotkey.rs           全局快捷键消息线程与注册
 │   │       ├── mod.rs              Windows 采集入口
+│   │       ├── network.rs          网卡单播地址枚举与硬件过滤
 │   │       ├── chipset.rs          芯片组识别与 PCI 标识映射
 │   │       ├── devices/
 │   │       │   └── storage.rs      存储设备信息

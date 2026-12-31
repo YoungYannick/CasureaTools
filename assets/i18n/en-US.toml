@@ -1344,6 +1344,7 @@ invalid = "Use a modifier with this key, or use F1 to F12"
 conflict = "Shortcut is already used by another program"
 unsupported = "Global shortcuts are not supported on this platform"
 failed = "Failed to register shortcut; try again"
+clear_failed = "Failed to clear shortcut; try again"
 save_failed = "Failed to save shortcut; previous binding restored"
 
 [subnet]

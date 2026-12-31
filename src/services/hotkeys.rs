@@ -34,7 +34,7 @@ impl HotkeyAction {
 
 pub trait Registrar {
     fn register(&self, action: HotkeyAction, hotkey: Hotkey) -> Result<(), HotkeyError>;
-    fn unregister(&self, action: HotkeyAction);
+    fn unregister(&self, action: HotkeyAction) -> Result<(), HotkeyError>;
 }
 
 impl Registrar for crate::platform::Hotkeys {
@@ -42,8 +42,8 @@ impl Registrar for crate::platform::Hotkeys {
         crate::platform::Hotkeys::register(self, action.id(), hotkey)
     }
 
-    fn unregister(&self, action: HotkeyAction) {
-        crate::platform::Hotkeys::unregister(self, action.id());
+    fn unregister(&self, action: HotkeyAction) -> Result<(), HotkeyError> {
+        crate::platform::Hotkeys::unregister(self, action.id())
     }
 }
 
@@ -52,8 +52,8 @@ impl Registrar for Box<dyn Registrar> {
         (**self).register(action, hotkey)
     }
 
-    fn unregister(&self, action: HotkeyAction) {
-        (**self).unregister(action);
+    fn unregister(&self, action: HotkeyAction) -> Result<(), HotkeyError> {
+        (**self).unregister(action)
     }
 }
 
@@ -87,7 +87,7 @@ impl<R: Registrar> HotkeyService<R> {
                 Ok(())
             }
             None => {
-                self.registrar.unregister(action);
+                self.registrar.unregister(action)?;
                 self.active[index] = None;
                 Ok(())
             }
@@ -102,7 +102,7 @@ impl<R: Registrar> HotkeyService<R> {
     pub fn shutdown(&mut self) {
         for action in HotkeyAction::ALL {
             if self.active[action.index()].take().is_some() {
-                self.registrar.unregister(action);
+                let _ = self.registrar.unregister(action);
             }
         }
     }
@@ -116,6 +116,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         conflict: Option<Hotkey>,
+        unregister_fails: std::cell::Cell<bool>,
         calls: RefCell<Vec<String>>,
     }
 
@@ -131,10 +132,15 @@ mod tests {
             }
         }
 
-        fn unregister(&self, action: HotkeyAction) {
+        fn unregister(&self, action: HotkeyAction) -> Result<(), HotkeyError> {
             self.calls
                 .borrow_mut()
                 .push(format!("unregister:{}", action.config_key()));
+            if self.unregister_fails.replace(false) {
+                Err(HotkeyError::Failed)
+            } else {
+                Ok(())
+            }
         }
     }
 
@@ -147,7 +153,7 @@ mod tests {
         let conflict = key("Ctrl+Shift+C");
         let fake = Fake {
             conflict: Some(conflict),
-            calls: RefCell::new(Vec::new()),
+            ..Default::default()
         };
         let mut service = HotkeyService::new(&fake);
         service
@@ -163,6 +169,31 @@ mod tests {
             [
                 "register:color_picker:F8",
                 "register:color_picker:Ctrl+Shift+C"
+            ]
+        );
+    }
+
+    #[test]
+    fn failed_clear_keeps_active_binding() {
+        let fake = Fake::default();
+        let mut service = HotkeyService::new(&fake);
+        service
+            .apply(HotkeyAction::ColorPicker, Some(key("F8")))
+            .unwrap();
+        fake.unregister_fails.set(true);
+        assert_eq!(
+            service.apply(HotkeyAction::ColorPicker, None),
+            Err(HotkeyError::Failed)
+        );
+        assert_eq!(service.active(HotkeyAction::ColorPicker), Some(key("F8")));
+        service.apply(HotkeyAction::ColorPicker, None).unwrap();
+        assert_eq!(service.active(HotkeyAction::ColorPicker), None);
+        assert_eq!(
+            fake.calls.borrow().as_slice(),
+            [
+                "register:color_picker:F8",
+                "unregister:color_picker",
+                "unregister:color_picker"
             ]
         );
     }
