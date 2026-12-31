@@ -2,9 +2,10 @@ use super::file_share::{clear_file_share_preview, populate_file_share_preview};
 use super::helpers::*;
 use crate::services::config::Window;
 use crate::{
-    ApiWorkbench, AppWindow, Cron, EditorBus, ExifRow, HashTool, ImageBatch, ImageCodec, ImageExif,
-    ImageOptions, ImageSession, Jwt, MarkdownTool, NetworkRow, OpenPort, QrCode, Regex, RegexMatch,
-    SshKey, Strings, ThemeMode, Transform, TransformResult, Units, UuidTool, tools::model,
+    ApiWorkbench, AppWindow, Cron, EditorBus, ExifRow, Gzip, HashTool, ImageBatch, ImageCodec,
+    ImageExif, ImageOptions, ImageSession, Jwt, Lorem, MarkdownTool, NetworkRow, OpenPort, QrCode,
+    Radix, Regex, RegexMatch, SshKey, Strings, Subnet, ThemeMode, Timestamp, Transform,
+    TransformResult, Units, UuidTool, tools::model,
 };
 use slint::{ComponentHandle, LogicalSize, Model, SharedString};
 
@@ -829,6 +830,205 @@ fn open_port(app: &AppWindow) {
     );
 }
 
+fn bottom_hints(app: &AppWindow) {
+    go(app, "gzip");
+    let gzip = app.global::<Gzip>();
+    gzip.invoke_reset();
+    let gzip_closed = snapshot(app, "layout-gzip-hint-closed-light");
+    gzip.set_plain_bytes("12".into());
+    gzip.set_gzip_bytes("34".into());
+    gzip.set_base64_chars("48".into());
+    gzip.set_ratio("25.0%".into());
+    gzip.set_has_result(true);
+    let gzip_stats = transition(
+        app,
+        &gzip_closed,
+        [252, 80, 1264, 712],
+        200,
+        "GZip 统计行出现",
+        ["layout-gzip-stats-entering", "layout-gzip-stats-light"],
+    );
+    gzip.set_error("解压失败".into());
+    let gzip_error = transition(
+        app,
+        &gzip_stats,
+        [252, 80, 1264, 712],
+        200,
+        "GZip 错误行出现",
+        ["layout-gzip-error-entering", "layout-gzip-error-light"],
+    );
+    gzip.set_error("".into());
+    gzip.set_has_result(false);
+    transition(
+        app,
+        &gzip_error,
+        [252, 80, 1264, 712],
+        200,
+        "GZip 底部提示收起",
+        ["layout-gzip-hint-closing", "layout-gzip-hint-closed-light"],
+    );
+
+    go(app, "lorem");
+    let lorem = app.global::<Lorem>();
+    lorem.invoke_clear();
+    let lorem_closed = snapshot(app, "layout-lorem-hint-closed-light");
+    lorem.set_error("生成失败".into());
+    let lorem_error = transition(
+        app,
+        &lorem_closed,
+        [252, 80, 1264, 712],
+        200,
+        "乱数假文错误提示出现",
+        ["layout-lorem-error-entering", "layout-lorem-error-light"],
+    );
+    lorem.set_error("".into());
+    let lorem_restored = transition(
+        app,
+        &lorem_error,
+        [252, 80, 1264, 712],
+        200,
+        "乱数假文错误提示收起",
+        [
+            "layout-lorem-hint-closing",
+            "layout-lorem-hint-restored-light",
+        ],
+    );
+    lorem.set_stale(true);
+    let lorem_stale = transition(
+        app,
+        &lorem_restored,
+        [252, 80, 1264, 712],
+        200,
+        "乱数假文过期提示出现",
+        ["layout-lorem-stale-entering", "layout-lorem-stale-light"],
+    );
+    lorem.invoke_clear();
+    transition(
+        app,
+        &lorem_stale,
+        [252, 80, 1264, 712],
+        200,
+        "乱数假文过期提示收起",
+        [
+            "layout-lorem-stale-closing",
+            "layout-lorem-hint-restored-light",
+        ],
+    );
+
+    go(app, "radix");
+    let radix = app.global::<Radix>();
+    radix.set_input("".into());
+    radix.invoke_convert();
+    let radix_closed = snapshot(app, "layout-radix-hint-closed-light");
+    radix.set_issue("仅支持当前进制的有效数字".into());
+    let radix_error = transition(
+        app,
+        &radix_closed,
+        [252, 50, 1264, 260],
+        100,
+        "进制转换错误提示出现",
+        ["layout-radix-error-entering", "layout-radix-error-light"],
+    );
+    radix.set_issue("".into());
+    transition(
+        app,
+        &radix_error,
+        [252, 50, 1264, 260],
+        100,
+        "进制转换错误提示收起",
+        [
+            "layout-radix-error-closing",
+            "layout-radix-hint-closed-light",
+        ],
+    );
+
+    go(app, "timestamp");
+    let timestamp = app.global::<Timestamp>();
+    timestamp.set_issue("".into());
+    let timestamp_closed = snapshot(app, "layout-timestamp-hint-closed-light");
+    timestamp.set_issue("timestamp.invalid_offset".into());
+    let timestamp_error = transition(
+        app,
+        &timestamp_closed,
+        [252, 50, 1264, 260],
+        100,
+        "时间戳错误提示出现",
+        [
+            "layout-timestamp-error-entering",
+            "layout-timestamp-error-light",
+        ],
+    );
+    timestamp.set_issue("".into());
+    transition(
+        app,
+        &timestamp_error,
+        [252, 50, 1264, 260],
+        100,
+        "时间戳错误提示收起",
+        [
+            "layout-timestamp-error-closing",
+            "layout-timestamp-hint-closed-light",
+        ],
+    );
+
+    go(app, "subnet");
+    let subnet = app.global::<Subnet>();
+    subnet.set_error("".into());
+    let subnet_closed = snapshot(app, "layout-subnet-hint-closed-light");
+    subnet.set_error("子网前缀超出范围".into());
+    let subnet_error = transition(
+        app,
+        &subnet_closed,
+        [252, 50, 1264, 240],
+        100,
+        "子网错误提示出现",
+        ["layout-subnet-error-entering", "layout-subnet-error-light"],
+    );
+    subnet.set_error("".into());
+    transition(
+        app,
+        &subnet_error,
+        [252, 50, 1264, 240],
+        100,
+        "子网错误提示收起",
+        [
+            "layout-subnet-error-closing",
+            "layout-subnet-hint-closed-light",
+        ],
+    );
+
+    go(app, "file_share");
+    advance(250);
+    clear_file_share_preview(app);
+    let state = app.global::<crate::FileShare>();
+    state.set_message("".into());
+    let share_closed = snapshot(app, "layout-file_share-message-closed-light");
+    state.set_message("端口无效".into());
+    let share_message = transition(
+        app,
+        &share_closed,
+        [252, 60, 1264, 708],
+        200,
+        "文件共享底部提示出现",
+        [
+            "layout-file_share-message-entering",
+            "layout-file_share-message-light",
+        ],
+    );
+    state.set_message("".into());
+    transition(
+        app,
+        &share_message,
+        [252, 60, 1264, 708],
+        200,
+        "文件共享底部提示收起",
+        [
+            "layout-file_share-message-closing",
+            "layout-file_share-message-closed-light",
+        ],
+    );
+}
+
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     light_layout(app);
     move_away(app);
@@ -851,6 +1051,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     api(app);
     file_share(app);
     open_port(app);
+    bottom_hints(app);
 
     // 用复杂页面交叉检查三种语言、主题和两种窗口尺寸
     for (locale, theme, pure_black, width, height, appearance) in [

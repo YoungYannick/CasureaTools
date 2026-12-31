@@ -121,7 +121,7 @@ const bar=document.createElement("div");bar.className="upload-progress";
 const fill=document.createElement("div");fill.className="upload-progress-bar";bar.append(fill);
 const label=document.createElement("span");label.className="upload-row-state";
 row.append(name,bar,label);
-return {file,row,fill,label};
+return {file,row,name,fill,label};
 }
 function uploadStatus(item,state,progress){
 item.fill.style.width=Math.max(0,Math.min(100,progress||0))+"%";
@@ -160,8 +160,9 @@ xhr.onload=()=>{
 if(xhr.status===201){
 let name=file.name;
 try{name=JSON.parse(xhr.responseText).name||name}catch(_){}
+item.name.textContent=name;
 batch.changed=true;
-uploadStatus(item,panel.dataset.completed+" · "+name,100);
+uploadStatus(item,panel.dataset.completed,100);
 }else uploadStatus(item,uploadError(panel,xhr.status),0);
 next();
 };

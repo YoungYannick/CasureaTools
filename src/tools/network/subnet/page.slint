@@ -1,5 +1,5 @@
 import { ScrollView } from "../../../ui/scroll.slint";
-import { Button, Check, Field, IconButton, Label, Panel } from "../../../ui/controls.slint";
+import { Button, Check, Collapse, Field, IconButton, Label, Panel } from "../../../ui/controls.slint";
 import { Icons } from "../../../ui/icons.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
@@ -22,6 +22,8 @@ export global Subnet {
 }
 
 export component SubnetPage inherits Rectangle {
+    private property <float> error-progress: Subnet.error != "" ? 1 : 0;
+    animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
         spacing: 8px;
         ToolHeader {
@@ -34,7 +36,7 @@ export component SubnetPage inherits Rectangle {
         }
         Panel {
             title: I18n.t("subnet.input_title");
-            height: Subnet.error != "" ? 120px : 88px;
+            height: 88px + 32px * root.error-progress;
             HorizontalLayout {
                 x: 16px;
                 y: 14px;
@@ -55,14 +57,19 @@ export component SubnetPage inherits Rectangle {
                     clicked => { Subnet.input = ""; Subnet.changed(); }
                 }
             }
-            if Subnet.error != "": Label {
+            if Subnet.error != "" || root.error-progress > 0 : Collapse {
                 x: 16px;
-                y: 52px;
+                y: 49px + 3px * root.error-progress;
                 width: parent.width - 32px;
-                height: 24px;
-                text: Subnet.error;
-                color: Theme.danger;
-                font-size: Theme.type-caption;
+                progress: root.error-progress;
+                row-height: 24px;
+                Label {
+                    width: parent.width;
+                    height: 24px;
+                    text: Subnet.error;
+                    color: Theme.danger;
+                    font-size: Theme.type-caption;
+                }
             }
         }
         Panel {

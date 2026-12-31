@@ -174,7 +174,7 @@ fn main() {
             .set("ProductName", product::NAME)
             .set("InternalName", env!("CARGO_PKG_NAME"))
             .set("OriginalFilename", concat!(env!("CARGO_PKG_NAME"), ".exe"))
-            .set("LegalCopyright", "Copyright (C) 2026 Yannick Young")
+            .set("LegalCopyright", "Copyright (C) 2026-2027 Yannick Young")
             .set("Comments", "A personal desktop toolkit")
             .set("FileVersion", &display)
             .set("ProductVersion", &display)

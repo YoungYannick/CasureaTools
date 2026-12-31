@@ -974,6 +974,12 @@ async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
     assert!(style.contains(".upload-panel{margin-bottom:10px}"));
     assert!(style.contains(".upload-status:empty{display:none}"));
     assert!(style.contains(".upload-actions .button{height:30px;padding:0 10px}"));
+    assert!(style.contains(
+        ".upload-row{display:grid;grid-template-columns:minmax(0,1fr) 140px minmax(84px,160px)"
+    ));
+    assert!(style.contains(
+        ".upload-row-state{color:var(--secondary);white-space:normal;text-align:right;overflow-wrap:anywhere}"
+    ));
     assert!(
         style.contains(
             ".upload-row-state{white-space:normal;text-align:right;overflow-wrap:anywhere}"
@@ -999,6 +1005,8 @@ async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
     assert!(script.contains("localStorage.setItem"));
     assert!(!script.contains("pureBlack.disabled"));
     assert!(script.contains("popstate"));
+    assert!(script.contains("item.name.textContent=name"));
+    assert!(script.contains("uploadStatus(item,panel.dataset.completed,100)"));
 
     for asset in ["app-mark.png", "app.ico"] {
         let (status, head, body) = exchange(

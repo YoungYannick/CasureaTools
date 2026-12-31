@@ -1,5 +1,5 @@
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Button, Check, Field, Select } from "../../../ui/controls.slint";
+import { Button, Check, Collapse, Field, Select } from "../../../ui/controls.slint";
 import { BusyDelay, ToolHeader } from "../../../ui/toolkit.slint";
 import { Editor } from "../../../ui/editor.slint";
 
@@ -20,9 +20,13 @@ export global Lorem {
 export component LoremPage inherits Rectangle {
     private property <int> maximum: Lorem.kind == 0 ? 1000 : Lorem.kind == 1 ? 100000 : 10000;
     private property <int> minimum: Lorem.kind == 1 && Lorem.prefix ? 5 : 1;
+    private property <string> hint: Lorem.error != "" ? Lorem.error + (Lorem.stale ? " · " + I18n.t("lorem.stale") : "")
+        : Lorem.stale ? I18n.t("lorem.stale") : "";
+    private property <float> hint-progress: root.hint != "" ? 1 : 0;
+    animate hint-progress { duration: Theme.motion-fast; easing: ease-out; }
     wait := BusyDelay { busy: Lorem.busy; }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.lorem");
             spacing: 6px;
@@ -53,17 +57,23 @@ export component LoremPage inherits Rectangle {
                 clicked => { if Lorem.busy { Lorem.cancel(); } else { Lorem.generate(); } }
             }
         }
+        Rectangle { height: 8px; }
         Editor {
             title: I18n.t("generator.results") + (wait.show ? " · " + I18n.t("tool.busy") : "");
             slot-id: "lorem.result";
             text: Lorem.result;
             read-only: true;
         }
-        if Lorem.error != "" || Lorem.stale: Text {
-            text: Lorem.error != "" ? Lorem.error + (Lorem.stale ? " · " + I18n.t("lorem.stale") : "") : I18n.t("lorem.stale");
-            color: Theme.secondary;
-            font-size: Theme.type-body;
-            wrap: word-wrap;
+        Rectangle { height: 8px * root.hint-progress; }
+        if root.hint != "" || root.hint-progress > 0 : Collapse {
+            progress: root.hint-progress;
+            Text {
+                width: parent.width;
+                text: root.hint;
+                color: Theme.secondary;
+                font-size: Theme.type-body;
+                wrap: word-wrap;
+            }
         }
     }
 }

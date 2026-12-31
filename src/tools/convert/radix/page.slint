@@ -1,5 +1,5 @@
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Button, Check, Field, Label, Panel, Select } from "../../../ui/controls.slint";
+import { Button, Check, Collapse, Field, Label, Panel, Select } from "../../../ui/controls.slint";
 import { BusyDelay, ToolHeader, Tools } from "../../../ui/toolkit.slint";
 import { ResultLine } from "../results.slint";
 
@@ -17,6 +17,8 @@ export global Radix {
 
 export component RadixPage inherits Rectangle {
     wait := BusyDelay { busy: Radix.busy; }
+    private property <float> issue-progress: Radix.issue != "" ? 1 : 0;
+    animate issue-progress { duration: Theme.motion-fast; easing: ease-out; }
     VerticalLayout {
         alignment: start;
         spacing: 8px;
@@ -27,7 +29,7 @@ export component RadixPage inherits Rectangle {
         }
         Panel {
             title: I18n.t("radix.integer");
-            height: Radix.issue != "" ? 126px : 102px;
+            height: 102px + 24px * root.issue-progress;
             HorizontalLayout {
                 x: 16px; y: 15px;
                 width: parent.width - 32px; height: 32px;
@@ -55,7 +57,14 @@ export component RadixPage inherits Rectangle {
                     }
                 }
             }
-            if Radix.issue != "": Label { x: 16px; y: 50px; width: parent.width - 32px; height: 30px; text: Radix.issue; }
+            if Radix.issue != "" || root.issue-progress > 0 : Collapse {
+                x: 16px;
+                y: 50px;
+                width: parent.width - 32px;
+                progress: root.issue-progress;
+                row-height: 30px;
+                Label { width: parent.width; height: 30px; text: Radix.issue; }
+            }
         }
         Panel {
             title: wait.show ? I18n.t("tool.busy") : I18n.t("convert.results");

@@ -1,6 +1,6 @@
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { BusyDelay, Debounce, ToolHeader, Tools } from "../../../ui/toolkit.slint";
-import { Button, Label, Select } from "../../../ui/controls.slint";
+import { Button, Collapse, Label, Select } from "../../../ui/controls.slint";
 import { Editor } from "../../../ui/editor.slint";
 
 export global Gzip {
@@ -26,6 +26,10 @@ export component GzipPage inherits Rectangle {
     in-out property <bool> reverse <=> Gzip.reverse;
     private property <int> revision: Gzip.revision;
     private property <string> source: root.reverse ? compressed.text : plain.text;
+    private property <float> stats-progress: Gzip.has-result ? 1 : 0;
+    private property <float> error-progress: Gzip.error != "" ? 1 : 0;
+    animate stats-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
     wait := BusyDelay { busy: Gzip.busy && !delay.scheduled; }
     delay := Debounce { triggered => { root.run(); } }
     function refresh() {
@@ -41,7 +45,7 @@ export component GzipPage inherits Rectangle {
         else { compressed.text = Gzip.output; }
     }
     VerticalLayout {
-        spacing: 8px;
+        spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.gzip");
             Select {
@@ -74,6 +78,7 @@ export component GzipPage inherits Rectangle {
                 clicked => { delay.cancel(); Gzip.cancel(); }
             }
         }
+        Rectangle { height: 8px; }
         HorizontalLayout {
             spacing: Tools.pane-gap;
             plain := Editor {
@@ -96,19 +101,31 @@ export component GzipPage inherits Rectangle {
                 edited(_) => { root.reverse = true; root.refresh(); }
             }
         }
-        if Gzip.has-result: HorizontalLayout {
-            height: 24px;
-            spacing: 12px;
-            Label { text: I18n.t("gzip.plain_bytes") + " " + Gzip.plain-bytes; }
-            Label { text: I18n.t("gzip.gzip_bytes") + " " + Gzip.gzip-bytes; }
-            Label { text: "Base64 " + Gzip.base64-chars; }
-            Label { text: I18n.t("gzip.ratio") + " " + Gzip.ratio; }
-            Label { text: Gzip.stale ? I18n.t("gzip.stale") : ""; color: Theme.secondary; horizontal-stretch: 1; }
+        Rectangle { height: 8px * root.stats-progress; }
+        if Gzip.has-result || root.stats-progress > 0 : Collapse {
+            progress: root.stats-progress;
+            row-height: 24px;
+            HorizontalLayout {
+                width: parent.width;
+                height: 24px;
+                spacing: 12px;
+                Label { text: I18n.t("gzip.plain_bytes") + " " + Gzip.plain-bytes; }
+                Label { text: I18n.t("gzip.gzip_bytes") + " " + Gzip.gzip-bytes; }
+                Label { text: "Base64 " + Gzip.base64-chars; }
+                Label { text: I18n.t("gzip.ratio") + " " + Gzip.ratio; }
+                Label { text: Gzip.stale ? I18n.t("gzip.stale") : ""; color: Theme.secondary; horizontal-stretch: 1; }
+            }
         }
-        if Gzip.error != "": Label {
-            height: 30px;
-            text: Gzip.error;
-            color: Theme.secondary;
+        Rectangle { height: 8px * root.error-progress; }
+        if Gzip.error != "" || root.error-progress > 0 : Collapse {
+            progress: root.error-progress;
+            row-height: 30px;
+            Label {
+                width: parent.width;
+                height: 30px;
+                text: Gzip.error;
+                color: Theme.secondary;
+            }
         }
     }
 }

@@ -280,7 +280,7 @@ pub(super) fn render_tools(app: &AppWindow, variant: &str, jobs: &crate::tools::
 fn check_file_share(app: &AppWindow) {
     let state = app.global::<crate::FileShare>();
     let neutral = || move_pointer(app, 760., 300.);
-    click(app, 370., 512.);
+    click(app, 370., 530.);
     // 先推进菜单入场，避免在透明首帧统计文字像素
     let opened = snapshot(app, "file_share-log-method-menu-zh-light");
     assert!(
@@ -299,7 +299,7 @@ fn check_file_share(app: &AppWindow) {
     populate_file_share_preview(app, false);
     // 等样例布局完成，连同菜单入场仍早于 500ms 的服务刷新
     let before_status_menu = frame(app, "file_share-log-before-status-zh-light", 150);
-    click(app, 490., 512.);
+    click(app, 490., 530.);
     let opened_status_menu = snapshot(app, "file_share-log-status-menu-zh-light");
     assert!(
         changed_pixels(&before_status_menu, &opened_status_menu, 406, 538, 526, 700) > 200,
@@ -332,19 +332,26 @@ fn check_file_share(app: &AppWindow) {
         );
     };
     check_resize(
+        "share",
+        "共享项目",
+        (569., 106.),
+        (629., 106.),
+        (540, 90, 700, 121, 173),
+    );
+    check_resize(
         "log",
         "日志",
-        (347., 544.),
-        (407., 544.),
-        (340, 532, 430, 558, 642),
+        (347., 562.),
+        (407., 562.),
+        (340, 550, 430, 576, 660),
     );
     state.set_status(1);
     state.set_active_downloads(0);
     let border = [0x89, 0x89, 0x89, 0xff];
     let white = [0xfc, 0xfc, 0xfc, 0xff];
     for (part, label, x, y, edge, background) in [
-        ("log", "请求日志", 800, 607, 640, 632),
-        ("transfer", "传输列表", 300, 395, 435, 435),
+        ("log", "请求日志", 800, 625, 658, 650),
+        ("transfer", "传输列表", 300, 405, 445, 445),
     ] {
         hover(app, x as f32, y as f32);
         let tip = frame(app, &format!("file_share-{part}-tip-zh-light"), 0);
@@ -368,9 +375,9 @@ fn check_file_share(app: &AppWindow) {
     check_resize(
         "transfer",
         "传输列表",
-        (462., 356.),
-        (522., 356.),
-        (460, 342, 620, 370, 422),
+        (724., 366.),
+        (784., 366.),
+        (700, 350, 900, 380, 432),
     );
     state.set_status(2);
     state.set_active_downloads(2);

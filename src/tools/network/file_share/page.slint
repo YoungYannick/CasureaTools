@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "../../../ui/scroll.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
-import { Action, Button, Check, Field, HoverText, IconButton, Label, Modal, ModalBackdrop, Presence, Select, Surface, TipOverlay } from "../../../ui/controls.slint";
+import { Action, Button, Check, Collapse, Field, HoverText, IconButton, Label, Modal, ModalBackdrop, Presence, Select, Surface, TipOverlay } from "../../../ui/controls.slint";
 import { Icons } from "../../../ui/icons.slint";
 import { Tools, ToolHeader } from "../../../ui/toolkit.slint";
 import { FileShare } from "model.slint";
@@ -8,6 +8,47 @@ import { ShareEndpointItem } from "endpoint.slint";
 import { EditableLogFilter, ShareLogDetailItem } from "log_detail.slint";
 
 export { FileShare, ShareRow, ShareEndpoint, ShareEndpointRow, ShareTransfer, ShareRequestLog, ShareLogDetailRow } from "model.slint";
+
+component ShareHeading inherits Rectangle {
+    in property <string> title;
+    in property <int> column;
+    in property <length> column-width;
+    in property <length> scroll-x;
+    callback resized(int, length);
+    width: root.column-width;
+    Label {
+        x: 0px;
+        width: parent.width - 10px;
+        text: root.title;
+        color: Theme.secondary;
+        font-size: Theme.type-caption;
+    }
+    Rectangle {
+        x: parent.width - 3px;
+        width: 1px;
+        height: 14px;
+        background: grip.has-hover || grip.pressed ? Theme.ink : Theme.outline;
+    }
+    grip := TouchArea {
+        x: parent.width - self.width;
+        width: 8px;
+        mouse-cursor: ew-resize;
+        private property <length> start-scroll;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                self.start-scroll = root.scroll-x;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.resized(
+                    root.column,
+                    root.width + self.mouse-x - self.pressed-x + root.scroll-x - self.start-scroll
+                );
+            }
+        }
+    }
+}
 
 export component FileSharePage inherits Rectangle {
     private property <bool> editable: FileShare.status == 0 || FileShare.status == 4;
@@ -18,10 +59,12 @@ export component FileSharePage inherits Rectangle {
     private property <float> endpoint-progress: FileShare.endpoint-rows.length > 0 ? 1 : 0;
     private property <float> transfers-progress: FileShare.transfers.length > 0 ? 1 : 0;
     private property <float> logs-progress: FileShare.request-logs.length > 0 ? 1 : 0;
+    private property <float> message-progress: FileShare.message != "" ? 1 : 0;
     animate shares-progress { duration: Theme.motion-fast; easing: ease-out; }
     animate endpoint-progress { duration: Theme.motion-fast; easing: ease-out; }
     animate transfers-progress { duration: Theme.motion-fast; easing: ease-out; }
     animate logs-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate message-progress { duration: Theme.motion-fast; easing: ease-out; }
     private property <[float]> log-manual-widths;
     private property <[float]> log-column-widths:
         root.log-manual-widths.length > 0 ? root.log-manual-widths
@@ -39,11 +82,37 @@ export component FileSharePage inherits Rectangle {
         return max(52px, root.log-column-widths[column] * 1px);
     }
     pure function default-transfer-column-widths(available: float) -> [float] {
-        let share = max(0, available - 420) / 2;
-        return [200, max(160, share), max(120, share), 72, 82];
+        let source = clamp(available * 0.14, 104, 140);
+        let progress = clamp(available * 0.17, 128, 172);
+        let speed = clamp(available * 0.08, 68, 80);
+        let state = clamp(available * 0.09, 76, 88);
+        let fixed = source + progress + speed + state + 66;
+        return [max(200, available - fixed), source, progress, speed, state];
     }
     pure function transfer-column-width(column: int) -> length {
         return max(52px, root.transfer-column-widths[column] * 1px);
+    }
+    private property <[float]> share-manual-widths;
+    private property <[float]> share-column-widths:
+        root.share-manual-widths.length > 0 ? root.share-manual-widths
+        : root.default-share-column-widths(shares-list.visible-width / 1px, root.width >= 750px);
+    pure function default-share-column-widths(available: float, wide: bool) -> [float] {
+        if !wide {
+            return [max(100, available - 234), 0, 44, 72];
+        }
+        let content = max(0, available - 128);
+        let name = max(100, (content - 116) * 0.4);
+        let path = max(120, content - 116 - name);
+        return [name, path, 44, 72];
+    }
+    pure function share-column-width(column: int) -> length {
+        return max(44px, root.share-column-widths[column] * 1px);
+    }
+    function resize-share(column: int, width: length) {
+        if root.share-manual-widths.length == 0 {
+            root.share-manual-widths = root.share-column-widths;
+        }
+        root.share-manual-widths[column] = clamp(width / 1px, 44, 1200);
     }
     changed visible => { if (self.visible) { FileShare.action("refresh"); } }
     Timer {
@@ -125,15 +194,42 @@ export component FileSharePage inherits Rectangle {
                     }
                 }
                 Rectangle { height: 1px; background: Theme.divider; }
-                HorizontalLayout {
+                Rectangle {
                     height: 30px;
-                    padding-left: 14px;
-                    padding-right: 84px;
-                    spacing: 10px;
-                    Label { min-width: 100px; preferred-width: 0px; horizontal-stretch: 2; text: I18n.t("share.display_name"); color: Theme.secondary; font-size: Theme.type-caption; }
-                    if root.width >= 750px: Label { min-width: 120px; preferred-width: 0px; horizontal-stretch: 3; text: I18n.t("share.source_path"); color: Theme.secondary; font-size: Theme.type-caption; }
-                    Label { width: 44px; text: I18n.t("share.kind"); color: Theme.secondary; font-size: Theme.type-caption; }
-                    Label { width: 72px; text: I18n.t("share.status"); color: Theme.secondary; font-size: Theme.type-caption; }
+                    clip: true;
+                    share-headings := HorizontalLayout {
+                        x: 14px + shares-list.content-x;
+                        width: self.preferred-width;
+                        spacing: 10px;
+                        ShareHeading {
+                            title: I18n.t("share.display_name");
+                            column: 0;
+                            column-width: root.share-column-width(0);
+                            scroll-x: shares-list.content-x;
+                            resized(column, width) => { root.resize-share(column, width); }
+                        }
+                        if root.width >= 750px: ShareHeading {
+                            title: I18n.t("share.source_path");
+                            column: 1;
+                            column-width: root.share-column-width(1);
+                            scroll-x: shares-list.content-x;
+                            resized(column, width) => { root.resize-share(column, width); }
+                        }
+                        ShareHeading {
+                            title: I18n.t("share.kind");
+                            column: 2;
+                            column-width: root.share-column-width(2);
+                            scroll-x: shares-list.content-x;
+                            resized(column, width) => { root.resize-share(column, width); }
+                        }
+                        ShareHeading {
+                            title: I18n.t("share.status");
+                            column: 3;
+                            column-width: root.share-column-width(3);
+                            scroll-x: shares-list.content-x;
+                            resized(column, width) => { root.resize-share(column, width); }
+                        }
+                    }
                 }
                 Rectangle {
                     vertical-stretch: 1;
@@ -151,39 +247,36 @@ export component FileSharePage inherits Rectangle {
                             vertical-alignment: center;
                         }
                     }
-                    list := ListView {
+                    shares-list := ListView {
                         visible: FileShare.shares.length > 0 || root.shares-progress > 0;
                         opacity: root.shares-progress;
                         x: 0px; y: 0px;
                         width: parent.width; height: parent.height;
-                        content-width: self.visible-width;
-                        horizontal-scrollbar-policy: always-off;
+                        content-width: max(self.visible-width, share-headings.width + 98px);
+                        private property <length> left-limit: self.visible-width - self.content-width;
+                        changed left-limit => { if self.content-x < self.left-limit { self.content-x = self.left-limit; } }
                         for row[index] in FileShare.shares: Rectangle {
-                            width: list.visible-width;
+                            width: shares-list.content-width;
                             height: 52px;
                             HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 8px;
+                                x: 14px;
+                                width: share-headings.width + 76px;
                                 spacing: 10px;
                                 cross-axis-alignment: center;
                                 Label {
-                                    min-width: 100px;
-                                    preferred-width: 0px;
-                                    horizontal-stretch: 2;
+                                    width: root.share-column-width(0);
                                     text: row.name;
                                     color: Theme.ink;
                                 }
                                 if root.width >= 750px: Label {
-                                    min-width: 120px;
-                                    preferred-width: 0px;
-                                    horizontal-stretch: 3;
+                                    width: root.share-column-width(1);
                                     text: row.path;
                                     color: Theme.secondary;
                                     font-size: Theme.type-caption;
                                 }
-                                Label { width: 44px; text: row.kind; color: Theme.secondary; }
+                                Label { width: root.share-column-width(2); text: row.kind; color: Theme.secondary; }
                                 Label {
-                                    width: 72px;
+                                    width: root.share-column-width(3);
                                     text: row.status;
                                     color: row.available ? Theme.body : Theme.disabled;
                                     font-size: Theme.type-caption;
@@ -585,12 +678,17 @@ export component FileSharePage inherits Rectangle {
                 horizontal-alignment: center;
             }
         }
-        Rectangle { height: 8px; }
-        Label {
-            height: 22px;
-            text: FileShare.message;
-            color: Theme.secondary;
-            font-size: Theme.type-caption;
+        Rectangle { height: 8px * root.message-progress; }
+        if FileShare.message != "" || root.message-progress > 0 : Collapse {
+            progress: root.message-progress;
+            row-height: 22px;
+            Label {
+                width: parent.width;
+                height: 22px;
+                text: FileShare.message;
+                color: Theme.secondary;
+                font-size: Theme.type-caption;
+            }
         }
     }
 
