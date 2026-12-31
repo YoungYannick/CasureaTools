@@ -477,12 +477,16 @@ fn register_callbacks(
                     let message = shared.borrow().locale.tr("notice.copy_failed");
                     notify(&app, &shared, format!("{message}: {error}"));
                 }
-            } else if let Some(app) = app.upgrade() {
+                false
+            } else {
                 shared
                     .borrow()
                     .log(LogLevel::Debug, "clipboard.copy.completed", &[]);
-                let message = shared.borrow().locale.tr("notice.copied");
-                notify(&app, &shared, message);
+                if let Some(app) = app.upgrade() {
+                    let message = shared.borrow().locale.tr("notice.copied");
+                    notify(&app, &shared, message);
+                }
+                true
             }
         }
     });

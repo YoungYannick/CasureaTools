@@ -460,11 +460,14 @@ fn check_file_share(app: &AppWindow) {
     let copied = Rc::new(RefCell::new(String::new()));
     app.global::<crate::Tools>().on_copy({
         let copied = copied.clone();
-        move |value| *copied.borrow_mut() = value.to_string()
+        move |value| {
+            *copied.borrow_mut() = value.to_string();
+            true
+        }
     });
     click(app, 650., 214.);
     assert_eq!(*copied.borrow(), "req-1");
-    app.global::<crate::Tools>().on_copy(|_| {});
+    app.global::<crate::Tools>().on_copy(|_| true);
     let detail_model = Rc::new(slint::VecModel::from(
         state.get_log_detail_rows().iter().collect::<Vec<_>>(),
     ));

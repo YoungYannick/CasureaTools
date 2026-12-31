@@ -102,7 +102,10 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
     app.global::<Tools>().on_copy({
         let copied = copied.clone();
-        move |text| *copied.borrow_mut() = text.to_string()
+        move |text| {
+            *copied.borrow_mut() = text.to_string();
+            true
+        }
     });
     let window = app.window();
     let search = |text: &str| {

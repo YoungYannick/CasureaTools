@@ -91,6 +91,7 @@ export component GzipPage inherits Rectangle {
                 slot-id: "gzip-result";
                 allow-files: false;
                 byte-limit: 8388608;
+                limit-error: "gzip.base64_limit";
                 pending: !root.reverse && Gzip.busy;
                 edited(_) => { root.reverse = true; root.refresh(); }
             }

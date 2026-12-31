@@ -8,8 +8,10 @@ pub(super) fn check(app: &AppWindow) {
     let copied = Rc::new(RefCell::new(String::new()));
     {
         let copied = copied.clone();
-        app.global::<Tools>()
-            .on_copy(move |text| *copied.borrow_mut() = text.to_string());
+        app.global::<Tools>().on_copy(move |text| {
+            *copied.borrow_mut() = text.to_string();
+            true
+        });
     }
     go(app, "subnet");
     light_layout(app);
@@ -138,5 +140,5 @@ pub(super) fn check(app: &AppWindow) {
     ui.invoke_changed();
     snapshot(app, "subnet-en-compact");
     light_layout(app);
-    app.global::<Tools>().on_copy(|_| {});
+    app.global::<Tools>().on_copy(|_| true);
 }

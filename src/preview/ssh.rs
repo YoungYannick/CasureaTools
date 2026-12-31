@@ -111,7 +111,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
     app.on_copy({
         let copied = copied.clone();
-        move |value| *copied.borrow_mut() = value.to_string()
+        move |value| {
+            *copied.borrow_mut() = value.to_string();
+            true
+        }
     });
     ssh.invoke_copy_private();
     assert!(
@@ -121,7 +124,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     );
     assert!(ssh.get_private_key().is_empty(), "复制私钥不能同时显示私钥");
     copied.borrow_mut().zeroize();
-    app.on_copy(|_| {});
+    app.on_copy(|_| true);
     snapshot(app, "ssh-key-encrypted-hidden");
 
     ssh.set_comment("cancelled generation".into());

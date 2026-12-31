@@ -50,7 +50,7 @@ export component RadixPage inherits Rectangle {
                 Button {
                     text: I18n.t("tool.paste");
                     clicked => {
-                        let value = Tools.paste();
+                        let value = Tools.paste(4194304, "tool.limit");
                         if value != "" { Radix.input = value; Radix.convert(); }
                     }
                 }

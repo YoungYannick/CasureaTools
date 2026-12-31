@@ -164,5 +164,5 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     light_layout(app);
     deliver(app, "structured_data", "", jobs);
     deliver(app, "structured_data-result", "", jobs);
-    app.global::<Tools>().on_copy(|_| {});
+    app.global::<Tools>().on_copy(|_| true);
 }

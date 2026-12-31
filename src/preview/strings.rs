@@ -163,7 +163,10 @@ fn statistics_and_distribution(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(Vec::<SharedString>::new()));
     app.global::<Tools>().on_copy({
         let copied = copied.clone();
-        move |text| copied.borrow_mut().push(text)
+        move |text| {
+            copied.borrow_mut().push(text);
+            true
+        }
     });
     ui.invoke_copy_distribution(false);
     settle(jobs);
@@ -267,7 +270,10 @@ fn large_editor_guards(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(SharedString::default()));
     app.global::<Tools>().on_copy({
         let copied = copied.clone();
-        move |text| *copied.borrow_mut() = text
+        move |text| {
+            *copied.borrow_mut() = text;
+            true
+        }
     });
     click(app, editor_panes(app)[1].start + 85., 150.);
     modifiers(app, "a", false);
@@ -319,10 +325,48 @@ fn large_editor_guards(app: &AppWindow, jobs: &crate::tools::Jobs) {
         "recovered",
         "超长字素全选清空后应恢复普通编辑"
     );
+
+    let cut_source = format!("{}tail", "line\n".repeat(4200));
+    send(app, &cut_source, jobs);
+    focus_original(app);
+    modifiers(app, "a", false);
+    let failed_copy = Rc::new(RefCell::new(0));
+    {
+        let failed_copy = failed_copy.clone();
+        app.global::<Tools>().on_copy(move |_| {
+            *failed_copy.borrow_mut() += 1;
+            false
+        });
+    }
+    modifiers(app, "x", false);
+    assert_eq!(*failed_copy.borrow(), 1);
+    assert_eq!(ui.get_source(), cut_source, "剪贴板写入失败时不能删除选区");
+    assert_eq!(
+        (ui.get_anchor(), ui.get_cursor()),
+        (0, cut_source.len() as i32),
+        "剪切失败后应保留原选区"
+    );
+
     let weak = app.as_weak();
     app.global::<Tools>()
         .on_copy(move |text| weak.unwrap().invoke_copy(text));
     send(app, "last", jobs);
+}
+
+fn import_cancellation(app: &AppWindow, jobs: &crate::tools::Jobs) {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), "IMPORTED CONTENT").unwrap();
+    let ui = app.global::<Strings>();
+    ui.set_source("before".into());
+    crate::tools::drop_file(app, jobs, "strings.source", file.path().to_path_buf());
+    ui.set_source("typed while reading".into());
+    slint::platform::update_timers_and_animations();
+    settle(jobs);
+    assert_eq!(
+        ui.get_source(),
+        "typed while reading",
+        "导入完成不能覆盖期间输入"
+    );
 }
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
@@ -351,6 +395,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     transaction(app, jobs);
     ranges_and_stale(app, jobs);
     large_editor_guards(app, jobs);
+    import_cancellation(app, jobs);
     statistics_and_distribution(app, jobs);
     ui.set_scope(0);
     ui.set_category(0);

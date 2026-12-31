@@ -11,8 +11,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
     {
         let copied = copied.clone();
-        app.global::<Tools>()
-            .on_copy(move |text| *copied.borrow_mut() = text.to_string());
+        app.global::<Tools>().on_copy(move |text| {
+            *copied.borrow_mut() = text.to_string();
+            true
+        });
     }
     let dir = crate::services::path_service::test_dir();
     go(app, "qr_code");
@@ -205,5 +207,5 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     snapshot(app, "qr-recognize-en-compact");
     light_layout(app);
-    app.global::<Tools>().on_copy(|_| {});
+    app.global::<Tools>().on_copy(|_| true);
 }

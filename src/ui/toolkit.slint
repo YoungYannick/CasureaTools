@@ -8,8 +8,8 @@ export global Tools {
     public pure function pane-width(available: length) -> length {
         return max(0px, (available - self.pane-gap) / 2);
     }
-    callback copy(string);
-    callback paste() -> string;
+    callback copy(string) -> bool;
+    callback paste(int, string) -> string;
     callback notice(string);
     callback issue(string);
     callback open-page(string);

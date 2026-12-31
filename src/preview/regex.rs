@@ -9,8 +9,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
     {
         let copied = copied.clone();
-        app.global::<Tools>()
-            .on_copy(move |text| *copied.borrow_mut() = text.to_string());
+        app.global::<Tools>().on_copy(move |text| {
+            *copied.borrow_mut() = text.to_string();
+            true
+        });
     }
     go(app, "regex");
     light_layout(app);
@@ -51,6 +53,18 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     click(app, 400.0, 449.0);
     assert_eq!(copied.borrow().as_str(), "dev@example.com");
     move_away(app);
+
+    ui.invoke_invalidate();
+    assert!(ui.get_stale());
+    ui.invoke_copy("stale".into());
+    assert_eq!(
+        copied.borrow().as_str(),
+        "dev@example.com",
+        "编辑后旧结果不能复制"
+    );
+    ui.invoke_run();
+    settle(jobs);
+    assert!(!ui.get_stale());
 
     ui.set_pattern("a*".into());
     ui.set_text("ba".into());
@@ -121,7 +135,15 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     move_away(app);
     snapshot(app, "regex-en-compact");
     light_layout(app);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), "IMPORTED REGEX").unwrap();
+    ui.set_pattern("a".into());
+    ui.set_text("before".into());
+    crate::tools::drop_file(app, jobs, "regex-text", file.path().to_path_buf());
     ui.invoke_clear();
+    slint::platform::update_timers_and_animations();
+    settle(jobs);
+    assert_eq!(ui.get_text(), "", "清空后旧导入结果不能回填");
     app.global::<Tools>().on_settings(|| {});
-    app.global::<Tools>().on_copy(|_| {});
+    app.global::<Tools>().on_copy(|_| true);
 }

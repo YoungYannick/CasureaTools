@@ -48,7 +48,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
     app.global::<Tools>().on_copy({
         let copied = copied.clone();
-        move |value| *copied.borrow_mut() = value.to_string()
+        move |value| {
+            *copied.borrow_mut() = value.to_string();
+            true
+        }
     });
     click(app, 1150., 322.);
     let contents = copied.take();

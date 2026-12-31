@@ -241,7 +241,10 @@ pub(super) fn check(app: &AppWindow, tools: &crate::tools::ToolsSession) {
     let copied = Rc::new(RefCell::new(None));
     {
         let copied = copied.clone();
-        app.on_copy(move |text| *copied.borrow_mut() = Some(text.to_string()));
+        app.on_copy(move |text| {
+            *copied.borrow_mut() = Some(text.to_string());
+            true
+        });
     }
     hotkeys(app);
     color_page(app, &copied);

@@ -34,6 +34,13 @@ use std::{
 };
 
 const TEXT_LIMIT: usize = 4 * 1024 * 1024;
+const TEXT_LIMIT_MAX: usize = 8 * 1024 * 1024;
+
+pub(crate) fn clamp_text_limit(limit: i32) -> usize {
+    usize::try_from(limit)
+        .unwrap_or_default()
+        .min(TEXT_LIMIT_MAX)
+}
 
 #[derive(Debug, Clone)]
 pub struct Issue {
@@ -126,6 +133,19 @@ pub(crate) fn write_clipboard(text: &str) -> Result<(), ()> {
     }
 }
 
+fn clipboard_text() -> Result<String, ()> {
+    #[cfg(test)]
+    {
+        TEST_CLIPBOARD.with(|slot| slot.borrow().clone().ok_or(()))
+    }
+    #[cfg(not(test))]
+    {
+        arboard::Clipboard::new()
+            .and_then(|mut clipboard| clipboard.get_text())
+            .map_err(|_| ())
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -135,6 +155,9 @@ thread_local! {
 pub(crate) fn take_test_clipboard() -> Option<String> {
     TEST_CLIPBOARD.with(|slot| slot.borrow_mut().take())
 }
+
+#[cfg(test)]
+pub(crate) use editor::drop_file;
 
 pub(crate) fn save_dialog(
     title: &str,
@@ -218,28 +241,32 @@ pub fn install(
             .collect(),
     ));
     let weak = app.as_weak();
-    api.on_copy(move |text| {
-        if let Some(app) = weak.upgrade() {
-            app.invoke_copy(text);
-        }
-    });
+    api.on_copy(move |text| weak.upgrade().is_some_and(|app| app.invoke_copy(text)));
     let weak = app.as_weak();
-    api.on_paste(
-        move || match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-            Ok(s) if s.len() <= TEXT_LIMIT => s.into(),
-            result => {
+    api.on_paste(move |limit, error_key| {
+        let limit = clamp_text_limit(limit);
+        match clipboard_text() {
+            Ok(text) if text.len() <= limit => text.into(),
+            Ok(_) => {
                 if let Some(app) = weak.upgrade() {
-                    Issue::new(if result.is_ok() {
+                    let key = if error_key.as_str().is_empty() {
                         "tool.limit"
                     } else {
-                        "tool.clipboard"
-                    })
-                    .show(&app);
+                        error_key.as_str()
+                    };
+                    app.global::<Tools>().invoke_issue(key.into());
+                    app.global::<Tools>().invoke_notice(tr(&app, key));
                 }
                 SharedString::default()
             }
-        },
-    );
+            Err(()) => {
+                if let Some(app) = weak.upgrade() {
+                    Issue::new("tool.clipboard").show(&app);
+                }
+                SharedString::default()
+            }
+        }
+    });
     editor::install(app, jobs);
     transform::install(app, jobs);
     convert::timestamp::install(app, jobs);

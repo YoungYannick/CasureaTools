@@ -25,8 +25,10 @@ export global Regex {
     in property <string> error;
     in property <bool> truncated;
     in property <bool> busy;
+    in property <bool> stale;
     in property <string> copy-text;
     callback run();
+    callback invalidate();
     callback cancel();
     callback clear();
     callback copy(string);
@@ -40,6 +42,7 @@ export component RegexPage inherits Rectangle {
     animate matches-progress { duration: Theme.motion-fast; easing: ease-out; }
     animate error-progress { duration: Theme.motion-fast; easing: ease-out; }
     function refresh() {
+        Regex.invalidate();
         delay.schedule();
     }
     wait := BusyDelay { busy: Regex.busy; }
@@ -65,8 +68,8 @@ export component RegexPage inherits Rectangle {
             }
             Button {
                 text: I18n.t("regex.copy_matches");
-                primary: Regex.matches.length > 0;
-                enabled: Regex.matches.length > 0;
+                primary: Regex.matches.length > 0 && !Regex.busy && !Regex.stale;
+                enabled: Regex.matches.length > 0 && !Regex.busy && !Regex.stale;
                 clicked => { Regex.copy(Regex.copy-text); }
             }
         }
@@ -175,6 +178,7 @@ export component RegexPage inherits Rectangle {
                     y: self.index * root.row-height;
                     width: scroll.visible-width;
                     height: root.row-height;
+                    enabled: !Regex.busy && !Regex.stale;
                     label: self.item.index + " " + self.item.display + " " + self.item.groups;
                     tip: self.item.display;
                     clicked => { Regex.copy(self.item.raw); }

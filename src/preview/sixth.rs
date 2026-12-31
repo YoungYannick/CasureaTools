@@ -118,6 +118,32 @@ fn gzip(app: &AppWindow, jobs: &crate::tools::Jobs) {
     send(app, "gzip", text);
     settle(jobs);
     snapshot(app, "gzip-live");
+
+    let large = "A".repeat(4 * 1024 * 1024 + 1);
+    crate::tools::write_clipboard(&large).unwrap();
+    let pasted = app
+        .global::<Tools>()
+        .invoke_paste(8 * 1024 * 1024, "gzip.base64_limit".into());
+    assert_eq!(
+        pasted.len(),
+        large.len(),
+        "GZip Base64 栏应允许 8 MiB 粘贴预算"
+    );
+    let notice = Rc::new(RefCell::new(String::new()));
+    app.global::<Tools>().on_notice({
+        let notice = notice.clone();
+        move |text| *notice.borrow_mut() = text.to_string()
+    });
+    let rejected = app
+        .global::<Tools>()
+        .invoke_paste(4 * 1024 * 1024, "gzip.base64_limit".into());
+    assert!(rejected.is_empty());
+    assert_eq!(
+        notice.borrow().as_str(),
+        crate::tools::tr(app, "gzip.base64_limit").as_str()
+    );
+    app.global::<Tools>().on_notice(|_| {});
+    let _ = crate::tools::take_test_clipboard();
 }
 
 fn lorem(app: &AppWindow, jobs: &crate::tools::Jobs) {
@@ -143,7 +169,10 @@ fn lorem(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
     app.global::<Tools>().on_copy({
         let copied = copied.clone();
-        move |value| *copied.borrow_mut() = value.to_string()
+        move |value| {
+            *copied.borrow_mut() = value.to_string();
+            true
+        }
     });
     click(app, width - 61., 72.);
     assert_eq!(*copied.borrow(), valid.as_str());

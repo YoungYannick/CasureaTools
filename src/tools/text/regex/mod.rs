@@ -2,10 +2,16 @@ mod engine;
 
 use crate::services::jobs::Jobs;
 use crate::tools::{Issue, model, tr};
-use crate::{AppWindow, Regex, RegexMatch, Tools};
+use crate::{AppWindow, EditorBus, Regex, RegexMatch, Tools};
 use engine::{Flags, RegexError, find_matches};
 use slint::ComponentHandle;
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 const JOB: &str = "regex";
 
@@ -26,8 +32,10 @@ fn error_text(app: &AppWindow, error: &Issue) -> String {
 }
 
 pub fn install(app: &AppWindow, jobs: &Jobs) {
+    let generation = Arc::new(AtomicU64::new(0));
     let weak = app.as_weak();
     let queue = jobs.clone();
+    let current = generation.clone();
     app.global::<Regex>().on_run(move || {
         let Some(app) = weak.upgrade() else { return };
         let ui = app.global::<Regex>();
@@ -39,9 +47,11 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
             dot_matches_new_line: ui.get_dot_newline(),
             ignore_whitespace: ui.get_ignore_whitespace(),
         };
+        let run_generation = current.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
         if pattern.is_empty() {
             queue.cancel(JOB);
             ui.set_busy(false);
+            ui.set_stale(false);
             ui.set_matches(Default::default());
             ui.set_truncated(false);
             ui.set_error("".into());
@@ -49,7 +59,9 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
             return;
         }
         ui.set_busy(true);
+        ui.set_stale(true);
         ui.set_error("".into());
+        let done_generation = current.clone();
         queue.run_with_timeout(
             JOB,
             Duration::from_secs(10),
@@ -72,6 +84,9 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                 Ok(outcome)
             },
             move |app, result| {
+                if done_generation.load(Ordering::Acquire) != run_generation {
+                    return;
+                }
                 let ui = app.global::<Regex>();
                 ui.set_busy(false);
                 match result {
@@ -130,12 +145,14 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
                         ui.set_copy_text(copy_text.into());
                         ui.set_truncated(outcome.truncated);
                         ui.set_error("".into());
+                        ui.set_stale(false);
                     }
                     Err(error) => {
                         ui.set_matches(Default::default());
                         ui.set_copy_text("".into());
                         ui.set_truncated(false);
                         ui.set_error(error_text(app, &error).into());
+                        ui.set_stale(false);
                     }
                 }
             },
@@ -143,11 +160,14 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     });
     let weak = app.as_weak();
     let queue = jobs.clone();
+    let current = generation.clone();
     app.global::<Regex>().on_cancel(move || {
+        current.fetch_add(1, Ordering::AcqRel);
         queue.cancel(JOB);
         let Some(app) = weak.upgrade() else { return };
         let ui = app.global::<Regex>();
         ui.set_busy(false);
+        ui.set_stale(false);
         ui.set_matches(Default::default());
         ui.set_copy_text("".into());
         ui.set_truncated(false);
@@ -155,9 +175,13 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
     });
     let weak = app.as_weak();
     let queue = jobs.clone();
+    let current = generation.clone();
     app.global::<Regex>().on_clear(move || {
+        current.fetch_add(1, Ordering::AcqRel);
         queue.cancel(JOB);
         let Some(app) = weak.upgrade() else { return };
+        app.global::<EditorBus>()
+            .invoke_invalidate("regex-text".into(), 0);
         let ui = app.global::<Regex>();
         ui.set_pattern("".into());
         ui.set_text("".into());
@@ -166,6 +190,7 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         ui.set_dot_newline(false);
         ui.set_ignore_whitespace(false);
         ui.set_busy(false);
+        ui.set_stale(false);
         ui.set_matches(Default::default());
         ui.set_copy_text("".into());
         ui.set_truncated(false);
@@ -173,9 +198,26 @@ pub fn install(app: &AppWindow, jobs: &Jobs) {
         app.global::<Tools>().invoke_settings();
     });
     let weak = app.as_weak();
+    let queue = jobs.clone();
+    let current = generation.clone();
+    app.global::<Regex>().on_invalidate(move || {
+        current.fetch_add(1, Ordering::AcqRel);
+        queue.cancel(JOB);
+        let Some(app) = weak.upgrade() else { return };
+        let ui = app.global::<Regex>();
+        ui.set_busy(false);
+        ui.set_stale(true);
+        ui.set_error("".into());
+        ui.set_truncated(false);
+        ui.set_copy_text("".into());
+    });
+    let weak = app.as_weak();
     app.global::<Regex>().on_copy(move |text| {
         if let Some(app) = weak.upgrade() {
-            app.global::<Tools>().invoke_copy(text);
+            let ui = app.global::<Regex>();
+            if !ui.get_busy() && !ui.get_stale() {
+                app.global::<Tools>().invoke_copy(text);
+            }
         }
     });
 }

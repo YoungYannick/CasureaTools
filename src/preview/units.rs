@@ -9,8 +9,10 @@ pub(super) fn check(app: &AppWindow) {
     let copied = Rc::new(RefCell::new(String::new()));
     {
         let copied = copied.clone();
-        app.global::<Tools>()
-            .on_copy(move |text| *copied.borrow_mut() = text.to_string());
+        app.global::<Tools>().on_copy(move |text| {
+            *copied.borrow_mut() = text.to_string();
+            true
+        });
     }
     go(app, "units");
     light_layout(app);
@@ -121,5 +123,5 @@ pub(super) fn check(app: &AppWindow) {
     assert_eq!(saved.borrow().units.root_size, "16");
     assert_eq!(saved.borrow().units.parent_size, "16");
     app.global::<Tools>().on_settings(|| {});
-    app.global::<Tools>().on_copy(|_| {});
+    app.global::<Tools>().on_copy(|_| true);
 }

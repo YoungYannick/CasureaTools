@@ -9,7 +9,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(Vec::new()));
     app.global::<crate::Tools>().on_copy({
         let copied = copied.clone();
-        move |text| copied.borrow_mut().push(text)
+        move |text| {
+            copied.borrow_mut().push(text);
+            true
+        }
     });
     let radix = app.global::<crate::Radix>();
     let number = format!("123123{}", "1".repeat(110));

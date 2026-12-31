@@ -1,4 +1,4 @@
-use super::{Issue, Jobs, TEXT_LIMIT, decode, encode, model, read, save};
+use super::{Issue, Jobs, TEXT_LIMIT, clamp_text_limit, decode, encode, model, read, save};
 use crate::{AppWindow, EditorBus, EditorLine, Tools};
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
@@ -17,19 +17,32 @@ use edit::{
 use find::find;
 use lines::{Lines, is_large_text};
 
-pub(super) fn drop_file(app: &AppWindow, jobs: &Jobs, slot: &str, path: PathBuf) {
+fn show_replace_error(app: &AppWindow, issue: Issue, limit_error: &str) {
+    if issue.key() == "tool.limit" && !limit_error.is_empty() && limit_error != "tool.limit" {
+        app.global::<Tools>().invoke_issue(limit_error.into());
+        app.global::<Tools>()
+            .invoke_notice(super::tr(app, limit_error));
+    } else {
+        issue.show(app);
+    }
+}
+
+pub(crate) fn drop_file(app: &AppWindow, jobs: &Jobs, slot: &str, path: PathBuf) {
     let encoding = app.global::<EditorBus>().invoke_encoding(slot.into());
     let slot = slot.to_owned();
     jobs.run(
         &format!("editor-open:{slot}"),
-        move |_| {
+        move |token| {
+            token.check()?;
             let bytes = read(&path, TEXT_LIMIT)?;
+            token.check()?;
             let data = if encoding == 0 {
                 bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes)
             } else {
                 &bytes
             };
             let text = decode(data, encoding)?;
+            token.check()?;
             if text.len() > TEXT_LIMIT {
                 return Err(Issue::new("tool.limit"));
             }
@@ -122,7 +135,7 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
         }
     });
     bus.on_find(|text, needle, offset, back| find(&text, &needle, offset, back));
-    bus.on_allowed(|text, limit| text.len() <= limit.clamp(0, 8 * 1024 * 1024) as usize);
+    bus.on_allowed(|text, limit| text.len() <= clamp_text_limit(limit));
     let histories = Rc::new(RefCell::new(HashMap::<
         SharedString,
         super::editor_history::History,
@@ -139,37 +152,45 @@ pub(super) fn install(app: &AppWindow, jobs: &Jobs) {
     });
     let records = histories.clone();
     let weak = app.as_weak();
-    bus.on_replace(move |slot, state, start, end, replacement| {
-        match records
+    bus.on_replace(
+        move |slot, state, start, end, replacement, limit, limit_error| match records
             .borrow_mut()
             .entry(slot)
             .or_default()
-            .replace(state, start, end, &replacement)
+            .replace(state, start, end, &replacement, clamp_text_limit(limit))
         {
             Ok(state) => model(vec![state]),
             Err(issue) => {
                 if let Some(app) = weak.upgrade() {
-                    issue.show(&app);
+                    show_replace_error(&app, issue, limit_error.as_str());
                 }
                 model(vec![])
             }
-        }
-    });
+        },
+    );
     let records = histories.clone();
     let weak = app.as_weak();
     bus.on_replace_selection(
-        move |slot, state, start, end, replacement, anchor, cursor| match records
-            .borrow_mut()
-            .entry(slot)
-            .or_default()
-            .replace_with_selection(state, start, end, &replacement, anchor, cursor)
-        {
-            Ok(state) => model(vec![state]),
-            Err(issue) => {
-                if let Some(app) = weak.upgrade() {
-                    issue.show(&app);
+        move |slot, state, start, end, replacement, anchor, cursor, limit, limit_error| {
+            match records
+                .borrow_mut()
+                .entry(slot)
+                .or_default()
+                .replace_with_selection(
+                    state,
+                    start,
+                    end,
+                    &replacement,
+                    (anchor, cursor),
+                    clamp_text_limit(limit),
+                ) {
+                Ok(state) => model(vec![state]),
+                Err(issue) => {
+                    if let Some(app) = weak.upgrade() {
+                        show_replace_error(&app, issue, limit_error.as_str());
+                    }
+                    model(vec![])
                 }
-                model(vec![])
             }
         },
     );

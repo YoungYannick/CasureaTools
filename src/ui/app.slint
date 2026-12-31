@@ -125,7 +125,7 @@ export component AppWindow inherits Window {
     in-out property <string> hotkey-error;
     in-out property <int> hotkey-error-action: -1;
     callback refresh();
-    callback copy(string);
+    callback copy(string) -> bool;
     callback copy-all(bool);
     callback query(string);
     callback preferences();

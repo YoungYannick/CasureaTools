@@ -32,8 +32,8 @@ export global EditorBus {
     callback reset(string);
     callback record(string, EditorSnapshot);
     callback observe-selection(string, int, int);
-    callback replace(string, EditorSnapshot, int, int, string) -> [EditorSnapshot];
-    callback replace-selection(string, EditorSnapshot, int, int, string, int, int) -> [EditorSnapshot];
+    callback replace(string, EditorSnapshot, int, int, string, int, string) -> [EditorSnapshot];
+    callback replace-selection(string, EditorSnapshot, int, int, string, int, int, int, string) -> [EditorSnapshot];
     callback history(string, EditorSnapshot, bool) -> [EditorSnapshot];
     callback open(string, int);
     callback save(string, string, int);
@@ -87,6 +87,7 @@ export component Editor inherits Surface {
     in property <bool> syntax;
     in property <bool> allow-files: true;
     in property <int> byte-limit: 4194304;
+    in property <string> limit-error: "tool.limit";
     in property <bool> transactional;
     in property <bool> markdown-menu;
     in property <bool> markdown-forum;
@@ -246,6 +247,7 @@ export component Editor inherits Surface {
         }
     }
     function sync-text() {
+        EditorBus.invalidate(root.slot-id, root.encoding);
         EditorBus.reset(root.slot-id);
         if root.large {
             root.load-window(
@@ -269,6 +271,7 @@ export component Editor inherits Surface {
     }
     function apply(values: [EditorSnapshot], focus: bool) {
         if values.length > 0 {
+            EditorBus.invalidate(root.slot-id, root.encoding);
             EditorBus.reset(root.slot-id);
             root.applying = true;
             root.selecting-all = false;
@@ -295,17 +298,26 @@ export component Editor inherits Surface {
     }
     public function replace(start: int, end: int, replacement: string) {
         if root.transactional && !root.composing {
-            root.restore(EditorBus.replace(root.slot-id, root.snapshot(), start, end, replacement));
+            root.restore(EditorBus.replace(
+                root.slot-id, root.snapshot(), start, end, replacement,
+                root.byte-limit, root.limit-error
+            ));
         }
     }
     public function replace-selection(start: int, end: int, replacement: string, anchor: int, cursor: int) {
         if root.transactional && !root.composing {
-            root.restore(EditorBus.replace-selection(root.slot-id, root.snapshot(), start, end, replacement, anchor, cursor));
+            root.restore(EditorBus.replace-selection(
+                root.slot-id, root.snapshot(), start, end, replacement, anchor, cursor,
+                root.byte-limit, root.limit-error
+            ));
         }
     }
     public function replace-preview(start: int, end: int, replacement: string, anchor: int, cursor: int) {
         if root.transactional && !root.composing {
-            root.apply(EditorBus.replace-selection(root.slot-id, root.snapshot(), start, end, replacement, anchor, cursor), false);
+            root.apply(EditorBus.replace-selection(
+                root.slot-id, root.snapshot(), start, end, replacement, anchor, cursor,
+                root.byte-limit, root.limit-error
+            ), false);
         }
     }
     function travel(redo: bool) {
@@ -319,13 +331,14 @@ export component Editor inherits Surface {
         if root.read-only || root.pending { return; }
         if root.large && root.viewport.blocked && !root.selecting-all { return; }
         if root.large {
-            let value = Tools.paste();
+            let value = Tools.paste(root.byte-limit, root.limit-error);
             if value != "" {
                 let start = min(root.anchor-byte, root.cursor-byte);
                 let end = max(root.anchor-byte, root.cursor-byte);
                 root.restore(EditorBus.replace-selection(
                     root.slot-id, root.snapshot(), start, end, value,
-                    start, start + EditorBus.length(value)
+                    start, start + EditorBus.length(value),
+                    root.byte-limit, root.limit-error
                 ));
             }
         } else {
@@ -348,13 +361,15 @@ export component Editor inherits Surface {
     function delete-selection() {
         if root.large && root.selecting-all {
             root.restore(EditorBus.replace-selection(
-                root.slot-id, root.snapshot(), 0, EditorBus.length(root.text), "", 0, 0
+                root.slot-id, root.snapshot(), 0, EditorBus.length(root.text), "", 0, 0,
+                root.byte-limit, root.limit-error
             ));
         } else if root.large && root.anchor-byte != root.cursor-byte {
             let start = min(root.anchor-byte, root.cursor-byte);
             root.restore(EditorBus.replace-selection(
                 root.slot-id, root.snapshot(),
-                start, max(root.anchor-byte, root.cursor-byte), "", start, start
+                start, max(root.anchor-byte, root.cursor-byte), "", start, start,
+                root.byte-limit, root.limit-error
             ));
         }
     }
@@ -374,17 +389,21 @@ export component Editor inherits Surface {
     }
     function cut() {
         if root.large && root.selecting-all {
-            Tools.copy(root.text);
-            root.restore(EditorBus.replace-selection(
-                root.slot-id, root.snapshot(), 0, EditorBus.length(root.text), "", 0, 0
-            ));
+            if (Tools.copy(root.text)) {
+                root.restore(EditorBus.replace-selection(
+                    root.slot-id, root.snapshot(), 0, EditorBus.length(root.text), "", 0, 0,
+                    root.byte-limit, root.limit-error
+                ));
+            }
         } else if root.large && root.anchor-byte != root.cursor-byte {
             let start = min(root.anchor-byte, root.cursor-byte);
             let end = max(root.anchor-byte, root.cursor-byte);
-            Tools.copy(EditorBus.slice(root.text, start, end));
-            root.restore(EditorBus.replace-selection(
-                root.slot-id, root.snapshot(), start, end, "", start, start
-            ));
+            if (Tools.copy(EditorBus.slice(root.text, start, end))) {
+                root.restore(EditorBus.replace-selection(
+                    root.slot-id, root.snapshot(), start, end, "", start, start,
+                    root.byte-limit, root.limit-error
+                ));
+            }
         } else {
             input.cut();
         }
@@ -406,7 +425,7 @@ export component Editor inherits Surface {
                 root.anchor-byte - root.viewport.start,
                 root.cursor-byte - root.viewport.start
             );
-            Tools.notice(I18n.t(root.byte-limit > 4194304 ? "gzip.base64_limit" : "tool.limit"));
+            Tools.notice(I18n.t(root.limit-error));
             return;
         }
         root.applying = true;
@@ -634,11 +653,13 @@ export component Editor inherits Surface {
                 selection-background-color: Theme.ink;
                 selection-foreground-color: Theme.canvas;
                 edited => {
+                    EditorBus.invalidate(root.slot-id, root.encoding);
                     if root.large {
                         if root.selecting-all {
                             root.restore(EditorBus.replace-selection(
                                 root.slot-id, root.snapshot(), 0, EditorBus.length(root.text),
-                                input.text, EditorBus.length(input.text), EditorBus.length(input.text)
+                                input.text, EditorBus.length(input.text), EditorBus.length(input.text),
+                                root.byte-limit, root.limit-error
                             ));
                         } else {
                             root.large-edit();
@@ -646,7 +667,7 @@ export component Editor inherits Surface {
                     } else {
                         if !EditorBus.allowed(self.text, root.byte-limit) {
                             self.undo();
-                            Tools.notice(I18n.t(root.byte-limit > 4194304 ? "gzip.base64_limit" : "tool.limit"));
+                            Tools.notice(I18n.t(root.limit-error));
                             return;
                         }
                         let anchor = self.anchor-position-byte-offset;

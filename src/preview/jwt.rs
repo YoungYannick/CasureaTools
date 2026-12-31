@@ -8,8 +8,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
     {
         let copied = copied.clone();
-        app.global::<Tools>()
-            .on_copy(move |text| *copied.borrow_mut() = text.to_string());
+        app.global::<Tools>().on_copy(move |text| {
+            *copied.borrow_mut() = text.to_string();
+            true
+        });
     }
     go(app, "jwt");
     light_layout(app);
@@ -85,5 +87,5 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "jwt-en-compact");
     light_layout(app);
     ui.invoke_clear();
-    app.global::<Tools>().on_copy(|_| {});
+    app.global::<Tools>().on_copy(|_| true);
 }

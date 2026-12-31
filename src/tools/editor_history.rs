@@ -1,4 +1,6 @@
-use super::{Issue, TEXT_LIMIT};
+use super::Issue;
+#[cfg(test)]
+use super::TEXT_LIMIT;
 use crate::EditorSnapshot;
 use slint::SharedString;
 use std::collections::VecDeque;
@@ -51,6 +53,7 @@ impl History {
         start: i32,
         end: i32,
         replacement: &str,
+        limit: usize,
     ) -> Result<EditorSnapshot, Issue> {
         let start = usize::try_from(start).map_err(|_| Issue::new("tool.invalid"))?;
         let end = usize::try_from(end).map_err(|_| Issue::new("tool.invalid"))?;
@@ -59,7 +62,7 @@ impl History {
             .checked_add(replacement.len())
             .and_then(|value| i32::try_from(value).ok())
             .ok_or_else(|| Issue::new("tool.limit"))?;
-        self.replace_range(state, start, end, replacement, anchor, cursor)
+        self.replace_range(state, start, end, replacement, (anchor, cursor), limit)
     }
 
     pub fn replace_with_selection(
@@ -68,12 +71,12 @@ impl History {
         start: i32,
         end: i32,
         replacement: &str,
-        anchor: i32,
-        cursor: i32,
+        selection: (i32, i32),
+        limit: usize,
     ) -> Result<EditorSnapshot, Issue> {
         let start = usize::try_from(start).map_err(|_| Issue::new("tool.invalid"))?;
         let end = usize::try_from(end).map_err(|_| Issue::new("tool.invalid"))?;
-        self.replace_range(state, start, end, replacement, anchor, cursor)
+        self.replace_range(state, start, end, replacement, selection, limit)
     }
 
     fn replace_range(
@@ -82,8 +85,8 @@ impl History {
         start: usize,
         end: usize,
         replacement: &str,
-        anchor: i32,
-        cursor: i32,
+        selection: (i32, i32),
+        limit: usize,
     ) -> Result<EditorSnapshot, Issue> {
         let text = state.text.as_str();
         let boundary =
@@ -91,7 +94,7 @@ impl History {
         if start > end || end > text.len() || !boundary(start) || !boundary(end) {
             return Err(Issue::new("tool.invalid"));
         }
-        if text.len() - (end - start) + replacement.len() > TEXT_LIMIT {
+        if text.len() - (end - start) + replacement.len() > limit {
             return Err(Issue::new("tool.limit"));
         }
         // 同文替换复用原分配，只更新选区，不占用撤销预算或清掉重做
@@ -102,6 +105,7 @@ impl History {
             text.replace_range(start..end, replacement);
             text.into()
         };
+        let (anchor, cursor) = selection;
         let anchor = usize::try_from(anchor).map_err(|_| Issue::new("tool.invalid"))?;
         let cursor = usize::try_from(cursor).map_err(|_| Issue::new("tool.invalid"))?;
         if anchor > text.len() || cursor > text.len() {
@@ -173,7 +177,7 @@ mod tests {
         let mut history = History::default();
         history.record(state("aß\r\n😀", 1, 3));
         let after = history
-            .replace(state("aß\r\n😀", 1, 3), 1, 3, "SS")
+            .replace(state("aß\r\n😀", 1, 3), 1, 3, "SS", TEXT_LIMIT)
             .unwrap();
         assert_eq!(after.text, "aSS\r\n😀");
         assert_eq!((after.anchor, after.cursor), (1, 3));
@@ -249,11 +253,13 @@ mod tests {
             cursor: 4,
         };
         let mut history = History::default();
-        let changed = history.replace(original.clone(), 0, 4, "LINE").unwrap();
+        let changed = history
+            .replace(original.clone(), 0, 4, "LINE", TEXT_LIMIT)
+            .unwrap();
         let before = history.travel(changed.clone(), false).unwrap();
         let undo_len = history.undo.len();
         let bytes = history.bytes;
-        let after = history.replace(before, 0, 4, "line").unwrap();
+        let after = history.replace(before, 0, 4, "line", TEXT_LIMIT).unwrap();
         assert_eq!(after, original);
         assert_eq!(history.undo.len(), undo_len);
         assert_eq!(history.bytes, bytes);
@@ -273,8 +279,8 @@ mod tests {
                 0,
                 original.text.len() as i32,
                 replacement,
-                anchor,
-                cursor,
+                (anchor, cursor),
+                TEXT_LIMIT,
             )
             .unwrap();
         assert_eq!(after.text.as_str(), replacement);
@@ -283,7 +289,7 @@ mod tests {
         assert_eq!(history.travel(original, true).unwrap(), after);
         assert!(
             history
-                .replace_with_selection(after.clone(), 0, 4, "x", 1, 999)
+                .replace_with_selection(after.clone(), 0, 4, "x", (1, 999), TEXT_LIMIT)
                 .is_err()
         );
     }
@@ -293,7 +299,11 @@ mod tests {
         let mut history = History::default();
         let original = state("e\u{301}\r\n😀", 0, 0);
         for (start, end) in [(1, 3), (3, 4), (6, 8)] {
-            assert!(history.replace(original.clone(), start, end, "x").is_err());
+            assert!(
+                history
+                    .replace(original.clone(), start, end, "x", TEXT_LIMIT)
+                    .is_err()
+            );
         }
     }
 
@@ -308,7 +318,7 @@ mod tests {
             let mut history = History::default();
             let before = state(original, at, at);
             let after = history
-                .replace(before.clone(), at, at, replacement)
+                .replace(before.clone(), at, at, replacement, TEXT_LIMIT)
                 .unwrap();
             assert_eq!(after.text, expected);
             assert_eq!((after.anchor, after.cursor), (0, expected.len() as i32));
@@ -341,8 +351,8 @@ mod tests {
                         at,
                         at,
                         replacement,
-                        anchor,
-                        cursor,
+                        (anchor, cursor),
+                        TEXT_LIMIT,
                     )
                     .unwrap();
                 assert_eq!(after.text, expected);
@@ -353,7 +363,14 @@ mod tests {
         for (anchor, cursor) in [(-1, 0), (0, -1), (0, 4), (4, 0)] {
             assert!(
                 history
-                    .replace_with_selection(state("a", 1, 1), 1, 1, "\u{301}", anchor, cursor)
+                    .replace_with_selection(
+                        state("a", 1, 1),
+                        1,
+                        1,
+                        "\u{301}",
+                        (anchor, cursor),
+                        TEXT_LIMIT
+                    )
                     .is_err()
             );
             assert!(history.undo.is_empty());
@@ -367,10 +384,34 @@ mod tests {
         let original = state("one\rtwo\n三\r\n", 11, 0);
         let mut history = History::default();
         let after = history
-            .replace(original.clone(), 0, 11, "ONE\rTWO\n三")
+            .replace(original.clone(), 0, 11, "ONE\rTWO\n三", TEXT_LIMIT)
             .unwrap();
         let before = history.travel(after.clone(), false).unwrap();
         assert_eq!(before, original);
         assert_eq!(history.travel(before, true).unwrap(), after);
+    }
+
+    #[test]
+    fn replacement_budget_uses_caller_limit() {
+        let mut history = History::default();
+        let initial = state("", 0, 0);
+        assert_eq!(
+            history
+                .replace(initial.clone(), 0, 0, "12345678", 8)
+                .unwrap()
+                .text,
+            "12345678"
+        );
+        assert!(history.replace(initial, 0, 0, "123456789", 8).is_err());
+    }
+
+    #[test]
+    fn replacement_budget_can_exceed_default_text_limit() {
+        let replacement = "a".repeat(TEXT_LIMIT + 1);
+        let mut history = History::default();
+        let after = history
+            .replace(state("", 0, 0), 0, 0, &replacement, 8 * 1024 * 1024)
+            .unwrap();
+        assert_eq!(after.text.len(), replacement.len());
     }
 }
