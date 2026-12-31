@@ -1,7 +1,7 @@
 use super::helpers::*;
-use crate::services::config::{ToolPreferences, Window};
-use crate::{AppWindow, Regex, ThemeMode, Tools};
-use slint::{ComponentHandle, LogicalSize, Model};
+use crate::services::config::ToolPreferences;
+use crate::{AppWindow, Regex, Tools};
+use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -13,14 +13,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
             .on_copy(move |text| *copied.borrow_mut() = text.to_string());
     }
     go(app, "regex");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     let ui = app.global::<Regex>();
     snapshot(app, "regex-empty-light");
     assert_eq!(ui.get_matches().row_count(), 0);
@@ -122,26 +115,12 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     ui.set_case_insensitive(true);
     ui.invoke_run();
     settle(jobs);
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "regex-dark");
-    app.set_pure_black(true);
-    snapshot(app, "regex-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
+    dark_and_compact(app, "regex");
     ui.invoke_run();
     settle(jobs);
     move_away(app);
     snapshot(app, "regex-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     ui.invoke_clear();
     app.global::<Tools>().on_settings(|| {});
     app.global::<Tools>().on_copy(|_| {});

@@ -1,22 +1,11 @@
 use super::helpers::*;
-use crate::services::config::Window;
-use crate::{AppWindow, MarkdownTool, Radix, ThemeMode};
-use slint::platform::{Key, WindowEvent};
-use slint::{ComponentHandle, LogicalSize};
-
-fn ctrl_key(app: &AppWindow, text: &str) {
-    app.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Control.into(),
-    });
-    key(app, text);
-    app.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Control.into(),
-    });
-}
+use crate::{AppWindow, MarkdownTool, Radix};
+use slint::ComponentHandle;
+use slint::platform::Key;
 
 fn closing_overlays(app: &AppWindow) {
     go(app, "home");
-    open_search(app);
+    control(app, "k");
     key(app, "s");
     key(app, "z");
     key(app, Key::Escape);
@@ -26,7 +15,7 @@ fn closing_overlays(app: &AppWindow) {
         "home",
         "搜索退场期间 Enter 不能提交已经取消的结果"
     );
-    open_search(app);
+    control(app, "k");
     key(app, "s");
     key(app, "z");
     key(app, Key::Return);
@@ -65,28 +54,17 @@ fn closing_overlays(app: &AppWindow) {
     snapshot(app, "overlay-keyboard-restored");
 }
 
-pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    language(app, 0);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
-    move_away(app);
-
+fn sidebar_indicator(app: &AppWindow) {
     go(app, "home");
-    snapshot(app, "motion-home-light");
     assert_eq!(
-        snapshot_pixel(app, 9, 73),
+        pixel(&snapshot(app, "motion-home-light"), 9, 73),
         [0x20, 0x20, 0x20, 0xff],
         "首页选中指示条应完整显示"
     );
     go(app, "structured_data");
-    frame(app, "sidebar-indicator-switching", 60);
-    let leaving = snapshot_pixel(app, 9, 73);
-    let entering = snapshot_pixel(app, 9, 144);
+    let switching = frame(app, "sidebar-indicator-switching", 60);
+    let leaving = pixel(&switching, 9, 73);
+    let entering = pixel(&switching, 9, 144);
     assert!(
         leaving[0] > 0x20 && leaving[0] < 0xf8,
         "离开页面的选中指示条应淡出"
@@ -95,19 +73,20 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         entering[0] > 0x20 && entering[0] < 0xf8,
         "新页面的选中指示条应淡入"
     );
-    snapshot(app, "sidebar-indicator-switched");
+    let switched = snapshot(app, "sidebar-indicator-switched");
     assert_eq!(
-        snapshot_pixel(app, 9, 73),
+        pixel(&switched, 9, 73),
         [0xf8, 0xf8, 0xf8, 0xff],
         "旧选中指示条应消失"
     );
     assert_eq!(
-        snapshot_pixel(app, 9, 144),
+        pixel(&switched, 9, 144),
         [0x20, 0x20, 0x20, 0xff],
         "新选中指示条应完整显示"
     );
-    closing_overlays(app);
+}
 
+fn radix_controls(app: &AppWindow, jobs: &crate::tools::Jobs) {
     go(app, "radix");
     let radix = app.global::<Radix>();
     let from_base = radix.get_from_base();
@@ -135,12 +114,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     radix.invoke_convert();
     settle(jobs);
     radix.set_upper(true);
-    snapshot(app, "motion-radix-light");
-    let baseline = app.window().take_snapshot().unwrap();
+    let baseline = snapshot(app, "motion-radix-light");
     click(app, 1155., 24.);
-    frame(app, "radix-check-unchecking", 60);
-    let unchecking = app.window().take_snapshot().unwrap();
-    let unchecking_box = snapshot_pixel(app, 1150, 19);
+    let unchecking = frame(app, "radix-check-unchecking", 60);
+    let unchecking_box = pixel(&unchecking, 1150, 19);
     assert!(
         unchecking_box[0] > 0x20 && unchecking_box[0] < 0xff,
         "取消勾选时复选框背景应平滑过渡"
@@ -149,69 +126,66 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         changed_pixels(&baseline, &unchecking, 1172, 16, 1218, 34) > 5,
         "悬停时复选文字与背景应平滑过渡"
     );
-    snapshot(app, "radix-check-unchecked");
-    let unchecked = app.window().take_snapshot().unwrap();
+    let unchecked = snapshot(app, "radix-check-unchecked");
     assert!(
         changed_pixels(&unchecking, &unchecked, 1172, 16, 1218, 34) > 5,
         "悬停颜色应继续过渡到最终状态"
     );
     assert_eq!(
-        snapshot_pixel(app, 1150, 19),
+        pixel(&unchecked, 1150, 19),
         [0xff, 0xff, 0xff, 0xff],
         "取消勾选后背景应变为浅色"
     );
     click(app, 1155., 24.);
-    frame(app, "radix-check-checking", 60);
-    let checking_box = snapshot_pixel(app, 1150, 19);
+    let checking_box = pixel(&frame(app, "radix-check-checking", 60), 1150, 19);
     assert!(
         checking_box[0] > 0x20 && checking_box[0] < 0xff,
         "勾选时复选框背景应平滑过渡"
     );
-    snapshot(app, "radix-check-checked");
     assert_eq!(
-        snapshot_pixel(app, 1150, 19),
+        pixel(&snapshot(app, "radix-check-checked"), 1150, 19),
         [0x20, 0x20, 0x20, 0xff],
         "勾选后背景应恢复深色"
     );
     settle(jobs);
+}
 
+fn radix_placeholder(app: &AppWindow) {
+    let radix = app.global::<Radix>();
     radix.set_input("".into());
-    snapshot(app, "radix-placeholder-visible");
-    let visible = app.window().take_snapshot().unwrap();
+    let visible = snapshot(app, "radix-placeholder-visible");
     radix.set_input("7".into());
-    frame(app, "radix-placeholder-hiding", 60);
-    let hiding = app.window().take_snapshot().unwrap();
-    snapshot(app, "radix-placeholder-hidden");
-    let hidden = app.window().take_snapshot().unwrap();
-    let mut sample = None;
-    'outer: for y in 108..134 {
-        for x in 430..520 {
-            let offset = (y * visible.width() as usize + x) * 4;
-            let value = visible.as_bytes()[offset];
-            let gone = hidden.as_bytes()[offset];
-            if value < 150 && gone > 230 {
-                sample = Some((x, y, value, gone));
-                break 'outer;
-            }
-        }
-    }
-    let (x, y, value, gone) = sample.expect("应找到占位文字像素");
-    let offset = (y * hiding.width() as usize + x) * 4;
-    let fading = hiding.as_bytes()[offset];
+    let hiding = frame(app, "radix-placeholder-hiding", 60);
+    let hidden = snapshot(app, "radix-placeholder-hidden");
+    let (x, y, value, gone) = (108..134)
+        .flat_map(|y| (430..520).map(move |x| (x, y)))
+        .find_map(|(x, y)| {
+            let value = pixel(&visible, x, y)[0];
+            let gone = pixel(&hidden, x, y)[0];
+            (value < 150 && gone > 230).then_some((x, y, value, gone))
+        })
+        .expect("应找到占位文字像素");
+    let fading = pixel(&hiding, x, y)[0];
     assert!(
         fading > value && fading < gone,
         "占位文字隐藏时应在 120ms 内淡出"
     );
     radix.set_input("".into());
-    frame(app, "radix-placeholder-showing", 60);
-    let showing = app.window().take_snapshot().unwrap();
-    let offset = (y * showing.width() as usize + x) * 4;
-    let rising = showing.as_bytes()[offset];
+    let rising = pixel(&frame(app, "radix-placeholder-showing", 60), x, y)[0];
     assert!(
         rising > value && rising < gone,
         "占位文字显示时应在 120ms 内淡入"
     );
     snapshot(app, "radix-placeholder-shown");
+}
+
+pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
+    light_layout(app);
+    move_away(app);
+    sidebar_indicator(app);
+    closing_overlays(app);
+    radix_controls(app, jobs);
+    radix_placeholder(app);
 
     go(app, "markdown");
     let markdown = app.global::<MarkdownTool>();
@@ -224,37 +198,27 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     snapshot(app, "motion-markdown-light");
     click(app, 400., 150.);
-    snapshot(app, "editor-find-closed");
-    let closed = app.window().take_snapshot().unwrap();
-    ctrl_key(app, "f");
-    frame(app, "editor-find-opening", 60);
-    let opening = app.window().take_snapshot().unwrap();
-    snapshot(app, "editor-find-open");
-    let open = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&closed, &opening, 250, 130, 750, 220) > 50,
-        "查找栏展开时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&opening, &open, 250, 130, 750, 220) > 50,
-        "查找栏展开动画应继续到最终状态"
+    let closed = snapshot(app, "editor-find-closed");
+    control(app, "f");
+    transition(
+        app,
+        &closed,
+        [250, 130, 750, 220],
+        50,
+        "查找栏展开",
+        ["editor-find-opening", "editor-find-open"],
     );
     key(app, "正");
     key(app, "文");
     frame(app, "editor-find-typed", 60);
-    snapshot(app, "editor-find-typed-final");
-    let typed = app.window().take_snapshot().unwrap();
+    let typed = snapshot(app, "editor-find-typed-final");
     key(app, Key::Escape);
-    frame(app, "editor-find-closing", 60);
-    let closing = app.window().take_snapshot().unwrap();
-    snapshot(app, "editor-find-closed-final");
-    let closed_final = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&typed, &closing, 250, 130, 750, 220) > 50,
-        "查找栏收起时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&closing, &closed_final, 250, 130, 750, 220) > 50,
-        "查找栏收起动画应继续到最终状态"
+    transition(
+        app,
+        &typed,
+        [250, 130, 750, 220],
+        50,
+        "查找栏收起",
+        ["editor-find-closing", "editor-find-closed-final"],
     );
 }

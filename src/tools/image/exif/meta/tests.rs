@@ -2,8 +2,18 @@ use super::*;
 use crate::tools::image::codec;
 use crate::tools::image::exif::fixtures;
 
-fn categories(discovery: &Discovery) -> Vec<Category> {
-    discovery.removed()
+fn clean_lossless(bytes: &[u8], format: Format, method: Method) -> (Discovery, Discovery) {
+    let decoded = codec::decode(bytes).unwrap();
+    let before = discover(bytes, format).unwrap();
+    let cleaned = clean(bytes, format, &decoded, &before).unwrap();
+    assert_eq!(cleaned.method, method);
+    assert!(!cleaned.lossy);
+    assert_eq!(cleaned.removed, before.removed());
+    let reopened = codec::decode(&cleaned.bytes).unwrap();
+    assert_eq!(reopened.best_layer(), decoded.best_layer());
+    let after = discover(&cleaned.bytes, format).unwrap();
+    assert!(!after.has_removable());
+    (before, after)
 }
 
 fn field(discovery: &Discovery, label_key: &str) -> Option<String> {
@@ -19,12 +29,11 @@ fn field(discovery: &Discovery, label_key: &str) -> Option<String> {
 
 #[test]
 fn discovers_jpeg_metadata_and_strips_container_without_reencoding() {
-    let bytes = fixtures::jpeg(1, true);
-    let decoded = codec::decode(&bytes).unwrap();
-    let discovery = discover(&bytes, Format::Jpeg).unwrap();
+    let (discovery, after) =
+        clean_lossless(&fixtures::jpeg(1, true), Format::Jpeg, Method::Container);
     assert_eq!(
-        categories(&discovery),
-        vec![
+        discovery.removed(),
+        [
             Category::Exif,
             Category::Xmp,
             Category::Iptc,
@@ -33,33 +42,19 @@ fn discovers_jpeg_metadata_and_strips_container_without_reencoding() {
         ]
     );
     assert_eq!(discovery.orientation, 1);
-    assert_eq!(field(&discovery, "exif.make").as_deref(), Some("Casurea"));
-    assert_eq!(
-        field(&discovery, "exif.model").as_deref(),
-        Some("FixtureCam X1")
-    );
-    assert_eq!(
-        field(&discovery, "exif.lens_model").as_deref(),
-        Some("Fixture 50mm F1.8")
-    );
-    assert_eq!(field(&discovery, "exif.serial").as_deref(), Some("SN-0001"));
-    assert_eq!(field(&discovery, "exif.iso").as_deref(), Some("200"));
-    assert_eq!(
-        field(&discovery, "exif.date_taken").as_deref(),
-        Some("2026:01:02 03:04:05")
-    );
-    assert_eq!(
-        field(&discovery, "exif.gps").as_deref(),
-        Some("31.2300° N, 121.4700° E")
-    );
-    assert_eq!(
-        field(&discovery, "exif.altitude").as_deref(),
-        Some("120.0 m")
-    );
-    assert_eq!(
-        field(&discovery, "exif.comment").as_deref(),
-        Some("fixture comment")
-    );
+    for (key, expected) in [
+        ("exif.make", "Casurea"),
+        ("exif.model", "FixtureCam X1"),
+        ("exif.lens_model", "Fixture 50mm F1.8"),
+        ("exif.serial", "SN-0001"),
+        ("exif.iso", "200"),
+        ("exif.date_taken", "2026:01:02 03:04:05"),
+        ("exif.gps", "31.2300° N, 121.4700° E"),
+        ("exif.altitude", "120.0 m"),
+        ("exif.comment", "fixture comment"),
+    ] {
+        assert_eq!(field(&discovery, key).as_deref(), Some(expected), "{key}");
+    }
     assert!(
         discovery
             .container
@@ -67,14 +62,6 @@ fn discovers_jpeg_metadata_and_strips_container_without_reencoding() {
             .any(|info| info.label_key == "exif.container_format" && info.value.starts_with("JPEG"))
     );
 
-    let cleaned = clean(&bytes, Format::Jpeg, &decoded, &discovery).unwrap();
-    assert_eq!(cleaned.method, Method::Container);
-    assert!(!cleaned.lossy);
-    assert_eq!(cleaned.removed, categories(&discovery));
-    let reopened = codec::decode(&cleaned.bytes).unwrap();
-    assert_eq!(reopened.best_layer(), decoded.best_layer());
-    let after = discover(&cleaned.bytes, Format::Jpeg).unwrap();
-    assert!(!after.has_removable());
     assert!(field(&after, "exif.make").is_none());
 }
 
@@ -115,12 +102,10 @@ fn reencodes_oriented_jpeg_and_applies_visual_orientation() {
 
 #[test]
 fn discovers_png_chunks_and_strips_without_reencoding() {
-    let bytes = fixtures::png_with_text();
-    let decoded = codec::decode(&bytes).unwrap();
-    let discovery = discover(&bytes, Format::Png).unwrap();
+    let (discovery, _) = clean_lossless(&fixtures::png_with_text(), Format::Png, Method::Container);
     assert_eq!(
-        categories(&discovery),
-        vec![
+        discovery.removed(),
+        [
             Category::Exif,
             Category::Xmp,
             Category::Icc,
@@ -128,18 +113,13 @@ fn discovers_png_chunks_and_strips_without_reencoding() {
             Category::Time
         ]
     );
-    assert_eq!(
-        field(&discovery, "exif.artist").as_deref(),
-        Some("Example Author")
-    );
-    assert_eq!(
-        field(&discovery, "exif.comment").as_deref(),
-        Some("fixture comment")
-    );
-    assert_eq!(
-        field(&discovery, "exif.description").as_deref(),
-        Some("Fixture description")
-    );
+    for (key, expected) in [
+        ("exif.artist", "Example Author"),
+        ("exif.comment", "fixture comment"),
+        ("exif.description", "Fixture description"),
+    ] {
+        assert_eq!(field(&discovery, key).as_deref(), Some(expected), "{key}");
+    }
     let dates = discovery
         .fields
         .iter()
@@ -157,22 +137,12 @@ fn discovers_png_chunks_and_strips_without_reencoding() {
             .iter()
             .any(|info| info.label_key == "exif.container_format" && info.value == "PNG")
     );
-
-    let cleaned = clean(&bytes, Format::Png, &decoded, &discovery).unwrap();
-    assert_eq!(cleaned.method, Method::Container);
-    assert!(!cleaned.lossy);
-    let reopened = codec::decode(&cleaned.bytes).unwrap();
-    assert_eq!(reopened.best_layer(), decoded.best_layer());
-    let after = discover(&cleaned.bytes, Format::Png).unwrap();
-    assert!(!after.has_removable());
 }
 
 #[test]
 fn discovers_webp_chunks_and_strips_container() {
-    let bytes = fixtures::webp(1);
-    let decoded = codec::decode(&bytes).unwrap();
-    let discovery = discover(&bytes, Format::WebP).unwrap();
-    assert_eq!(categories(&discovery), vec![Category::Exif, Category::Icc]);
+    let (discovery, _) = clean_lossless(&fixtures::webp(1), Format::WebP, Method::Container);
+    assert_eq!(discovery.removed(), [Category::Exif, Category::Icc]);
     assert_eq!(field(&discovery, "exif.make").as_deref(), Some("Casurea"));
     assert!(
         discovery
@@ -180,37 +150,16 @@ fn discovers_webp_chunks_and_strips_container() {
             .iter()
             .any(|info| info.label_key == "exif.container_format" && info.value.starts_with("WebP"))
     );
-
-    let cleaned = clean(&bytes, Format::WebP, &decoded, &discovery).unwrap();
-    assert_eq!(cleaned.method, Method::Container);
-    assert!(!cleaned.lossy);
-    let reopened = codec::decode(&cleaned.bytes).unwrap();
-    assert_eq!(reopened.best_layer(), decoded.best_layer());
-    let after = discover(&cleaned.bytes, Format::WebP).unwrap();
-    assert!(!after.has_removable());
 }
 
 #[test]
 fn discovers_gif_extensions_and_strips_container() {
-    let bytes = fixtures::gif();
-    let decoded = codec::decode(&bytes).unwrap();
-    let discovery = discover(&bytes, Format::Gif).unwrap();
-    assert_eq!(
-        categories(&discovery),
-        vec![Category::Xmp, Category::Comment]
-    );
+    let (discovery, _) = clean_lossless(&fixtures::gif(), Format::Gif, Method::Container);
+    assert_eq!(discovery.removed(), [Category::Xmp, Category::Comment]);
     assert_eq!(
         field(&discovery, "exif.comment").as_deref(),
         Some("fixture gif comment")
     );
-
-    let cleaned = clean(&bytes, Format::Gif, &decoded, &discovery).unwrap();
-    assert_eq!(cleaned.method, Method::Container);
-    assert!(!cleaned.lossy);
-    let reopened = codec::decode(&cleaned.bytes).unwrap();
-    assert_eq!(reopened.best_layer(), decoded.best_layer());
-    let after = discover(&cleaned.bytes, Format::Gif).unwrap();
-    assert!(!after.has_removable());
 }
 
 #[test]
@@ -226,24 +175,14 @@ fn verification_rejects_loss_of_a_secondary_icon_layer() {
 
 #[test]
 fn discovers_ico_png_layer_and_strips_container() {
-    let bytes = fixtures::ico();
-    let decoded = codec::decode(&bytes).unwrap();
-    let discovery = discover(&bytes, Format::Ico).unwrap();
-    assert_eq!(categories(&discovery), vec![Category::Exif]);
+    let (discovery, _) = clean_lossless(&fixtures::ico(), Format::Ico, Method::Container);
+    assert_eq!(discovery.removed(), [Category::Exif]);
     assert!(
         discovery
             .container
             .iter()
             .any(|info| info.label_key == "exif.container_layers" && info.value == "1")
     );
-
-    let cleaned = clean(&bytes, Format::Ico, &decoded, &discovery).unwrap();
-    assert_eq!(cleaned.method, Method::Container);
-    assert!(!cleaned.lossy);
-    let reopened = codec::decode(&cleaned.bytes).unwrap();
-    assert_eq!(reopened.best_layer(), decoded.best_layer());
-    let after = discover(&cleaned.bytes, Format::Ico).unwrap();
-    assert!(!after.has_removable());
 }
 
 #[test]
@@ -253,16 +192,8 @@ fn reencodes_tiff_bmp_and_tga_and_rejects_qoi() {
         (fixtures::bmp_with_icc(), Format::Bmp, Category::Icc),
         (fixtures::tga(), Format::Tga, Category::Text),
     ] {
-        let decoded = codec::decode(&bytes).unwrap();
-        let discovery = discover(&bytes, format).unwrap();
-        assert_eq!(categories(&discovery), vec![category]);
-        let cleaned = clean(&bytes, format, &decoded, &discovery).unwrap();
-        assert_eq!(cleaned.method, Method::Reencoded);
-        assert!(!cleaned.lossy);
-        let reopened = codec::decode(&cleaned.bytes).unwrap();
-        assert_eq!(reopened.best_layer(), decoded.best_layer());
-        let after = discover(&cleaned.bytes, format).unwrap();
-        assert!(!after.has_removable());
+        let (discovery, _) = clean_lossless(&bytes, format, Method::Reencoded);
+        assert_eq!(discovery.removed(), [category], "{format:?}");
     }
 
     for (bytes, format) in [
@@ -283,37 +214,27 @@ fn reencodes_tiff_bmp_and_tga_and_rejects_qoi() {
 
 #[test]
 fn rejects_corrupt_inputs_and_oversized_metadata() {
-    assert_eq!(
-        discover(&[0xFF, 0xD8], Format::Jpeg)
-            .err()
-            .map(|issue| issue.key()),
-        Some("image.corrupt")
-    );
-    assert_eq!(
-        discover(b"not a png", Format::Png)
-            .err()
-            .map(|issue| issue.key()),
-        Some("image.corrupt")
-    );
-    for format in [
-        Format::WebP,
-        Format::Gif,
-        Format::Bmp,
-        Format::Ico,
-        Format::Tiff,
-        Format::Tga,
-        Format::Qoi,
+    for (format, bytes) in [
+        (Format::Jpeg, &[0xff, 0xd8][..]),
+        (Format::Png, b"not a png"),
+        (Format::WebP, b""),
+        (Format::Gif, b""),
+        (Format::Bmp, b""),
+        (Format::Ico, b""),
+        (Format::Tiff, b""),
+        (Format::Tga, b""),
+        (Format::Qoi, b""),
     ] {
         assert_eq!(
-            discover(b"", format).err().map(|issue| issue.key()),
-            Some("image.corrupt"),
+            discover(bytes, format).unwrap_err().key(),
+            "image.corrupt",
             "{format:?}"
         );
     }
     assert_eq!(
         discover(&fixtures::jpeg_with_large_comment(), Format::Jpeg)
-            .err()
-            .map(|issue| issue.key()),
-        Some("exif.limit")
+            .unwrap_err()
+            .key(),
+        "exif.limit"
     );
 }

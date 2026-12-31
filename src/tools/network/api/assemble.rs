@@ -436,6 +436,7 @@ fn serialize_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::path_service::test_dir;
 
     #[test]
     fn manual_api_key_duplicates_keep_values_and_sensitivity() {
@@ -463,7 +464,8 @@ mod tests {
 
     #[test]
     fn attachment_read_can_cancel_between_chunks() {
-        let file = tempfile::NamedTempFile::new().unwrap();
+        let dir = test_dir();
+        let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
         file.as_file().set_len(MIB).unwrap();
         let checks = std::cell::Cell::new(0);
         let error = read_limited(file.path(), MIB, &|| {
@@ -556,7 +558,7 @@ mod tests {
 
     #[test]
     fn form_multipart_and_api_key_query_are_assembled_from_literal_values() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = test_dir();
         let source = directory.path().join("payload.bin");
         std::fs::write(&source, [0, 1, 2, 255]).unwrap();
         let request = Request {

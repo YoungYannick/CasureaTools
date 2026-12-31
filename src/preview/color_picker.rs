@@ -4,43 +4,9 @@ use crate::platform::capture::{Display, Rect};
 use crate::services::config::Window;
 use crate::{AppWindow, ColorOverlay, ColorPicker, Theme, ThemeMode};
 use slint::platform::{Key, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, LogicalSize, SharedString};
+use slint::{ComponentHandle, LogicalSize};
 use std::cell::RefCell;
-use std::fs;
-use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
-
-fn key_window(window: &slint::Window, text: impl Into<SharedString>) {
-    let text = text.into();
-    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-    window.dispatch_event(WindowEvent::KeyReleased { text });
-    slint::platform::update_timers_and_animations();
-}
-
-fn hover_window(window: &slint::Window, x: f32, y: f32) {
-    window.dispatch_event(WindowEvent::PointerMoved {
-        position: LogicalPosition::new(x, y),
-    });
-    slint::platform::update_timers_and_animations();
-}
-
-fn snapshot_window(window: &slint::Window, name: &str) {
-    slint::platform::update_timers_and_animations();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
-    window.request_redraw();
-    let image = window.take_snapshot().expect("离屏快照未生成");
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("target/preview")
-        .join(format!("{name}.png"));
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let file = fs::File::create(path).unwrap();
-    let mut encoder = png::Encoder::new(file, image.width(), image.height());
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(image.as_bytes()).unwrap();
-}
 
 fn raw_snapshot(
     width: u32,
@@ -74,17 +40,10 @@ fn displays_for(bounds: Rect) -> Vec<Display> {
     }]
 }
 
-fn move_away(app: &AppWindow) {
-    app.window().dispatch_event(WindowEvent::PointerMoved {
-        position: LogicalPosition::new(1270.0, 710.0),
-    });
-    slint::platform::update_timers_and_animations();
-}
-
-fn type_into(app: &AppWindow, x: f32, y: f32, value: &str) {
-    click(app, x, y);
-    select_all(app);
-    key(app, value);
+fn check_themes(app: &AppWindow, page: &str) {
+    dark_and_compact(app, page);
+    snapshot(app, &format!("{page}-en-compact"));
+    light_layout(app);
 }
 
 fn hotkeys(app: &AppWindow) {
@@ -102,37 +61,14 @@ fn hotkeys(app: &AppWindow) {
     }
     app.set_color_hotkey("F8".into());
     go(app, "settings");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     snapshot(app, "settings-hotkeys-light");
     click(app, 1164.0, 120.0);
     assert_eq!(recorded.borrow().as_slice(), [0]);
     click(app, 1220.0, 120.0);
     assert_eq!(cleared.borrow().as_slice(), [0]);
     move_away(app);
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "settings-hotkeys-dark");
-    app.set_pure_black(true);
-    snapshot(app, "settings-hotkeys-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
-    snapshot(app, "settings-hotkeys-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    check_themes(app, "settings-hotkeys");
     go(app, "color_picker");
     click(app, 1080.0, 32.0);
     assert_eq!(recorded.borrow().as_slice(), [0, 0]);
@@ -141,14 +77,7 @@ fn hotkeys(app: &AppWindow) {
 
 fn color_page(app: &AppWindow, copied: &Rc<RefCell<Option<String>>>) {
     go(app, "color_picker");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     snapshot(app, "color-picker-light");
     let ui = app.global::<ColorPicker>();
     assert_eq!(ui.get_hex_text(), "#FFFFFF");
@@ -233,23 +162,7 @@ fn color_page(app: &AppWindow, copied: &Rc<RefCell<Option<String>>>) {
     assert!(ui.get_value() < 0.2, "向下拖动应降低明度");
     snapshot(app, "color-picker-live-light");
 
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "color-picker-dark");
-    app.set_pure_black(true);
-    snapshot(app, "color-picker-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
-    snapshot(app, "color-picker-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    check_themes(app, "color-picker");
 }
 
 fn color_overlay(app: &AppWindow, tools: &crate::tools::ToolsSession) {
@@ -268,41 +181,40 @@ fn color_overlay(app: &AppWindow, tools: &crate::tools::ToolsSession) {
     overlay.invoke_focus_keys();
     slint::platform::update_timers_and_animations();
     assert!(!overlay.global::<Theme>().get_dark());
-    hover_window(overlay.window(), 50.0, 50.0);
+    move_pointer(&overlay, 50.0, 50.0);
     let ui = overlay.global::<ColorOverlay>();
     assert_eq!(ui.get_primary(), "#C86432");
     assert_eq!(ui.get_secondary(), "rgb(200, 100, 50)");
     assert!(ui.get_display().contains('1'));
     assert_eq!(ui.get_position(), "X 40  Y 55");
     assert_eq!(ui.get_loupe().size().width, 15);
-    snapshot_window(overlay.window(), "color-overlay-light");
+    snapshot(&overlay, "color-overlay-light");
 
-    key_window(overlay.window(), Key::Shift);
+    key(&overlay, Key::Shift);
     assert_eq!(ui.get_primary(), "rgb(200, 100, 50)");
     assert_eq!(ui.get_secondary(), "#C86432");
-    hover_window(overlay.window(), 50.0, 50.0);
+    move_pointer(&overlay, 50.0, 50.0);
     assert_eq!(ui.get_primary(), "rgb(200, 100, 50)");
-    key_window(overlay.window(), "c");
+    key(&overlay, "c");
     assert_eq!(
         crate::tools::take_test_clipboard().as_deref(),
         Some("rgb(200, 100, 50)")
     );
     assert_eq!(ui.get_copied(), crate::tools::tr(app, "color.copied"));
     assert!(session.overlay_window().is_some());
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1300));
-    slint::platform::update_timers_and_animations();
+    advance(1300);
     assert_eq!(ui.get_copied(), "");
 
-    key_window(overlay.window(), Key::Shift);
+    key(&overlay, Key::Shift);
     assert_eq!(ui.get_primary(), "#C86432");
-    key_window(overlay.window(), "C");
+    key(&overlay, "C");
     assert_eq!(
         crate::tools::take_test_clipboard().as_deref(),
         Some("#C86432")
     );
     assert_eq!(ui.get_copied(), crate::tools::tr(app, "color.copied"));
     let _ = crate::tools::take_test_clipboard();
-    key_window(overlay.window(), Key::Escape);
+    key(&overlay, Key::Escape);
     assert!(session.overlay_window().is_none());
     assert!(session.capture_active().is_none());
     assert!(crate::tools::take_test_clipboard().is_none());
@@ -320,8 +232,8 @@ fn color_overlay(app: &AppWindow, tools: &crate::tools::ToolsSession) {
     overlay.invoke_focus_keys();
     slint::platform::update_timers_and_animations();
     assert!(overlay.global::<Theme>().get_dark());
-    snapshot_window(overlay.window(), "color-overlay-dark");
-    key_window(overlay.window(), Key::Escape);
+    snapshot(&overlay, "color-overlay-dark");
+    key(&overlay, Key::Escape);
     assert!(session.overlay_window().is_none());
 }
 

@@ -1,7 +1,6 @@
 use super::helpers::*;
-use crate::services::config::Window;
-use crate::{AppWindow, Jwt, ThemeMode, Tools};
-use slint::{ComponentHandle, LogicalSize};
+use crate::{AppWindow, Jwt, Tools};
+use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -13,14 +12,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
             .on_copy(move |text| *copied.borrow_mut() = text.to_string());
     }
     go(app, "jwt");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     let ui = app.global::<Jwt>();
     snapshot(app, "jwt-empty-light");
     assert!(!ui.get_decoded());
@@ -86,26 +78,12 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     ui.set_token(token.into());
     ui.invoke_decode();
     settle(jobs);
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "jwt-dark");
-    app.set_pure_black(true);
-    snapshot(app, "jwt-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
+    dark_and_compact(app, "jwt");
     ui.invoke_decode();
     settle(jobs);
     move_away(app);
     snapshot(app, "jwt-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     ui.invoke_clear();
     app.global::<Tools>().on_copy(|_| {});
 }

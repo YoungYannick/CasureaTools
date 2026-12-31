@@ -1,12 +1,10 @@
 use super::helpers::*;
-use crate::services::config::Window;
 use crate::tools::image::codec;
 use crate::tools::image::exif::fixtures;
-use crate::{AppWindow, ImageExif, ThemeMode, Tools};
-use slint::{ComponentHandle, LogicalSize, Model};
+use crate::{AppWindow, ImageExif, Tools};
+use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::fs;
-use std::path::Path;
 use std::rc::Rc;
 
 fn scroll(app: &AppWindow, x: f32, y: f32, delta: f32) {
@@ -26,8 +24,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         app.global::<Tools>()
             .on_copy(move |text| *copied.borrow_mut() = text.to_string());
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-    let dir = tempfile::tempdir_in(root).unwrap();
+    let dir = crate::services::path_service::test_dir();
     let write = |name: &str, bytes: Vec<u8>| {
         let path = dir.path().join(name);
         fs::write(&path, bytes).unwrap();
@@ -48,14 +45,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let corrupt = write("corrupt.png", b"\x89PNG\r\n\x1a\nbroken".to_vec());
 
     go(app, "image_exif");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     let ui = app.global::<ImageExif>();
     snapshot(app, "exif-empty-light");
     assert!(!ui.get_has_image());
@@ -265,24 +255,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
 
     assert!(jobs.dispatch(app, "image_exif", vec![jpeg.clone()]));
     settle(jobs);
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "exif-dark");
-    app.set_pure_black(true);
-    snapshot(app, "exif-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
+    dark_and_compact(app, "exif");
     assert!(jobs.dispatch(app, "image_exif", vec![jpeg.clone()]));
     settle(jobs);
     snapshot(app, "exif-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     app.global::<Tools>().on_copy(|_| {});
 }

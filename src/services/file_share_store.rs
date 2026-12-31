@@ -203,11 +203,12 @@ mod tests {
     #[test]
     fn references_and_policy_round_trip_without_scanning_paths() {
         let (_dir, paths) = fixture();
-        let value = settings(9080, "资料");
-        save(&paths, &value).unwrap();
-        let (loaded, warning) = load(&paths).unwrap();
-        assert!(warning.is_none());
-        assert_eq!(loaded, value);
+        for (port, limit) in [(9080, 500), (9081, 200), (9082, 1000)] {
+            let mut value = settings(port, "资料");
+            value.log_limit = limit;
+            save(&paths, &value).unwrap();
+            assert_eq!(load(&paths).unwrap(), (value, None));
+        }
         assert!(paths.file_share.join(FILE_NAME).is_file());
         assert!(
             !fs::read_to_string(&paths.config)
@@ -253,19 +254,6 @@ mod tests {
         assert!(load(&paths).is_err());
         assert_eq!(fs::read(&primary).unwrap(), b"{broken");
         assert_eq!(fs::read(&external).unwrap(), bytes);
-    }
-
-    #[test]
-    fn display_log_limit_round_trips_every_dropdown_choice() {
-        let (_dir, paths) = fixture();
-        for (index, limit) in [200, 500, 1000].into_iter().enumerate() {
-            let mut value = settings(9080 + index as u16, "日志");
-            value.log_limit = limit;
-            save(&paths, &value).unwrap();
-            let (loaded, warning) = load(&paths).unwrap();
-            assert!(warning.is_none());
-            assert_eq!(loaded.log_limit, limit);
-        }
     }
 
     #[test]
@@ -328,37 +316,25 @@ mod tests {
     fn newer_schema_is_kept_and_cannot_be_overwritten() {
         let (_dir, paths) = fixture();
         let primary = paths.file_share.join(FILE_NAME);
-        let original = br#"{"schema":99,"settings":{"port":8080,"allow_external":false,"trusted_cidrs":[],"shares":[]}}"#;
-        fs::write(&primary, original).unwrap();
-        let (_, warning) = load(&paths).unwrap();
-        assert_eq!(warning, Some(LoadWarning::NewerVersion(99)));
-        assert!(save(&paths, &FileShareSettings::default()).is_err());
-        assert_eq!(fs::read(primary).unwrap(), original);
-    }
-
-    #[test]
-    fn newer_schema_with_changed_settings_is_preserved_without_recovery() {
+        let entries = || {
+            fs::read_dir(&paths.file_share)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
         for original in [
-            br#"{"schema":99,"settings":{}}"#.as_slice(),
-            br#"{"schema":99,"settings":{"port":"automatic"}}"#.as_slice(),
-            br#"{"schema":99,"replacement":["changed document structure"]}"#.as_slice(),
+            r#"{"schema":99,"settings":{"port":8080,"allow_external":false,"trusted_cidrs":[],"shares":[]}}"#,
+            r#"{"schema":99,"settings":{}}"#,
+            r#"{"schema":99,"settings":{"port":"automatic"}}"#,
+            r#"{"schema":99,"replacement":["changed document structure"]}"#,
         ] {
-            let (_dir, paths) = fixture();
-            let primary = paths.file_share.join(FILE_NAME);
             fs::write(&primary, original).unwrap();
-            let entries = || {
-                fs::read_dir(&paths.file_share)
-                    .unwrap()
-                    .map(|entry| entry.unwrap().file_name())
-                    .collect::<std::collections::BTreeSet<_>>()
-            };
             let before = entries();
-
             let (loaded, warning) = load(&paths).unwrap();
             assert_eq!(loaded, FileShareSettings::default());
             assert_eq!(warning, Some(LoadWarning::NewerVersion(99)));
-            assert!(save(&paths, &FileShareSettings::default()).is_err());
-            assert_eq!(fs::read(&primary).unwrap(), original);
+            assert!(save(&paths, &loaded).is_err());
+            assert_eq!(fs::read_to_string(&primary).unwrap(), original);
             assert_eq!(entries(), before);
         }
     }

@@ -1,5 +1,7 @@
 use super::tray::{close_action_value, hide_policy, persisted_close_to_tray, tray_status};
 use super::*;
+use crate::services::path_service::fixture;
+use std::fs;
 
 fn test_lifecycle(app: &AppWindow, jobs: Jobs, paths: &Paths) -> Lifecycle {
     Lifecycle {
@@ -14,16 +16,11 @@ fn test_lifecycle(app: &AppWindow, jobs: Jobs, paths: &Paths) -> Lifecycle {
     }
 }
 
-pub(crate) fn verify_logging_preferences() {
-    use crate::services::path_service::fixture;
-    use std::fs;
-
-    let (_dir, paths) = fixture();
-    let logger = Logger::new(paths.clone(), LogLevel::Info);
+pub(super) fn test_state(app: &AppWindow, paths: &Paths, level: LogLevel) -> SharedState {
     let state = Rc::new(RefCell::new(State {
-        instance: Instance::acquire(&paths).unwrap().unwrap(),
+        instance: Instance::acquire(paths).unwrap().unwrap(),
         paths: paths.clone(),
-        logger: logger.clone(),
+        logger: Logger::new(paths.clone(), level),
         config: Config::default(),
         locale: Locale::builtins(),
         snapshot: None,
@@ -38,13 +35,29 @@ pub(crate) fn verify_logging_preferences() {
         tool_settings_notice_until: None,
         last_geometry: None,
     }));
-    let app = AppWindow::new().unwrap();
-    initialize_window(&app, &state);
-    let runtime = Builder::new_multi_thread()
+    initialize_window(app, &state);
+    state
+}
+
+fn test_runtime() -> tokio::runtime::Runtime {
+    Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
         .build()
-        .unwrap();
+        .unwrap()
+}
+
+fn tick() {
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+    slint::platform::update_timers_and_animations();
+}
+
+pub(crate) fn verify_logging_preferences() {
+    let (_dir, paths) = fixture();
+    let app = AppWindow::new().unwrap();
+    let state = test_state(&app, &paths, LogLevel::Info);
+    let logger = state.borrow().logger.clone();
+    let runtime = test_runtime();
     let jobs = Jobs::new(&app, runtime.handle().clone());
     let lifecycle = test_lifecycle(&app, jobs, &paths);
     app.set_log_level(3);
@@ -91,8 +104,7 @@ pub(crate) fn verify_logging_preferences() {
     state.borrow_mut().tool_settings_changed = Some(Instant::now() - Duration::from_secs(1));
     let (_sender, receiver) = mpsc::unbounded_channel();
     let timer = start_timers(&app, &state, receiver);
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
-    slint::platform::update_timers_and_animations();
+    tick();
     assert!(state.borrow().tool_settings_changed.is_none());
     assert!(state.borrow().tool_settings_notice_until.is_none());
     assert_eq!(
@@ -112,44 +124,18 @@ pub(crate) fn verify_logging_preferences() {
 }
 
 pub(crate) fn verify_tray_menu_open() {
-    use crate::services::path_service::fixture;
-
     let (_dir, paths) = fixture();
-    let logger = Logger::new(paths.clone(), LogLevel::Debug);
-    let state = Rc::new(RefCell::new(State {
-        instance: Instance::acquire(&paths).unwrap().unwrap(),
-        paths: paths.clone(),
-        logger: logger.clone(),
-        config: Config::default(),
-        locale: Locale::builtins(),
-        snapshot: None,
-        generation: 0,
-        collector_in_flight: false,
-        busy: false,
-        closing: false,
-        notice_until: None,
-        geometry_changed: None,
-        geometry_notice_until: None,
-        tool_settings_changed: None,
-        tool_settings_notice_until: None,
-        last_geometry: None,
-    }));
     let app = AppWindow::new().unwrap();
-    initialize_window(&app, &state);
-    let runtime = Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .unwrap();
-    let jobs = Jobs::new(&app, runtime.handle().clone()).with_logger(logger);
+    let state = test_state(&app, &paths, LogLevel::Debug);
+    let runtime = test_runtime();
+    let jobs = Jobs::new(&app, runtime.handle().clone()).with_logger(state.borrow().logger.clone());
     let lifecycle = test_lifecycle(&app, jobs.clone(), &paths);
     super::tray::open_tray_menu(&app, &state, &lifecycle, 1535, 958);
     assert!(
         lifecycle.tray.borrow().menu.is_some(),
         "首次打开托盘菜单应创建菜单窗口"
     );
-    let log =
-        std::fs::read_to_string(paths.logs.join(concat!(env!("CARGO_PKG_NAME"), ".log"))).unwrap();
+    let log = fs::read_to_string(paths.logs.join(concat!(env!("CARGO_PKG_NAME"), ".log"))).unwrap();
     assert!(
         log.contains("application.tray.menu.opened"),
         "托盘菜单打开后应记录日志"
@@ -167,31 +153,10 @@ pub(crate) fn verify_tray_menu_open() {
 }
 
 pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
-    use crate::services::path_service::fixture;
-
     let (_dir, paths) = fixture();
-    let logger = Logger::new(paths.clone(), LogLevel::Info);
-    let state = Rc::new(RefCell::new(State {
-        instance: Instance::acquire(&paths).unwrap().unwrap(),
-        paths: paths.clone(),
-        logger: logger.clone(),
-        config: Config::default(),
-        locale: Locale::builtins(),
-        snapshot: None,
-        generation: 0,
-        collector_in_flight: false,
-        busy: false,
-        closing: false,
-        notice_until: None,
-        geometry_changed: None,
-        geometry_notice_until: None,
-        tool_settings_changed: None,
-        tool_settings_notice_until: None,
-        last_geometry: None,
-    }));
     let app = AppWindow::new().unwrap();
-    initialize_window(&app, &state);
-    let jobs = Jobs::new(&app, runtime.clone()).with_logger(logger);
+    let state = test_state(&app, &paths, LogLevel::Info);
+    let jobs = Jobs::new(&app, runtime.clone()).with_logger(state.borrow().logger.clone());
     let (sender, receiver) = mpsc::unbounded_channel();
     register_tool_callbacks(&app, &state);
     let (tools_session, api_session) = install_tool_sessions(
@@ -233,42 +198,32 @@ pub(crate) fn verify_tool_installation_callbacks(runtime: &Handle) {
             finished: false,
         })
         .unwrap();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
-    slint::platform::update_timers_and_animations();
+    tick();
     assert_eq!(state.borrow().generation, 8);
     assert!(state.borrow().collector_in_flight);
     assert!(!state.borrow().busy);
     assert!(!app.get_busy());
     request_refresh(&app, &state, runtime.clone(), sender.clone());
     assert_eq!(state.borrow().generation, 8);
-    let mut late = HardwareSnapshot::default();
-    late.model = "late hardware".into();
-    sender
-        .send(RefreshResult {
-            generation: 7,
-            snapshot: Some(late.clone()),
-            timed_out: false,
-            finished: true,
-        })
-        .unwrap();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
-    slint::platform::update_timers_and_animations();
+    let send_late = |generation| {
+        let mut late = HardwareSnapshot::default();
+        late.model = "late hardware".into();
+        sender
+            .send(RefreshResult {
+                generation,
+                snapshot: Some(late),
+                timed_out: false,
+                finished: true,
+            })
+            .unwrap();
+        tick();
+        assert!(state.borrow().snapshot.is_none());
+        assert_eq!(app.get_machine(), "current hardware");
+    };
+    send_late(7);
     assert!(!state.borrow().collector_in_flight);
-    assert!(state.borrow().snapshot.is_none());
-    assert_eq!(app.get_machine(), "current hardware");
     state.borrow_mut().closing = true;
-    sender
-        .send(RefreshResult {
-            generation: 8,
-            snapshot: Some(late),
-            timed_out: false,
-            finished: true,
-        })
-        .unwrap();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
-    slint::platform::update_timers_and_animations();
-    assert!(state.borrow().snapshot.is_none());
-    assert_eq!(app.get_machine(), "current hardware");
+    send_late(8);
     drop(timer);
     tools_session.shutdown();
     api_session.shutdown().unwrap();
@@ -292,35 +247,27 @@ fn save_failure_notice_is_throttled() {
     ));
 }
 
-#[cfg(test)]
 mod markdown_tests {
+    use crate::services::markdown::parser::{BlockType, ViewState, parse};
+
     #[test]
     fn thematic_break_is_not_discarded() {
         assert!(
             pulldown_cmark::Parser::new("---\n")
                 .any(|event| matches!(event, pulldown_cmark::Event::Rule))
         );
-        let parsed = crate::services::markdown::parser::parse(
-            "---\n",
-            true,
-            true,
-            &crate::services::markdown::parser::ViewState::default(),
-        )
-        .unwrap();
+        let parsed = parse("---\n", true, true, &ViewState::default()).unwrap();
         assert_eq!(
             parsed
                 .blocks
                 .iter()
-                .filter(|block| {
-                    block.kind_type() == crate::services::markdown::parser::BlockType::Rule
-                })
+                .filter(|block| block.kind_type() == BlockType::Rule)
                 .count(),
             1
         );
     }
 }
 
-#[cfg(test)]
 mod tray_tests {
     use super::*;
     use crate::tools::network::file_share::ServiceStatus;

@@ -1,6 +1,6 @@
 use super::helpers::*;
 use crate::services::config::Window;
-use crate::{AppWindow, EditorBus, Strings, ThemeMode, Tools};
+use crate::{AppWindow, EditorBus, Strings, Tools};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, SharedString};
 use std::{cell::RefCell, rc::Rc};
@@ -352,35 +352,15 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     ranges_and_stale(app, jobs);
     large_editor_guards(app, jobs);
     statistics_and_distribution(app, jobs);
-    for (width, height, dimensions) in [
-        (Window::DEFAULT_WIDTH, Window::DEFAULT_HEIGHT, "default"),
-        (Window::MIN_WIDTH, Window::MIN_HEIGHT, "min"),
-    ] {
-        app.window()
-            .set_size(slint::LogicalSize::new(width as f32, height as f32));
-        for (index, locale) in [(0, "zh"), (1, "en")] {
-            language(app, index);
-            for (mode, pure, appearance) in [
-                (ThemeMode::Light, false, "light"),
-                (ThemeMode::Dark, false, "dark"),
-                (ThemeMode::Dark, true, "black"),
-            ] {
-                app.set_theme(mode);
-                app.set_pure_black(pure);
-                ui.set_scope(0);
-                ui.set_category(0);
-                ui.set_operation(2);
-                send(app, "last", jobs);
-                assert_eq!(
-                    ui.get_output(),
-                    "LAST",
-                    "{locale}/{dimensions}/{appearance}下预览应自动更新"
-                );
-                assert_eq!(ui.get_source(), "last");
-                snapshot(app, &format!("strings-{locale}-{dimensions}-{appearance}"));
-            }
-        }
-    }
+    ui.set_scope(0);
+    ui.set_category(0);
+    ui.set_operation(2);
+    for_each_layout(app, |variant| {
+        send(app, "last", jobs);
+        assert_eq!(ui.get_output(), "LAST", "{variant} 下预览应自动更新");
+        assert_eq!(ui.get_source(), "last");
+        snapshot(app, &format!("strings-{variant}"));
+    });
     ui.set_category(options.0);
     ui.set_operation(options.1);
     ui.set_scope(options.2);

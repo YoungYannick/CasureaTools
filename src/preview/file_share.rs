@@ -1,27 +1,16 @@
-use super::helpers::{capture, changed_pixels, go, key};
+use super::helpers::*;
 use crate::AppWindow;
 use slint::ComponentHandle;
 use slint::platform::Key;
-use std::time::Duration;
-
-fn advance(ms: u64) {
-    slint::platform::update_timers_and_animations();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
-    slint::platform::update_timers_and_animations();
-}
-
-pub(super) fn check_log_filter_keyboard(app: &AppWindow) {
-    let opened = app.window().take_snapshot().unwrap();
+pub(super) fn check_log_filter_keyboard(app: &AppWindow, opened: &Snapshot) {
     key(app, Key::Escape);
-    advance(250);
-    let closed = app.window().take_snapshot().unwrap();
+    let closed = snapshot(app, "file_share-log-method-closed-zh-light");
     assert!(
-        changed_pixels(&opened, &closed, 274, 534, 406, 700) > 200,
+        changed_pixels(opened, &closed, 274, 534, 406, 700) > 200,
         "日志筛选菜单应响应 Escape 退场"
     );
     key(app, Key::Space);
-    advance(250);
-    let reopened = app.window().take_snapshot().unwrap();
+    let reopened = snapshot(app, "file_share-log-method-reopened-zh-light");
     assert!(
         changed_pixels(&closed, &reopened, 274, 534, 406, 700) > 200,
         "菜单关闭后应回焦按钮并支持空格重开"
@@ -37,8 +26,7 @@ pub(super) fn check_modal_keyboard(app: &AppWindow) {
     let upload_enabled = state.get_upload_enabled();
 
     state.invoke_action("edit-rules".into());
-    advance(250);
-    capture(app, "share-rules-keyboard-open");
+    snapshot(app, "share-rules-keyboard-open");
     key(app, "127.0.0.1/32");
     assert!(
         state.get_rules_text().contains("127.0.0.1/32"),
@@ -87,8 +75,7 @@ pub(super) fn check_modal_keyboard(app: &AppWindow) {
     advance(250);
 
     state.invoke_action("edit-upload".into());
-    advance(250);
-    capture(app, "share-upload-keyboard-open");
+    snapshot(app, "share-upload-keyboard-open");
     let before = state.get_upload_enabled();
     key(app, Key::Space);
     assert_ne!(state.get_upload_enabled(), before, "上传设置应聚焦开关");

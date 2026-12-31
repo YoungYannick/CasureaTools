@@ -7,6 +7,11 @@ fn sample() -> RgbaImage {
     })
 }
 
+fn round_trip(source: &RgbaImage, options: &Options) -> Decoded {
+    let bytes = encode(source, options, &Metadata::default()).unwrap();
+    decode(&bytes).unwrap()
+}
+
 #[test]
 fn saved_format_indices_keep_their_original_meaning() {
     let labels = [
@@ -24,6 +29,7 @@ fn saved_format_indices_keep_their_original_meaning() {
 #[test]
 fn reads_writes_and_reopens_every_registered_format() {
     self_check().unwrap();
+    let source = sample();
     for format in [
         Format::Png,
         Format::WebP,
@@ -32,13 +38,11 @@ fn reads_writes_and_reopens_every_registered_format() {
         Format::Tga,
         Format::Qoi,
     ] {
-        let source = sample();
         let options = Options {
             format,
             ..Options::default()
         };
-        let bytes = encode(&source, &options, &Metadata::default()).unwrap();
-        let decoded = decode(&bytes).unwrap();
+        let decoded = round_trip(&source, &options);
         assert_eq!(decoded.format, format);
         assert_eq!(decoded.best_layer(), &source, "{}", format.label());
     }
@@ -47,13 +51,12 @@ fn reads_writes_and_reopens_every_registered_format() {
 #[test]
 fn ico_keeps_independent_layers_and_centers_transparent_padding() {
     let source = RgbaImage::from_pixel(7, 3, Rgba([180, 20, 50, 255]));
-    let options = Options {
+    let mut options = Options {
         format: Format::Ico,
         ico_sizes: vec![16, 32, 16, 256, 17],
         ..Options::default()
     };
-    let bytes = encode(&source, &options, &Metadata::default()).unwrap();
-    let decoded = decode(&bytes).unwrap();
+    let decoded = round_trip(&source, &options);
     assert_eq!(decoded.layers.len(), 4);
     assert_eq!(
         decoded
@@ -71,28 +74,19 @@ fn ico_keeps_independent_layers_and_centers_transparent_padding() {
         let bottom = layer.height() - visible.last().unwrap() - 1;
         assert!(top.abs_diff(bottom) <= 1);
         assert!(top > 0);
-        let extracted = encode(layer, &Options::default(), &Metadata::default()).unwrap();
-        assert_eq!(decode(&extracted).unwrap().best_layer(), layer);
+        assert_eq!(round_trip(layer, &Options::default()).best_layer(), layer);
     }
     for sizes in [vec![], vec![0], vec![257]] {
-        let invalid = Options {
-            ico_sizes: sizes,
-            ..options.clone()
-        };
+        options.ico_sizes = sizes;
         assert_eq!(
-            encode(&source, &invalid, &Metadata::default())
-                .err()
-                .unwrap()
+            encode(&source, &options, &Metadata::default())
+                .unwrap_err()
                 .key,
             "image.ico_sizes_invalid"
         );
     }
-    let single = Options {
-        ico_sizes: vec![24],
-        ..options
-    };
-    let single_bytes = encode(&source, &single, &Metadata::default()).unwrap();
-    assert_eq!(decode(&single_bytes).unwrap().layers.len(), 1);
+    options.ico_sizes = vec![24];
+    assert_eq!(round_trip(&source, &options).layers.len(), 1);
 }
 
 #[test]
@@ -104,38 +98,25 @@ fn alpha_is_composited_and_resize_respects_the_selected_mode() {
         height: Some(12),
         ..Options::default()
     };
-    let encoded = encode(&source, &options, &Metadata::default()).unwrap();
-    assert_eq!(decode(&encoded).unwrap().best_layer().dimensions(), (12, 6));
+    let dimensions = |options: &Options| round_trip(&source, options).best_layer().dimensions();
+    assert_eq!(dimensions(&options), (12, 6));
     options.keep_ratio = false;
-    let encoded = encode(&source, &options, &Metadata::default()).unwrap();
-    assert_eq!(
-        decode(&encoded).unwrap().best_layer().dimensions(),
-        (12, 12)
-    );
-    options.width = Some(0);
-    assert_eq!(
-        encode(&source, &options, &Metadata::default())
-            .err()
-            .unwrap()
-            .key,
-        "image.resize_invalid"
-    );
-    options.width = Some(EDGE_LIMIT + 1);
-    assert_eq!(
-        encode(&source, &options, &Metadata::default())
-            .err()
-            .unwrap()
-            .key,
-        "image.limits"
-    );
+    assert_eq!(dimensions(&options), (12, 12));
+    for (width, expected) in [
+        (0, "image.resize_invalid"),
+        (EDGE_LIMIT + 1, "image.limits"),
+    ] {
+        options.width = Some(width);
+        let error = encode(&source, &options, &Metadata::default()).unwrap_err();
+        assert_eq!(error.key, expected);
+    }
     options = Options {
         format: Format::Jpeg,
         quality: 100,
         background: [255; 3],
         ..Options::default()
     };
-    let encoded = encode(&source, &options, &Metadata::default()).unwrap();
-    let decoded = decode(&encoded).unwrap();
+    let decoded = round_trip(&source, &options);
     let pixel = decoded.best_layer()[(0, 0)];
     assert_eq!(pixel[3], 255);
     for (value, expected) in pixel.0[..3].iter().zip([227u8, 127, 127]) {
@@ -170,15 +151,10 @@ fn rejects_animation_corruption_and_excessive_dimensions() {
     );
     let corrupted = [137, 80, 78, 71, 13, 10, 26, 10];
     assert_eq!(decode(&corrupted).err().unwrap().key, "image.corrupt");
-    assert_eq!(check_size(0, 1).err().unwrap().key, "image.corrupt");
-    assert_eq!(
-        check_size(EDGE_LIMIT + 1, 1).err().unwrap().key,
-        "image.limits"
-    );
-    assert_eq!(
-        check_size(EDGE_LIMIT, EDGE_LIMIT).err().unwrap().key,
-        "image.limits"
-    );
+    assert_eq!(check_size(0, 1).unwrap_err().key, "image.corrupt");
+    for (width, height) in [(EDGE_LIMIT + 1, 1), (EDGE_LIMIT, EDGE_LIMIT)] {
+        assert_eq!(check_size(width, height).unwrap_err().key, "image.limits");
+    }
     let ico = [0, 0, 1, 0, 1, 0];
     assert_eq!(decode(&ico).err().unwrap().key, "image.corrupt");
 }
@@ -372,19 +348,17 @@ fn webp_with_chunks(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
 #[test]
 fn webp_metadata_preflight_rejects_oversized_metadata() {
     let oversized = vec![0; METADATA_LIMIT + 1];
-    let webp = webp_with_chunks(&[(b"ICCP", oversized.as_slice())]);
-    assert_eq!(
-        webp_metadata_preflight(&webp).err().unwrap().key,
-        "image.limits"
-    );
-
-    let icc = vec![0; METADATA_LIMIT / 2 + 1];
-    let exif = vec![0; METADATA_LIMIT / 2 + 1];
-    let webp = webp_with_chunks(&[(b"ICCP", icc.as_slice()), (b"EXIF", exif.as_slice())]);
-    assert_eq!(
-        webp_metadata_preflight(&webp).err().unwrap().key,
-        "image.limits"
-    );
+    let half = &oversized[..METADATA_LIMIT / 2 + 1];
+    for chunks in [
+        &[(b"ICCP", oversized.as_slice())][..],
+        &[(b"ICCP", half), (b"EXIF", half)],
+    ] {
+        let webp = webp_with_chunks(chunks);
+        assert_eq!(
+            webp_metadata_preflight(&webp).unwrap_err().key,
+            "image.limits"
+        );
+    }
 }
 
 #[test]
@@ -393,26 +367,22 @@ fn webp_metadata_preflight_rejects_invalid_riff_chunk_boundaries() {
     oversized_chunk[4..8].copy_from_slice(&12u32.to_le_bytes());
     oversized_chunk.extend_from_slice(b"VP8 ");
     oversized_chunk.extend_from_slice(&u32::MAX.to_le_bytes());
-    assert_eq!(
-        webp_metadata_preflight(&oversized_chunk).err().unwrap().key,
-        "image.corrupt"
-    );
 
     let mut missing_padding = webp_with_chunks(&[(b"JUNK", &[1])]);
     missing_padding.pop();
     let riff_size = (missing_padding.len() - 8) as u32;
     missing_padding[4..8].copy_from_slice(&riff_size.to_le_bytes());
-    assert_eq!(
-        webp_metadata_preflight(&missing_padding).err().unwrap().key,
-        "image.corrupt"
-    );
 
     let mut mismatched_riff = webp_with_chunks(&[]);
     mismatched_riff[4..8].copy_from_slice(&5u32.to_le_bytes());
-    assert_eq!(
-        webp_metadata_preflight(&mismatched_riff).err().unwrap().key,
-        "image.corrupt"
-    );
+    for (case, bytes) in [
+        ("chunk size", oversized_chunk),
+        ("padding", missing_padding),
+        ("RIFF size", mismatched_riff),
+    ] {
+        let error = webp_metadata_preflight(&bytes).unwrap_err();
+        assert_eq!(error.key, "image.corrupt", "{case}");
+    }
 }
 
 #[test]
@@ -428,8 +398,7 @@ fn gif_preserves_transparency_and_detects_animation_before_decoding_second_frame
         format: Format::Gif,
         ..Options::default()
     };
-    let bytes = encode(&source, &options, &Metadata::default()).unwrap();
-    assert_eq!(decode(&bytes).unwrap().best_layer(), &source);
+    assert_eq!(round_trip(&source, &options).best_layer(), &source);
 
     // 有效的单像素帧后接损坏的 LZW 帧，仍应按两个帧头识别动画
     let header = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff";
@@ -480,14 +449,9 @@ fn png_metadata_limit_counts_decompressed_icc_and_exif_together() {
             + decoded.metadata.exif.as_ref().unwrap().len(),
         METADATA_LIMIT
     );
-    for (icc_size, exif) in [
-        (METADATA_LIMIT - exif.len() + 1, exif.as_slice()),
-        (METADATA_LIMIT + 1, [].as_slice()),
-    ] {
-        let oversized = png_with_metadata(icc_size, exif);
-        assert!(oversized.len() < METADATA_LIMIT / 100);
-        assert_eq!(decode(&oversized).err().unwrap().key, "image.limits");
-    }
+    let oversized = png_with_metadata(METADATA_LIMIT - exif.len() + 1, exif);
+    assert!(oversized.len() < METADATA_LIMIT / 100);
+    assert_eq!(decode(&oversized).err().unwrap().key, "image.limits");
 }
 
 #[test]
@@ -505,8 +469,10 @@ fn ico_counts_shared_payloads_before_decoding_or_rebuilding_layers() {
 }
 
 #[test]
-fn ico_rejects_oversized_metadata_in_embedded_png() {
+fn oversized_png_metadata_is_rejected_directly_and_inside_ico() {
     let png = png_with_metadata(METADATA_LIMIT + 1, &[]);
+    assert!(png.len() < METADATA_LIMIT / 100);
+    assert_eq!(decode(&png).err().unwrap().key, "image.limits");
     let mut ico = vec![0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 32, 0];
     ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
     ico.extend_from_slice(&22u32.to_le_bytes());
@@ -519,20 +485,16 @@ fn png_metadata_preflight_rejects_invalid_chunk_boundaries_and_trailing_bytes() 
     let bytes = png_with_metadata(0, &[]);
     let mut oversized_chunk = bytes.clone();
     oversized_chunk[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
-    assert_eq!(
-        png_metadata_preflight(&oversized_chunk).err().unwrap().key,
-        "image.corrupt"
-    );
     let mut truncated = bytes.clone();
     truncated.pop();
-    assert_eq!(
-        png_metadata_preflight(&truncated).err().unwrap().key,
-        "image.corrupt"
-    );
     let mut trailing = bytes;
     trailing.push(0);
-    assert_eq!(
-        png_metadata_preflight(&trailing).err().unwrap().key,
-        "image.corrupt"
-    );
+    for (case, bytes) in [
+        ("size", oversized_chunk),
+        ("truncated", truncated),
+        ("trailing", trailing),
+    ] {
+        let error = png_metadata_preflight(&bytes).unwrap_err();
+        assert_eq!(error.key, "image.corrupt", "{case}");
+    }
 }

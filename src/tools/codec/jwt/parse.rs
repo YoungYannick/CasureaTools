@@ -470,30 +470,19 @@ mod tests {
     fn rejects_inputs_over_limit() {
         let long = "a".repeat(MAX_TOKEN_BYTES + 1);
         assert_eq!(decode(&long), Err(JwtError::TooLong { part: "Token" }));
-        let at_limit = "a".repeat(MAX_TOKEN_BYTES);
-        assert_eq!(decode(&at_limit), Err(JwtError::Segments(1)));
-        let raw = token(r#"{"alg":"HS256"}"#, r#"{"sub":"a"}"#, "sig");
-        let decoded = decode(&raw).unwrap();
-        let long_header = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES));
-        assert_eq!(
-            reencode(&long_header, &decoded.payload, &decoded.signature),
-            Err(JwtError::TooLong { part: "Header" })
-        );
-        let long_payload = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES));
-        assert_eq!(
-            reencode(&decoded.header, &long_payload, &decoded.signature),
-            Err(JwtError::TooLong { part: "Payload" })
-        );
-        let long_signature = "s".repeat(MAX_PART_BYTES + 1);
-        assert_eq!(
-            reencode(&decoded.header, &decoded.payload, &long_signature),
-            Err(JwtError::TooLong { part: "Signature" })
-        );
-        let big_header = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES - 16));
-        let big_payload = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES - 16));
-        assert_eq!(
-            reencode(&big_header, &big_payload, &decoded.signature),
-            Err(JwtError::TooLong { part: "Token" })
-        );
+        assert_eq!(decode(&long[..MAX_TOKEN_BYTES]), Err(JwtError::Segments(1)));
+        let oversized = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES));
+        let large = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_PART_BYTES - 16));
+        for (header, payload, signature, part) in [
+            (oversized.as_str(), "{}", "sig", "Header"),
+            ("{}", oversized.as_str(), "sig", "Payload"),
+            ("{}", "{}", &long[..MAX_PART_BYTES + 1], "Signature"),
+            (&large, &large, "sig", "Token"),
+        ] {
+            assert_eq!(
+                reencode(header, payload, signature),
+                Err(JwtError::TooLong { part })
+            );
+        }
     }
 }

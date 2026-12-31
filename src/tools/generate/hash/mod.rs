@@ -291,7 +291,7 @@ mod tests {
     use super::*;
     #[test]
     fn keeps_valid_files_after_missing_item_and_cancels_during_streaming() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::services::path_service::test_dir();
         let path = dir.path().join("test");
         std::fs::write(&path, [0xff; 300_000]).unwrap();
         let source = Source::Files(vec![dir.path().join("missing"), path.clone()]);

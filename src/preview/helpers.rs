@@ -1,10 +1,10 @@
-use crate::ThemeMode;
 use crate::{
     AppWindow, DeviceRow, I18n,
     app::{bind_language, initialize_resources},
     platform::system_info::{DeviceKind, HardwareRow},
     services::locale::Locale,
 };
+use crate::{ThemeMode, services::config::Window};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel};
 use std::path::Path;
@@ -17,6 +17,52 @@ pub(super) fn language(app: &AppWindow, index: i32) -> String {
     bind_language(app, &locale);
     I18n::get(app).on_tr(move |key| locale.tr(&key).into());
     code
+}
+
+pub(super) fn light_layout(app: &AppWindow) {
+    language(app, 0);
+    app.set_theme(ThemeMode::Light);
+    app.set_pure_black(false);
+    app.set_collapsed(false);
+    app.window().set_size(slint::LogicalSize::new(
+        Window::DEFAULT_WIDTH as f32,
+        Window::DEFAULT_HEIGHT as f32,
+    ));
+}
+
+pub(super) fn dark_and_compact(app: &AppWindow, page: &str) {
+    app.set_theme(ThemeMode::Dark);
+    snapshot(app, &format!("{page}-dark"));
+    app.set_pure_black(true);
+    snapshot(app, &format!("{page}-black"));
+    language(app, 1);
+    app.window().set_size(slint::LogicalSize::new(
+        Window::MIN_WIDTH as f32,
+        Window::MIN_HEIGHT as f32,
+    ));
+}
+
+// 最后一组为英文最小窗口纯黑主题，后续交互可直接沿用
+pub(super) fn for_each_layout(app: &AppWindow, mut check: impl FnMut(&str)) {
+    for (width, height, size) in [
+        (Window::DEFAULT_WIDTH, Window::DEFAULT_HEIGHT, "default"),
+        (Window::MIN_WIDTH, Window::MIN_HEIGHT, "min"),
+    ] {
+        app.window()
+            .set_size(slint::LogicalSize::new(width as f32, height as f32));
+        for (index, locale) in [(0, "zh"), (1, "en")] {
+            language(app, index);
+            for (mode, black, theme) in [
+                (ThemeMode::Light, false, "light"),
+                (ThemeMode::Dark, false, "dark"),
+                (ThemeMode::Dark, true, "black"),
+            ] {
+                app.set_theme(mode);
+                app.set_pure_black(black);
+                check(&format!("{locale}-{size}-{theme}"));
+            }
+        }
+    }
 }
 
 pub(super) fn go(app: &AppWindow, name: &str) {
@@ -34,7 +80,7 @@ pub(super) fn go(app: &AppWindow, name: &str) {
     app.set_page(page);
 }
 
-pub(super) fn key(app: &AppWindow, text: impl Into<SharedString>) {
+pub(super) fn key(app: &impl ComponentHandle, text: impl Into<SharedString>) {
     let text = text.into();
     app.window()
         .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
@@ -43,24 +89,36 @@ pub(super) fn key(app: &AppWindow, text: impl Into<SharedString>) {
     slint::platform::update_timers_and_animations();
 }
 
-pub(super) fn open_search(app: &AppWindow) {
+pub(super) fn control(app: &AppWindow, text: impl Into<SharedString>) {
     app.window().dispatch_event(WindowEvent::KeyPressed {
         text: Key::Control.into(),
     });
-    key(app, "k");
+    key(app, text);
     app.window().dispatch_event(WindowEvent::KeyReleased {
         text: Key::Control.into(),
     });
 }
 
-pub(super) fn click(app: &AppWindow, x: f32, y: f32) {
+pub(super) fn click(app: &impl ComponentHandle, x: f32, y: f32) {
+    press(app.window(), x, y, PointerEventButton::Left);
+}
+
+pub(super) fn right_click(app: &AppWindow, x: f32, y: f32) {
+    press(app.window(), x, y, PointerEventButton::Right);
+}
+
+fn press(window: &slint::Window, x: f32, y: f32, button: PointerEventButton) {
     let position = slint::LogicalPosition::new(x, y);
-    let button = PointerEventButton::Left;
-    let window = app.window();
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
     slint::platform::update_timers_and_animations();
+}
+
+pub(super) fn type_into(app: &AppWindow, x: f32, y: f32, value: &str) {
+    click(app, x, y);
+    control(app, "a");
+    key(app, value);
 }
 
 pub(super) fn drag(app: &AppWindow, from: (f32, f32), to: (f32, f32)) {
@@ -81,32 +139,32 @@ pub(super) fn drag(app: &AppWindow, from: (f32, f32), to: (f32, f32)) {
     slint::platform::update_timers_and_animations();
 }
 
-pub(super) fn move_away(app: &AppWindow) {
+pub(super) fn move_pointer(app: &impl ComponentHandle, x: f32, y: f32) {
     app.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(1270.0, 710.0),
+        position: slint::LogicalPosition::new(x, y),
     });
     slint::platform::update_timers_and_animations();
 }
 
-pub(super) fn hover(app: &AppWindow, x: f32, y: f32) {
-    let position = slint::LogicalPosition::new(x, y);
-    app.window()
-        .dispatch_event(WindowEvent::PointerMoved { position });
-    slint::platform::update_timers_and_animations();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(500));
-    slint::platform::update_timers_and_animations();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
-    slint::platform::update_timers_and_animations();
+pub(super) fn move_away(app: &AppWindow) {
+    move_pointer(app, 1270., 710.);
 }
 
+pub(super) fn hover(app: &AppWindow, x: f32, y: f32) {
+    move_pointer(app, x, y);
+    advance(500);
+    advance(150);
+}
+
+pub(super) type Snapshot = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+
 pub(super) fn dark_pixels(
-    app: &AppWindow,
+    snapshot: &Snapshot,
     left: usize,
     top: usize,
     right: usize,
     bottom: usize,
 ) -> usize {
-    let snapshot = app.window().take_snapshot().unwrap();
     let stride = snapshot.width() as usize * 4;
     let bytes = snapshot.as_bytes();
     (top..bottom)
@@ -116,8 +174,8 @@ pub(super) fn dark_pixels(
 }
 
 pub(super) fn changed_pixels(
-    before: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
-    after: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+    before: &Snapshot,
+    after: &Snapshot,
     left: usize,
     top: usize,
     right: usize,
@@ -130,36 +188,6 @@ pub(super) fn changed_pixels(
             before.as_bytes()[*offset..*offset + 4] != after.as_bytes()[*offset..*offset + 4]
         })
         .count()
-}
-
-pub(super) fn right_click(app: &AppWindow, x: f32, y: f32) {
-    let position = slint::LogicalPosition::new(x, y);
-    let button = PointerEventButton::Right;
-    let window = app.window();
-    window.dispatch_event(WindowEvent::PointerMoved { position });
-    window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    window.dispatch_event(WindowEvent::PointerReleased { position, button });
-    slint::platform::update_timers_and_animations();
-}
-
-pub(super) fn select_all(app: &AppWindow) {
-    app.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Control.into(),
-    });
-    key(app, "a");
-    app.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Control.into(),
-    });
-}
-
-pub(super) fn control_enter(app: &AppWindow) {
-    app.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Control.into(),
-    });
-    key(app, Key::Return);
-    app.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Control.into(),
-    });
 }
 
 fn row(kind: DeviceKind, first: &str, second: &str, third: &str) -> DeviceRow {
@@ -220,41 +248,65 @@ pub(super) fn app() -> AppWindow {
     app
 }
 
-pub(super) fn snapshot(app: &AppWindow, name: &str) {
-    frame(app, name, 250);
-}
-
-pub(super) fn snapshot_pixel(app: &AppWindow, x: usize, y: usize) -> [u8; 4] {
-    let image = app.window().take_snapshot().expect("离屏快照未生成");
-    let offset = (y * image.width() as usize + x) * 4;
-    let bytes = image.as_bytes();
-    [
-        bytes[offset],
-        bytes[offset + 1],
-        bytes[offset + 2],
-        bytes[offset + 3],
-    ]
-}
-
-pub(super) fn frame(app: &AppWindow, name: &str, ms: u64) {
+pub(super) fn advance(ms: u64) {
     slint::platform::update_timers_and_animations();
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
-    app.window().request_redraw();
-    capture(app, name);
+    slint::platform::update_timers_and_animations();
 }
 
-pub(super) fn capture(app: &AppWindow, name: &str) {
+#[track_caller]
+pub(super) fn snapshot(app: &impl ComponentHandle, name: &str) -> Snapshot {
+    frame(app, name, 250)
+}
+
+// 像素断言直接使用内存中的帧，启用 png 时再保存同一帧
+#[track_caller]
+pub(super) fn frame(app: &impl ComponentHandle, name: &str, ms: u64) -> Snapshot {
+    advance(ms);
+    app.window().request_redraw();
     let image = app.window().take_snapshot().expect("离屏快照未生成");
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("target/preview")
-        .join(format!("{name}.png"));
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let file = std::fs::File::create(path).unwrap();
+    if !cfg!(feature = "png") {
+        return image;
+    }
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/preview");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
     let mut encoder = png::Encoder::new(file, image.width(), image.height());
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
     writer.write_image_data(image.as_bytes()).unwrap();
+    writer.finish().unwrap();
+    image
+}
+
+// 中间帧和终态都要有变化，连续操作直接沿用上一段的终态
+#[track_caller]
+pub(super) fn transition(
+    app: &AppWindow,
+    before: &Snapshot,
+    [left, top, right, bottom]: [usize; 4],
+    min: usize,
+    name: &str,
+    [mid_name, end_name]: [&str; 2],
+) -> Snapshot {
+    let mid = frame(app, mid_name, 60);
+    let end = snapshot(app, end_name);
+    assert!(
+        changed_pixels(before, &mid, left, top, right, bottom) > min,
+        "{name}时应出现中间帧"
+    );
+    assert!(
+        changed_pixels(&mid, &end, left, top, right, bottom) > min,
+        "{name}动画应继续到终态"
+    );
+    end
+}
+
+pub(super) fn pixel(image: &Snapshot, x: usize, y: usize) -> [u8; 4] {
+    let offset = (y * image.width() as usize + x) * 4;
+    image.as_bytes()[offset..offset + 4].try_into().unwrap()
 }
 
 // 推进输入定时器，再让工作线程的结果回到测试窗口

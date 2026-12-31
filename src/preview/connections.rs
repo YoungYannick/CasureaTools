@@ -4,13 +4,12 @@ use crate::{
     platform::{LocalPort, ProcessIssue, TcpState},
     tools::{Jobs, network::connections},
 };
-use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, SharedString};
 use std::{
     cell::RefCell,
     rc::Rc,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
-    time::Duration,
 };
 
 const PATH: &str = r"D:\Programs\Example\Network Client\bin\client.exe";
@@ -84,7 +83,6 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
     assert!(ui.get_active());
     assert_eq!(ui.get_interval_index(), 2);
     assert_eq!(ui.get_rows().row_count(), 4);
-    let advance = |ms| i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
     for (index, ms) in [(2, 2000), (1, 1000), (3, 5000), (4, 10000)] {
         ui.set_interval_index(index);
         slint::platform::update_timers_and_animations();
@@ -109,13 +107,7 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
     let window = app.window();
     let search = |text: &str| {
         click(app, 900., 77.);
-        window.dispatch_event(WindowEvent::KeyPressed {
-            text: Key::Control.into(),
-        });
-        key(app, "a");
-        window.dispatch_event(WindowEvent::KeyReleased {
-            text: Key::Control.into(),
-        });
+        control(app, "a");
         if text.is_empty() {
             key(app, Key::Backspace);
         } else {
@@ -144,13 +136,7 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
         click(app, x, y);
         window.dispatch_event(WindowEvent::KeyReleased { text });
     };
-    let menu = || {
-        let position = slint::LogicalPosition::new(425., 150.);
-        let button = PointerEventButton::Right;
-        window.dispatch_event(WindowEvent::PointerMoved { position });
-        window.dispatch_event(WindowEvent::PointerPressed { position, button });
-        window.dispatch_event(WindowEvent::PointerReleased { position, button });
-    };
+    let menu = || right_click(app, 425., 150.);
     click(app, 425., 150.);
     modified_click(Key::Shift, 425., 218.);
     click(app, 1160., 77.);
@@ -261,22 +247,22 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
 
     // 切页保留列表、搜索、选中和列宽，只暂停自动刷新
     search("server");
-    let frame = || {
+    let table = |state: &str| {
         // 分隔线悬停会改变颜色，比较布局前先移开指针
-        window.dispatch_event(WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(800., 70.),
-        });
-        window.request_redraw();
-        window.take_snapshot().unwrap()
+        move_pointer(app, 800., 70.);
+        frame(app, &format!("connections-table-{state}"), 0)
     };
-    let before = frame();
+    let before = table("before");
     drag(app, (378., 115.), (438., 115.));
-    let resized = frame();
+    let resized = table("resized");
     assert!(changed_pixels(&before, &resized, 368, 100, 520, 132) > 20);
     assert!(changed_pixels(&before, &resized, 368, 134, 520, 190) > 20);
     ui.invoke_refresh();
     settle(jobs);
-    assert_eq!(changed_pixels(&resized, &frame(), 368, 100, 520, 190), 0);
+    assert_eq!(
+        changed_pixels(&resized, &table("refreshed"), 368, 100, 520, 190),
+        0
+    );
     click(app, 425., 150.);
     click(app, 1160., 77.);
     assert!(copied.take().contains("server.exe"));
@@ -296,7 +282,7 @@ pub(super) fn check(app: &AppWindow, jobs: &Jobs) {
     assert_eq!(ui.get_rows().row_count(), 4);
     assert!(ui.get_active());
     assert_eq!(
-        changed_pixels(&resized, &frame(), 368, 100, 520, 132),
+        changed_pixels(&resized, &table("restored"), 368, 100, 520, 132),
         0,
         "切页后保留列宽"
     );

@@ -165,7 +165,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_zip_reader_extracts_both_keys() {
-        let dir = tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap();
+        let dir = crate::services::path_service::test_dir();
         let path = dir.path().join("keys.zip");
         let bytes = encode(
             Algorithm::Ed25519,

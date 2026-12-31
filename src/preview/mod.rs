@@ -242,32 +242,29 @@ fn render_initial_pages_and_responsive_states_inner() {
     });
     click(&app, 1245., 30.);
     assert!(app.get_busy());
-    frame(&app, "home-refreshing", 90);
-    let opening_notice = snapshot_pixel(&app, 575, 675);
+    let notice = |name, ms| pixel(&frame(&app, name, ms), 575, 675);
+    let opening_notice = notice("home-refreshing", 90);
     assert!(
         opening_notice[0] > 20 && opening_notice[0] < 0xed,
         "通知栏出现时应在 120ms 内淡入"
     );
     frame(&app, "home-refresh-progress", 480);
     app.set_busy(false);
-    frame(&app, "home-notice-closing", 60);
-    let closing_notice = snapshot_pixel(&app, 575, 675);
+    let closing_notice = notice("home-notice-closing", 60);
     assert!(
         closing_notice[0] > 20 && closing_notice[0] < 0xed,
         "通知栏关闭时应在 120ms 内淡出"
     );
     app.set_busy(true);
-    frame(&app, "home-notice-reopening", 60);
-    let reopened_notice = snapshot_pixel(&app, 575, 675);
+    let reopened_notice = notice("home-notice-reopening", 60);
     assert!(
         reopened_notice[0] > closing_notice[0],
         "通知栏退场期间重新打开应取消卸载并恢复显示"
     );
     app.set_busy(false);
     frame(&app, "home-notice-closing-again", 60);
-    snapshot(&app, "home-notice-closed");
     assert_eq!(
-        snapshot_pixel(&app, 575, 675),
+        notice("home-notice-closed", 250),
         [0, 0, 0, 255],
         "通知栏关闭后不应残留"
     );
@@ -317,19 +314,16 @@ fn render_initial_pages_and_responsive_states_inner() {
     snapshot(&app, "settings-focus");
     app.set_log_level(2);
     go(&app, "about");
-    app.window().request_redraw();
     snapshot(&app, "about-black");
     about::check(&app);
 
     app.set_theme(ThemeMode::Light);
-    app.window().request_redraw();
     assert_eq!(
-        snapshot_pixel(&app, 230, 700),
+        pixel(&frame(&app, "about-light-immediate", 0), 230, 700),
         [0xf8, 0xf8, 0xf8, 0xff],
         "切换浅色主题后侧栏背景应立即更新"
     );
     go(&app, "home");
-    app.window().request_redraw();
     snapshot(&app, "home-light");
 
     let total = app.get_main_pages().row_count()
@@ -338,7 +332,7 @@ fn render_initial_pages_and_responsive_states_inner() {
             .iter()
             .map(|group| group.pages.row_count())
             .sum::<usize>();
-    open_search(&app);
+    control(&app, "k");
     assert_eq!(app.get_results().row_count(), total);
     key(&app, "s");
     key(&app, "z");
@@ -348,7 +342,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     key(&app, Key::Return);
     assert_eq!(app.get_page().id, "settings", "搜索框应打开选中的设置页");
 
-    open_search(&app);
+    control(&app, "k");
     assert_eq!(app.get_results().row_count(), total, "再次打开时清空旧查询");
     key(&app, "a");
     key(&app, "b");
@@ -361,7 +355,7 @@ fn render_initial_pages_and_responsive_states_inner() {
         "Esc 关闭搜索框后不应切换页面"
     );
     frame(&app, "search-closing", 60);
-    open_search(&app);
+    control(&app, "k");
     key(&app, Key::UpArrow);
     snapshot(&app, "search-last-zh-light");
     key(&app, Key::Return);
@@ -373,7 +367,6 @@ fn render_initial_pages_and_responsive_states_inner() {
         move |_| confirmations.set(confirmations.get() + 1)
     });
     app.set_dialog(Confirmation::Reset);
-    app.window().request_redraw();
     snapshot(&app, "reset-confirmation");
     key(&app, Key::Escape);
     assert_eq!(app.get_dialog(), Confirmation::None);
@@ -386,22 +379,23 @@ fn render_initial_pages_and_responsive_states_inner() {
     );
 
     go(&app, "home");
+    // 先结束确认框退场和侧栏选中动画，再检查切换主题的首帧
+    advance(250);
     app.set_theme(ThemeMode::Dark);
     app.set_pure_black(false);
-    app.window().request_redraw();
+    let dark = frame(&app, "home-dark-theme-000ms", 0);
     assert_eq!(
-        snapshot_pixel(&app, 230, 700),
+        pixel(&dark, 230, 700),
         [0x1c, 0x1c, 0x1c, 0xff],
         "切换深色主题后侧栏背景应立即更新"
     );
     assert_eq!(
-        snapshot_pixel(&app, 62, 68),
+        pixel(&dark, 62, 68),
         [0xed, 0xed, 0xed, 0xff],
         "切换主题后侧栏文字颜色应立即更新"
     );
-    frame(&app, "home-dark-theme-060ms", 60);
     assert_eq!(
-        snapshot_pixel(&app, 62, 68),
+        pixel(&frame(&app, "home-dark-theme-060ms", 60), 62, 68),
         [0xed, 0xed, 0xed, 0xff],
         "切换主题 60ms 后侧栏文字颜色不应仍在过渡"
     );
@@ -410,10 +404,8 @@ fn render_initial_pages_and_responsive_states_inner() {
         Window::MIN_WIDTH as f32,
         Window::MIN_HEIGHT as f32,
     ));
-    app.window().request_redraw();
     snapshot(&app, "home-dark-compact");
     app.set_collapsed(false);
-    app.window().request_redraw();
     snapshot(&app, "home-dark-min-expanded");
     go(&app, "about");
     snapshot(&app, "about-zh-CN-dark-compact");
@@ -426,19 +418,14 @@ fn render_initial_pages_and_responsive_states_inner() {
         snapshot(&app, &format!("about-{code}-dark-compact"));
         go(&app, "settings");
         if code == "en-US" {
-            open_search(&app);
+            control(&app, "k");
             snapshot(&app, "search-en-dark-compact");
             key(&app, Key::Escape);
             render_tools(&app, "en-dark-compact", &jobs);
             go(&app, "settings");
         }
     }
-    app.set_theme(ThemeMode::Light);
-    app.window().set_size(slint::LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
-    language(&app, 0);
+    light_layout(&app);
     render_tools(&app, "zh-light", &jobs);
     realtime_tools(&app, &jobs);
     radix::check(&app, &jobs);

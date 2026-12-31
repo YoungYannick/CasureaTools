@@ -604,14 +604,27 @@ mod tests {
         }));
     }
 
-    #[test]
-    fn total_external_read_budget_discards_every_external_override() {
-        let (_dir, paths) = fixture();
+    fn override_fixture() -> (tempfile::TempDir, Paths) {
+        let (dir, paths) = fixture();
         fs::write(
             paths.locales.join("00-override.toml"),
             dictionary(default_locale(), "Changed"),
         )
         .unwrap();
+        (dir, paths)
+    }
+
+    fn assert_override_discarded(paths: &Paths, reason: &str) {
+        let (locale, warnings) = Locale::load(paths, default_locale());
+        assert_eq!(locale.names(), Locale::builtins().names());
+        assert_eq!(locale.tr("nav.home"), default_text("nav.home"));
+        let message = locale.tr(reason);
+        assert!(warnings.iter().any(|warning| warning.contains(&message)));
+    }
+
+    #[test]
+    fn total_external_read_budget_discards_every_external_override() {
+        let (_dir, paths) = override_fixture();
         for index in 0..MAX_EXTERNAL_TOTAL_BYTES / MAX_EXTERNAL_FILE_BYTES {
             fs::File::create(paths.locales.join(format!("10-budget-{index}.toml")))
                 .unwrap()
@@ -619,24 +632,12 @@ mod tests {
                 .unwrap();
         }
 
-        let (locale, warnings) = Locale::load(&paths, default_locale());
-        assert_eq!(locale.names(), Locale::builtins().names());
-        assert_eq!(locale.tr("nav.home"), default_text("nav.home"));
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning.contains(&locale.tr("locale.total_limit")))
-        );
+        assert_override_discarded(&paths, "locale.total_limit");
     }
 
     #[test]
     fn too_many_external_files_discard_every_external_override() {
-        let (_dir, paths) = fixture();
-        fs::write(
-            paths.locales.join("override.toml"),
-            dictionary(default_locale(), "Changed"),
-        )
-        .unwrap();
+        let (_dir, paths) = override_fixture();
         for index in 0..MAX_EXTERNAL_FILES {
             fs::write(
                 paths.locales.join(format!("extra-{index}.toml")),
@@ -645,36 +646,17 @@ mod tests {
             .unwrap();
         }
 
-        let (locale, warnings) = Locale::load(&paths, default_locale());
-        assert_eq!(locale.names(), Locale::builtins().names());
-        assert_eq!(locale.tr("nav.home"), default_text("nav.home"));
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning.contains(&locale.tr("locale.count_limit")))
-        );
+        assert_override_discarded(&paths, "locale.count_limit");
     }
 
     #[test]
     fn directory_entry_budget_discards_every_external_override() {
-        let (_dir, paths) = fixture();
-        fs::write(
-            paths.locales.join("override.toml"),
-            dictionary(default_locale(), "Changed"),
-        )
-        .unwrap();
+        let (_dir, paths) = override_fixture();
         for index in 0..MAX_EXTERNAL_ENTRIES {
             fs::write(paths.locales.join(format!("extra-{index}.txt")), []).unwrap();
         }
 
-        let (locale, warnings) = Locale::load(&paths, default_locale());
-        assert_eq!(locale.names(), Locale::builtins().names());
-        assert_eq!(locale.tr("nav.home"), default_text("nav.home"));
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning.contains(&locale.tr("locale.scan_limit")))
-        );
+        assert_override_discarded(&paths, "locale.scan_limit");
     }
 
     #[test]

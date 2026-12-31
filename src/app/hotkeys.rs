@@ -427,12 +427,7 @@ fn map_key_code(code: KeyCode) -> Option<Key> {
 
 #[cfg(test)]
 pub(crate) fn verify_recording(app: &AppWindow) {
-    use super::{State, initialize_window};
-    use crate::services::config::Config;
-    use crate::services::instance::Instance;
-    use crate::services::locale::Locale;
     use crate::services::path_service::fixture;
-    use std::rc::Rc;
 
     #[derive(Default, Clone)]
     struct Fake {
@@ -460,26 +455,7 @@ pub(crate) fn verify_recording(app: &AppWindow) {
     }
 
     let (_dir, paths) = fixture();
-    let logger = Logger::new(paths.clone(), LogLevel::Info);
-    let state = Rc::new(RefCell::new(State {
-        instance: Instance::acquire(&paths).unwrap().unwrap(),
-        paths: paths.clone(),
-        logger: logger.clone(),
-        config: Config::default(),
-        locale: Locale::builtins(),
-        snapshot: None,
-        generation: 0,
-        collector_in_flight: false,
-        busy: false,
-        closing: false,
-        notice_until: None,
-        geometry_changed: None,
-        geometry_notice_until: None,
-        tool_settings_changed: None,
-        tool_settings_notice_until: None,
-        last_geometry: None,
-    }));
-    initialize_window(app, &state);
+    let state = super::tests::test_state(app, &paths, LogLevel::Info);
     let fake = Fake {
         conflict: Rc::new(RefCell::new(Some(Hotkey::parse("Ctrl+Shift+C").unwrap()))),
         calls: Rc::new(RefCell::new(Vec::new())),
@@ -493,85 +469,54 @@ pub(crate) fn verify_recording(app: &AppWindow) {
             modifiers: Modifiers::NONE,
         })),
     };
-    let press = |runtime: &HotkeyRuntime, modifiers: Modifiers, code: KeyCode| {
+    let press = |modifiers, code| {
         runtime.handle_key(app, &state, HotkeyAction::ColorPicker, modifiers, code);
+    };
+    let assert_binding = |expected: &str| {
+        assert_eq!(app.get_color_hotkey(), expected);
+        assert_eq!(state.borrow().config.hotkeys.color_picker, expected);
     };
     runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
     assert_eq!(app.get_recording_hotkey(), 0);
-    press(&runtime, Modifiers::NONE, KeyCode::KeyC);
+    press(Modifiers::NONE, KeyCode::KeyC);
     assert_eq!(app.get_hotkey_error(), "hotkey.invalid");
     assert_eq!(app.get_recording_hotkey(), 0);
     assert!(state.borrow().config.hotkeys.color_picker.is_empty());
-    press(&runtime, Modifiers::CONTROL, KeyCode::KeyC);
+    press(Modifiers::CONTROL, KeyCode::KeyC);
     assert_eq!(app.get_recording_hotkey(), -1);
-    assert_eq!(app.get_color_hotkey(), "Ctrl+C");
-    assert_eq!(state.borrow().config.hotkeys.color_picker, "Ctrl+C");
+    assert_binding("Ctrl+C");
     assert_eq!(app.get_hotkey_error(), "");
     runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
-    press(
-        &runtime,
-        Modifiers::CONTROL | Modifiers::SHIFT,
-        KeyCode::KeyC,
-    );
+    press(Modifiers::CONTROL | Modifiers::SHIFT, KeyCode::KeyC);
     assert_eq!(app.get_hotkey_error(), "hotkey.conflict");
-    assert_eq!(app.get_color_hotkey(), "Ctrl+C");
-    assert_eq!(state.borrow().config.hotkeys.color_picker, "Ctrl+C");
+    assert_binding("Ctrl+C");
     runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
-    runtime.handle_key(
-        app,
-        &state,
-        HotkeyAction::ColorPicker,
-        Modifiers::NONE,
-        KeyCode::Escape,
-    );
+    press(Modifiers::NONE, KeyCode::Escape);
     assert_eq!(app.get_recording_hotkey(), -1);
     assert_eq!(app.get_hotkey_error(), "");
-    assert_eq!(app.get_color_hotkey(), "Ctrl+C");
-    assert_eq!(state.borrow().config.hotkeys.color_picker, "Ctrl+C");
+    assert_binding("Ctrl+C");
     runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
-    runtime.handle_key(
-        app,
-        &state,
-        HotkeyAction::ColorPicker,
-        Modifiers::NONE,
-        KeyCode::F9,
-    );
-    assert_eq!(app.get_color_hotkey(), "F9");
-    assert_eq!(state.borrow().config.hotkeys.color_picker, "F9");
+    press(Modifiers::NONE, KeyCode::F9);
+    assert_binding("F9");
     let config_bytes = std::fs::read(&paths.config).unwrap();
     std::fs::write(&paths.config, "version = 999999\n").unwrap();
-    runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
-    press(&runtime, Modifiers::NONE, KeyCode::F10);
-    assert_eq!(app.get_hotkey_error(), "hotkey.save_failed");
-    assert_eq!(app.get_color_hotkey(), "F9");
-    assert_eq!(state.borrow().config.hotkeys.color_picker, "F9");
-    assert_eq!(
+    let failed_save = || {
+        runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
+        press(Modifiers::NONE, KeyCode::F10);
+        assert_eq!(app.get_hotkey_error(), "hotkey.save_failed");
+        assert_binding("F9");
         runtime
             .state
             .borrow()
             .service
             .as_ref()
             .unwrap()
-            .active(HotkeyAction::ColorPicker),
-        Hotkey::parse("F9")
-    );
+            .active(HotkeyAction::ColorPicker)
+    };
+    assert_eq!(failed_save(), Hotkey::parse("F9"));
     *fake_calls.conflict.borrow_mut() = Hotkey::parse("F9");
-    runtime.begin_recording(app, &state, HotkeyAction::ColorPicker);
-    press(&runtime, Modifiers::NONE, KeyCode::F10);
-    assert_eq!(app.get_hotkey_error(), "hotkey.save_failed");
+    assert_eq!(failed_save(), None);
     assert_eq!(app.get_recording_hotkey(), -1);
-    assert_eq!(app.get_color_hotkey(), "F9");
-    assert_eq!(state.borrow().config.hotkeys.color_picker, "F9");
-    assert_eq!(
-        runtime
-            .state
-            .borrow()
-            .service
-            .as_ref()
-            .unwrap()
-            .active(HotkeyAction::ColorPicker),
-        None
-    );
     assert_eq!(
         std::fs::read_to_string(&paths.config).unwrap(),
         "version = 999999\n"
@@ -582,17 +527,16 @@ pub(crate) fn verify_recording(app: &AppWindow) {
     ));
     std::fs::write(&paths.config, config_bytes).unwrap();
     runtime.clear(app, &state, HotkeyAction::ColorPicker);
-    assert_eq!(app.get_color_hotkey(), "");
-    assert!(state.borrow().config.hotkeys.color_picker.is_empty());
+    assert_binding("");
     runtime.shutdown();
     let calls = fake_calls.calls.borrow();
-    assert!(
-        calls
-            .iter()
-            .any(|call| call == "register:color_picker:Ctrl+C")
-    );
-    assert!(calls.iter().any(|call| call == "register:color_picker:F9"));
-    assert!(calls.iter().any(|call| call == "unregister:color_picker"));
+    for expected in [
+        "register:color_picker:Ctrl+C",
+        "register:color_picker:F9",
+        "unregister:color_picker",
+    ] {
+        assert!(calls.iter().any(|call| call == expected), "{expected}");
+    }
     app.set_color_hotkey("".into());
     app.set_busy(false);
 }

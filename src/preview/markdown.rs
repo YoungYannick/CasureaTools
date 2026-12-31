@@ -3,7 +3,6 @@ use crate::AppWindow;
 use crate::services::config::Window;
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
-use std::time::Duration;
 
 pub(super) fn populate_markdown_preview(app: &AppWindow, jobs: &crate::tools::Jobs, english: bool) {
     let source = if english {
@@ -79,16 +78,9 @@ let ready = true;
 ```
 "#
     };
-    let state = app.global::<crate::MarkdownTool>();
-    state.set_view(0);
-    state.set_forum(true);
-    state.set_ansi(true);
-    state.set_text(source.into());
-    state.invoke_invalidate();
-    state.invoke_render();
-    settle(jobs);
-    assert!(!state.get_parsing());
-    let kinds = state
+    set_markdown_preview(app, jobs, source, 0);
+    let kinds = app
+        .global::<crate::MarkdownTool>()
         .get_blocks()
         .iter()
         .map(|block| block.kind)
@@ -120,8 +112,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     go(app, "markdown");
     let state = app.global::<crate::MarkdownTool>();
     set_markdown_preview(app, jobs, "# 标题\n\n正文\n", 0);
-    app.window().request_redraw();
-    capture(app, "markdown-toolbar-closed-zh-light");
+    frame(app, "markdown-toolbar-closed-zh-light", 0);
     click(app, 803., 24.);
     assert_eq!(state.get_view(), 1, "点击仅编辑应切换到纯编辑视图");
     click(app, 891., 24.);
@@ -129,20 +120,13 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     click(app, 979., 24.);
     assert_eq!(state.get_view(), 2, "点击仅预览应切换到纯预览视图");
     set_markdown_preview(app, jobs, "# 标题\n\n正文\n", 0);
-    let closed = app.window().take_snapshot().unwrap();
+    let closed = frame(app, "markdown-toolbar-before-open-zh-light", 0);
     click(app, 260., 68.);
-    frame(app, "markdown-toolbar-open-zh-light", 160);
-    let opened = app.window().take_snapshot().unwrap();
-    let mut changed = 0;
-    for y in 90..132 {
-        for x in 250..1240 {
-            let offset = (y * closed.width() as usize + x) * 4;
-            if closed.as_bytes()[offset..offset + 4] != opened.as_bytes()[offset..offset + 4] {
-                changed += 1;
-            }
-        }
-    }
-    assert!(changed > 1000, "打开格式工具栏后应显示整排插入按钮");
+    let opened = frame(app, "markdown-toolbar-open-zh-light", 160);
+    assert!(
+        changed_pixels(&closed, &opened, 250, 90, 1240, 132) > 1000,
+        "打开格式工具栏后应显示整排插入按钮"
+    );
     click(app, 260., 68.);
 
     set_markdown_preview(app, jobs, "alpha\n", 0);
@@ -173,27 +157,41 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         "分栏编辑区右键全选后输入应替换全部正文"
     );
 
-    for (kind, y, expected) in [
-        (13, 326., "> [!NOTE]"),
-        (14, 352., "> [!TIP]"),
-        (15, 378., "> [!IMPORTANT]"),
-        (16, 404., "> [!WARNING]"),
-        (17, 430., "> [!CRITICAL]"),
-        (18, 456., "::: details"),
-        (19, 482., ":::: tabs"),
-        (20, 509., "```ansi"),
-    ] {
+    // 编辑区、正文预览和空预览的扩展菜单顺序相同，坐标相对首项计算
+    let extensions = [
+        (0., "> [!NOTE]"),
+        (26., "> [!TIP]"),
+        (52., "> [!IMPORTANT]"),
+        (78., "> [!WARNING]"),
+        (104., "> [!CRITICAL]"),
+        (130., "::: details"),
+        (156., ":::: tabs"),
+        (183., "```ansi"),
+    ];
+    for (dy, expected) in extensions {
         set_markdown_preview(app, jobs, "alpha\n", 0);
         right_click(app, 360., 150.);
-        click(app, 410., y);
+        click(app, 410., 326. + dy);
         settle(jobs);
         assert!(
             state.get_text().contains(expected),
-            "分栏编辑区右键插入项 {kind} 应写入 {expected}，当前正文：{}",
+            "分栏编辑区右键插入应写入 {expected}，当前正文：{}",
             state.get_text()
         );
     }
 
+    let insert_table = || {
+        type_into(app, 772., 326., "2");
+        type_into(app, 927., 368., "4");
+        click(app, 937., 453.);
+        settle(jobs);
+        let inserted = state.get_text();
+        assert!(
+            inserted.contains("| 列 1 | 列 2 | 列 3 | 列 4 |"),
+            "表格应使用弹窗配置的列数，当前正文：{inserted}"
+        );
+        inserted
+    };
     set_markdown_preview(app, jobs, "alpha\n", 0);
     right_click(app, 360., 150.);
     click(app, 700., 454.);
@@ -202,19 +200,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         "alpha\n",
         "分栏编辑区打开表格弹窗时不应立即改写正文"
     );
-    click(app, 772., 326.);
-    select_all(app);
-    key(app, "2");
-    click(app, 927., 368.);
-    select_all(app);
-    key(app, "4");
-    click(app, 937., 453.);
-    settle(jobs);
-    let inserted = state.get_text();
-    assert!(
-        inserted.contains("| 列 1 | 列 2 | 列 3 | 列 4 |"),
-        "编辑区表格应使用弹窗配置的列数，当前正文：{inserted}"
-    );
+    insert_table();
 
     set_markdown_preview(app, jobs, "alpha\n", 1);
     click(app, 330., 143.);
@@ -237,10 +223,8 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     );
 
     set_markdown_preview(app, jobs, "右侧正文\n", 0);
-    click(app, 900., 130.);
-    select_all(app);
-    key(app, "分栏编辑");
-    control_enter(app);
+    type_into(app, 900., 130., "分栏编辑");
+    control(app, Key::Return);
     settle(jobs);
     assert!(
         state.get_text().contains("分栏编辑"),
@@ -254,16 +238,14 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         "> [!NOTE]\n\n> [!TIP]\n\n> [!IMPORTANT]\n\n> [!WARNING]\n\n> [!CRITICAL]\n",
         2,
     );
-    app.window().request_redraw();
-    capture(app, "markdown-callouts-zh-light");
+    frame(app, "markdown-callouts-zh-light", 0);
 
     let table = "| A | B |\n| --- | --- |\n| x | y |\n";
     set_markdown_preview(app, jobs, table, 2);
-    app.window().request_redraw();
-    capture(app, "markdown-table-preview-zh-light");
+    frame(app, "markdown-table-preview-zh-light", 0);
     click(app, 300., 158.);
-    capture(app, "markdown-table-editing-zh-light");
-    select_all(app);
+    frame(app, "markdown-table-editing-zh-light", 0);
+    control(app, "a");
     for character in "Edited".chars() {
         key(app, character.to_string());
     }
@@ -319,10 +301,8 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     ];
     for (name, source) in direct_blocks {
         set_markdown_preview(app, jobs, source, 2);
-        click(app, 450., 120.);
-        select_all(app);
-        key(app, "Edited");
-        control_enter(app);
+        type_into(app, 450., 120., "Edited");
+        control(app, Key::Return);
         settle(jobs);
         assert!(
             state.get_text().contains("Edited"),
@@ -356,10 +336,8 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         if name == "带链接标题" {
             snapshot(app, "markdown-block-menu-zh-light");
         }
-        click(app, 650., 130.);
-        select_all(app);
-        key(app, "Edited");
-        control_enter(app);
+        type_into(app, 650., 130., "Edited");
+        control(app, Key::Return);
         settle(jobs);
         assert!(
             state.get_text().contains("Edited"),
@@ -421,28 +399,18 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         "图片链接应参与 Tab 导航并支持 Enter 激活"
     );
 
-    set_markdown_preview(app, jobs, "正文\n", 2);
-    right_click(app, 400., 122.);
-    key(app, Key::Escape);
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(60));
-    slint::platform::update_timers_and_animations();
-    click(app, 700., 127.);
-    assert_eq!(
-        state.get_text().as_str(),
-        "正文\n",
-        "预览块菜单取消后退场期间不能提交旧插入项"
-    );
-
-    set_markdown_preview(app, jobs, "", 2);
-    right_click(app, 400., 122.);
-    key(app, Key::Escape);
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(60));
-    slint::platform::update_timers_and_animations();
-    click(app, 450., 140.);
-    assert!(
-        state.get_text().is_empty(),
-        "空预览菜单取消后退场期间不能提交旧插入项"
-    );
+    for (source, x, y) in [("正文\n", 700., 127.), ("", 450., 140.)] {
+        set_markdown_preview(app, jobs, source, 2);
+        right_click(app, 400., 122.);
+        key(app, Key::Escape);
+        advance(60);
+        click(app, x, y);
+        assert_eq!(
+            state.get_text().as_str(),
+            source,
+            "预览菜单退场期间不能提交旧插入项"
+        );
+    }
 
     let insertions = [
         (1, "# 内容"),
@@ -473,46 +441,18 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         );
     }
 
-    for (kind, y, expected) in [
-        (13, 154., "> [!NOTE]"),
-        (14, 180., "> [!TIP]"),
-        (15, 206., "> [!IMPORTANT]"),
-        (16, 232., "> [!WARNING]"),
-        (17, 258., "> [!CRITICAL]"),
-        (18, 284., "::: details"),
-        (19, 310., ":::: tabs"),
-        (20, 337., "```ansi"),
-    ] {
-        set_markdown_preview(app, jobs, "正文\n", 2);
-        right_click(app, 400., 122.);
-        click(app, 500., y);
-        settle(jobs);
-        assert!(
-            state.get_text().contains(expected),
-            "预览块右键插入项 {kind} 应写入 {expected}，当前正文：{}",
-            state.get_text()
-        );
-    }
-
-    for (kind, y, expected) in [
-        (13, 140., "> [!NOTE]"),
-        (14, 166., "> [!TIP]"),
-        (15, 192., "> [!IMPORTANT]"),
-        (16, 218., "> [!WARNING]"),
-        (17, 244., "> [!CRITICAL]"),
-        (18, 270., "::: details"),
-        (19, 296., ":::: tabs"),
-        (20, 323., "```ansi"),
-    ] {
-        set_markdown_preview(app, jobs, "", 2);
-        right_click(app, 400., 122.);
-        click(app, 700., y);
-        settle(jobs);
-        assert!(
-            state.get_text().contains(expected),
-            "空预览右键插入项 {kind} 应写入 {expected}，当前正文：{}",
-            state.get_text()
-        );
+    for (source, x, first_y) in [("正文\n", 500., 154.), ("", 700., 140.)] {
+        for (dy, expected) in extensions {
+            set_markdown_preview(app, jobs, source, 2);
+            right_click(app, 400., 122.);
+            click(app, x, first_y + dy);
+            settle(jobs);
+            assert!(
+                state.get_text().contains(expected),
+                "预览右键插入应写入 {expected}，原文：{source:?}，当前正文：{}",
+                state.get_text()
+            );
+        }
     }
 
     set_markdown_preview(app, jobs, "正文\n", 2);
@@ -524,19 +464,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         "正文\n",
         "打开表格弹窗时不应立即改写正文"
     );
-    click(app, 772., 326.);
-    select_all(app);
-    key(app, "2");
-    click(app, 927., 368.);
-    select_all(app);
-    key(app, "4");
-    click(app, 937., 453.);
-    settle(jobs);
-    let inserted = state.get_text();
-    assert!(
-        inserted.contains("| 列 1 | 列 2 | 列 3 | 列 4 |"),
-        "应按指定列数生成表格，当前正文：{inserted}"
-    );
+    let inserted = insert_table();
     assert_eq!(
         inserted.matches("|  |  |  |  |").count(),
         1,
@@ -547,8 +475,7 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
     right_click(app, 400., 122.);
     click(app, 700., 413.);
     key(app, Key::Escape);
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(60));
-    slint::platform::update_timers_and_animations();
+    advance(60);
     click(app, 937., 453.);
     assert_eq!(
         state.get_text().as_str(),

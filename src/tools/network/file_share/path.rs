@@ -437,6 +437,7 @@ fn list_directory(file: &File) -> Result<Vec<DirectoryEntry>, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::path_service::test_dir;
     use tokio::io::AsyncWriteExt;
 
     #[test]
@@ -453,7 +454,7 @@ mod tests {
 
     #[test]
     fn single_file_shares_do_not_resolve_children() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = test_dir();
         let path = directory.path().join("one.txt");
         std::fs::write(&path, b"one").unwrap();
         let root = canonical_selection(&path).unwrap();
@@ -466,7 +467,7 @@ mod tests {
 
     #[test]
     fn directory_listing_keeps_every_entry_beyond_the_first_page() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = test_dir();
         for index in 0..205 {
             std::fs::write(directory.path().join(format!("{index:03}.txt")), b"x").unwrap();
         }
@@ -480,7 +481,7 @@ mod tests {
 
     #[tokio::test]
     async fn uploads_commit_atomically_and_allocate_millisecond_names() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = test_dir();
         let root = canonical_selection(directory.path()).unwrap();
         std::fs::write(root.join("报告.txt"), b"original").unwrap();
 

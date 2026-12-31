@@ -130,8 +130,16 @@ fn invalid_path(path: &Path) -> io::Error {
 }
 
 #[cfg(test)]
+pub(crate) fn test_dir() -> tempfile::TempDir {
+    // 测试程序所在目录可能很深，避免挤占 Windows 长文件名用例的路径长度
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
+
+#[cfg(test)]
 pub(crate) fn fixture() -> (tempfile::TempDir, Paths) {
-    let dir = tempfile::tempdir_in(env::current_exe().unwrap().parent().unwrap()).unwrap();
+    let dir = test_dir();
     let paths = Paths::prepare(dir.path()).unwrap();
     (dir, paths)
 }

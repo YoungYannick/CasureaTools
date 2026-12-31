@@ -146,38 +146,19 @@ fn separators_and_trailing_newline_are_unchanged_by_sorting() {
 #[test]
 fn grapheme_positions_match_crlf_and_complex_emoji() {
     let text = "A\r\n😀";
-    assert_eq!(
-        position(text, 0),
-        Position {
-            line: 1,
-            column: 1,
-            position: 1
-        }
-    );
-    assert_eq!(
-        position(text, 2),
-        Position {
-            line: 1,
-            column: 2,
-            position: 2
-        }
-    );
-    assert_eq!(
-        position(text, 3),
-        Position {
-            line: 2,
-            column: 1,
-            position: 3
-        }
-    );
-    assert_eq!(
-        position(text, 7),
-        Position {
-            line: 2,
-            column: 2,
-            position: 4
-        }
-    );
+    for (byte, expected) in [
+        (0, (1, 1, 1)),
+        (2, (1, 2, 2)),
+        (3, (2, 1, 3)),
+        (7, (2, 2, 4)),
+    ] {
+        let pos = position(text, byte);
+        assert_eq!(
+            (pos.line, pos.column, pos.position),
+            expected,
+            "byte {byte}"
+        );
+    }
     let complex = "e\u{301}👩🏽‍💻\t";
     assert_eq!(statistics(complex, || Ok(())).unwrap().characters, 3);
     assert_eq!(position(complex, complex.len()).column, 4);
@@ -210,22 +191,10 @@ fn statistics_share_unicode_boundaries_with_distributions() {
     assert_eq!(stats.sentences, 3);
     assert_eq!(stats.paragraphs, 2);
     assert_eq!(stats.lines, 4);
-    assert_eq!(
-        distribution(text, true, false, || Ok(()))
-            .unwrap()
-            .iter()
-            .map(|v| v.count)
-            .sum::<usize>(),
-        stats.words
-    );
-    assert_eq!(
-        distribution(text, false, false, || Ok(()))
-            .unwrap()
-            .iter()
-            .map(|v| v.count)
-            .sum::<usize>(),
-        stats.characters
-    );
+    for (words, expected) in [(true, stats.words), (false, stats.characters)] {
+        let rows = distribution(text, words, false, || Ok(())).unwrap();
+        assert_eq!(rows.iter().map(|row| row.count).sum::<usize>(), expected);
+    }
 }
 
 #[test]
@@ -236,48 +205,25 @@ fn unicode_words_and_sentences_are_not_estimated_from_ascii_separators() {
     assert_eq!(stats.words, 9);
     assert_eq!(stats.sentences, 3);
     assert_eq!(words.iter().map(|row| row.count).sum::<usize>(), 9);
-    assert!(words.iter().any(|row| row.content == "can't"));
-    assert!(words.iter().any(|row| row.content == "32.3"));
-    assert!(words.iter().any(|row| row.content == "汉"));
-    assert!(words.iter().any(|row| row.content == "字"));
+    for word in ["can't", "32.3", "汉", "字"] {
+        assert!(words.iter().any(|row| row.content == word), "{word}");
+    }
 }
 
 #[test]
 fn distribution_merging_keeps_correct_denominator_and_deterministic_order() {
+    let row = |content: &str, count, share| Frequency {
+        content: content.into(),
+        count,
+        share,
+    };
     let words = distribution("A a B b C", true, true, || Ok(())).unwrap();
     assert_eq!(
-        words[0],
-        Frequency {
-            content: "a".into(),
-            count: 2,
-            share: 0.4
-        }
-    );
-    assert_eq!(
-        words[1],
-        Frequency {
-            content: "b".into(),
-            count: 2,
-            share: 0.4
-        }
-    );
-    assert_eq!(
-        words[2],
-        Frequency {
-            content: "c".into(),
-            count: 1,
-            share: 0.2
-        }
+        words,
+        [row("a", 2, 0.4), row("b", 2, 0.4), row("c", 1, 0.2)]
     );
     let characters = distribution("A a\r\n", false, true, || Ok(())).unwrap();
-    assert_eq!(
-        characters[0],
-        Frequency {
-            content: "a".into(),
-            count: 2,
-            share: 0.5
-        }
-    );
+    assert_eq!(characters[0], row("a", 2, 0.5));
     assert!(
         characters
             .iter()
@@ -294,14 +240,10 @@ fn distribution_merging_keeps_correct_denominator_and_deterministic_order() {
 fn cancellation_invalid_operation_and_output_limits_are_checked() {
     assert!(preview("hello", None, Operation::Transform(13), false, || Ok(())).is_err());
     assert!(preview("hello", None, Operation::Sort(5), false, || Ok(())).is_err());
-    assert!(
-        preview("hello", None, Operation::Transform(2), false, || Err(
-            Issue::new("tool.cancelled")
-        ))
-        .is_err()
-    );
-    assert!(distribution("hello", true, false, || Err(Issue::new("tool.cancelled"))).is_err());
-    assert!(statistics("hello", || Err(Issue::new("tool.cancelled"))).is_err());
+    let cancelled = || Err(Issue::new("tool.cancelled"));
+    assert!(preview("hello", None, Operation::Transform(2), false, cancelled).is_err());
+    assert!(distribution("hello", true, false, cancelled).is_err());
+    assert!(statistics("hello", cancelled).is_err());
     let too_long = "a".repeat(TEXT_LIMIT + 1);
     assert!(preview(&too_long, None, Operation::Transform(2), false, || Ok(())).is_err());
     let expands = "ﬃ".repeat(TEXT_LIMIT / 3);

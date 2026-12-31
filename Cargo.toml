@@ -17,6 +17,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
+png = []
 desktop = [
     "dep:arboard", "dep:base64", "dep:chrono", "dep:croner", "dep:dunce", "dep:encoding_rs", "dep:gif",
     "dep:hmac", "dep:html-escape", "dep:htmlparser", "dep:icu_locale_core", "dep:image", "dep:md-5", "dep:noyalib",

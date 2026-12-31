@@ -1,15 +1,8 @@
 use super::helpers::*;
-use crate::services::config::Window;
-use crate::{AppWindow, Subnet, ThemeMode, Tools};
-use slint::{ComponentHandle, LogicalSize, Model};
+use crate::{AppWindow, Subnet, Tools};
+use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::rc::Rc;
-
-fn type_into(app: &AppWindow, x: f32, y: f32, value: &str) {
-    click(app, x, y);
-    select_all(app);
-    key(app, value);
-}
 
 pub(super) fn check(app: &AppWindow) {
     let copied = Rc::new(RefCell::new(String::new()));
@@ -19,14 +12,7 @@ pub(super) fn check(app: &AppWindow) {
             .on_copy(move |text| *copied.borrow_mut() = text.to_string());
     }
     go(app, "subnet");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     let ui = app.global::<Subnet>();
     snapshot(app, "subnet-empty-light");
     assert!(!ui.get_has_result());
@@ -148,23 +134,9 @@ pub(super) fn check(app: &AppWindow) {
     assert_eq!(ui.get_family(), 0);
 
     type_into(app, 600.0, 122.0, "2001:db8::1/64");
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "subnet-dark");
-    app.set_pure_black(true);
-    snapshot(app, "subnet-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
+    dark_and_compact(app, "subnet");
     ui.invoke_changed();
     snapshot(app, "subnet-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     app.global::<Tools>().on_copy(|_| {});
 }

@@ -1,27 +1,11 @@
 use super::helpers::*;
-use crate::services::config::Window;
 use crate::tools::image::qr_code::qr;
-use crate::{AppWindow, QrCode, ThemeMode, Tools};
+use crate::{AppWindow, QrCode, Tools};
 use image::{Rgba, RgbaImage};
-use slint::{ComponentHandle, LogicalSize};
+use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::fs;
-use std::path::Path;
 use std::rc::Rc;
-
-fn type_into(app: &AppWindow, x: f32, y: f32, value: &str) {
-    click(app, x, y);
-    select_all(app);
-    key(app, value);
-}
-
-fn move_away(app: &AppWindow) {
-    app.window()
-        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(1270.0, 710.0),
-        });
-    slint::platform::update_timers_and_animations();
-}
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let copied = Rc::new(RefCell::new(String::new()));
@@ -30,17 +14,9 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         app.global::<Tools>()
             .on_copy(move |text| *copied.borrow_mut() = text.to_string());
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-    let dir = tempfile::tempdir_in(root).unwrap();
+    let dir = crate::services::path_service::test_dir();
     go(app, "qr_code");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     let ui = app.global::<QrCode>();
     snapshot(app, "qr-empty-light");
     assert_eq!(ui.get_mode(), 0);
@@ -221,27 +197,13 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     click(app, 937.0, 24.0);
     assert_eq!(ui.get_mode(), 0);
     move_away(app);
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "qr-generate-dark");
-    app.set_pure_black(true);
-    snapshot(app, "qr-generate-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
+    dark_and_compact(app, "qr-generate");
     ui.invoke_changed();
     snapshot(app, "qr-generate-en-compact");
     ui.set_mode(1);
     assert!(jobs.dispatch(app, "qr_code", vec![target.clone()]));
     settle(jobs);
     snapshot(app, "qr-recognize-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     app.global::<Tools>().on_copy(|_| {});
 }

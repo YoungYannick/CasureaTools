@@ -37,69 +37,63 @@ fn markdown(app: &AppWindow, jobs: &crate::tools::Jobs) {
     md.invoke_invalidate();
     md.invoke_render();
     settle(jobs);
-    snapshot(app, "layout-markdown-split-light");
-    let split = app.window().take_snapshot().unwrap();
+    let split = snapshot(app, "layout-markdown-split-light");
 
     click(app, 979., 24.);
     assert_eq!(md.get_view(), 2);
-    frame(app, "layout-markdown-preview-entering", 60);
-    let preview_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-markdown-preview-light");
-    let preview = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&split, &preview_mid, 252, 92, 1264, 708) > 500,
-        "Markdown 切换到仅预览时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&preview_mid, &preview, 252, 92, 1264, 708) > 500,
-        "Markdown 预览切换动画应继续到终态"
+    let preview = transition(
+        app,
+        &split,
+        [252, 92, 1264, 708],
+        500,
+        "Markdown 切换到仅预览",
+        [
+            "layout-markdown-preview-entering",
+            "layout-markdown-preview-light",
+        ],
     );
 
     click(app, 803., 24.);
     assert_eq!(md.get_view(), 1);
-    frame(app, "layout-markdown-edit-entering", 60);
-    let edit_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-markdown-edit-light");
-    let edit = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&preview, &edit_mid, 252, 92, 1264, 708) > 500,
-        "Markdown 切换到仅编辑时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&edit_mid, &edit, 252, 92, 1264, 708) > 500,
-        "Markdown 编辑切换动画应继续到终态"
+    transition(
+        app,
+        &preview,
+        [252, 92, 1264, 708],
+        500,
+        "Markdown 切换到仅编辑",
+        [
+            "layout-markdown-edit-entering",
+            "layout-markdown-edit-light",
+        ],
     );
 
     click(app, 891., 24.);
     assert_eq!(md.get_view(), 0);
-    snapshot(app, "layout-markdown-split-restored-light");
-    let restored = app.window().take_snapshot().unwrap();
+    let restored = snapshot(app, "layout-markdown-split-restored-light");
 
     click(app, 260., 68.);
-    frame(app, "layout-markdown-toolbar-opening", 60);
-    let opening = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-markdown-toolbar-open-light");
-    let open = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&restored, &opening, 252, 90, 1264, 132) > 100,
-        "Markdown 格式栏展开时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&opening, &open, 252, 90, 1264, 132) > 100,
-        "Markdown 格式栏展开动画应继续到终态"
+    let open = transition(
+        app,
+        &restored,
+        [252, 90, 1264, 132],
+        100,
+        "Markdown 格式栏展开",
+        [
+            "layout-markdown-toolbar-opening",
+            "layout-markdown-toolbar-open-light",
+        ],
     );
     click(app, 260., 68.);
-    frame(app, "layout-markdown-toolbar-closing", 60);
-    let closing = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-markdown-toolbar-closed-light");
-    let closed = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&open, &closing, 252, 90, 1264, 132) > 100,
-        "Markdown 格式栏收起时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&closing, &closed, 252, 90, 1264, 132) > 100,
-        "Markdown 格式栏收起动画应继续到终态"
+    transition(
+        app,
+        &open,
+        [252, 90, 1264, 132],
+        100,
+        "Markdown 格式栏收起",
+        [
+            "layout-markdown-toolbar-closing",
+            "layout-markdown-toolbar-closed-light",
+        ],
     );
 }
 
@@ -110,35 +104,26 @@ fn diff(app: &AppWindow, jobs: &crate::tools::Jobs) {
     app.global::<EditorBus>()
         .invoke_deliver("diff-right".into(), "alpha\nBeta\ngamma\ndelta\n".into());
     settle(jobs);
-    snapshot(app, "layout-diff-ready-light");
-    let ready = app.window().take_snapshot().unwrap();
+    let ready = snapshot(app, "layout-diff-ready-light");
 
     click(app, 1230., 22.);
-    frame(app, "layout-diff-expanding", 60);
-    let expanding = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-diff-expanded-light");
-    let expanded = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&ready, &expanding, 252, 52, 1264, 360) > 500,
-        "文本对比展开时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&expanding, &expanded, 252, 52, 1264, 360) > 500,
-        "文本对比展开动画应继续到终态"
+    let expanded = transition(
+        app,
+        &ready,
+        [252, 52, 1264, 360],
+        500,
+        "文本对比展开",
+        ["layout-diff-expanding", "layout-diff-expanded-light"],
     );
 
     click(app, 1230., 22.);
-    frame(app, "layout-diff-collapsing", 60);
-    let collapsing = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-diff-restored-light");
-    let restored = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&expanded, &collapsing, 252, 52, 1264, 360) > 500,
-        "文本对比收起时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&collapsing, &restored, 252, 52, 1264, 360) > 500,
-        "文本对比收起动画应继续到终态"
+    transition(
+        app,
+        &expanded,
+        [252, 52, 1264, 360],
+        500,
+        "文本对比收起",
+        ["layout-diff-collapsing", "layout-diff-restored-light"],
     );
 }
 
@@ -156,35 +141,32 @@ fn strings(app: &AppWindow, jobs: &crate::tools::Jobs) {
         .invoke_deliver("strings.source".into(), "A\r\n😀".into());
     slint::platform::update_timers_and_animations();
     settle(jobs);
-    snapshot(app, "layout-strings-closed-light");
-    let closed = app.window().take_snapshot().unwrap();
+    let closed = snapshot(app, "layout-strings-closed-light");
 
     click(app, 1237., 25.);
-    frame(app, "layout-strings-statistics-opening", 60);
-    let opening = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-strings-statistics-open-light");
-    let open = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&closed, &opening, 252, 400, 1264, 708) > 500,
-        "字符串统计区展开时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&opening, &open, 252, 400, 1264, 708) > 500,
-        "字符串统计区展开动画应继续到终态"
+    let open = transition(
+        app,
+        &closed,
+        [252, 400, 1264, 708],
+        500,
+        "字符串统计区展开",
+        [
+            "layout-strings-statistics-opening",
+            "layout-strings-statistics-open-light",
+        ],
     );
 
     click(app, 1237., 25.);
-    frame(app, "layout-strings-statistics-closing", 60);
-    let closing = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-strings-statistics-closed-light");
-    let restored = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&open, &closing, 252, 400, 1264, 708) > 500,
-        "字符串统计区收起时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&closing, &restored, 252, 400, 1264, 708) > 500,
-        "字符串统计区收起动画应继续到终态"
+    transition(
+        app,
+        &open,
+        [252, 400, 1264, 708],
+        500,
+        "字符串统计区收起",
+        [
+            "layout-strings-statistics-closing",
+            "layout-strings-statistics-closed-light",
+        ],
     );
 }
 
@@ -196,54 +178,41 @@ fn units(app: &AppWindow) {
     ui.set_unit(0);
     ui.invoke_changed();
     ui.invoke_clear();
-    snapshot(app, "layout-units-empty-light");
-    let empty = app.window().take_snapshot().unwrap();
+    let empty = snapshot(app, "layout-units-empty-light");
 
     ui.set_value("1".into());
     ui.invoke_changed();
-    frame(app, "layout-units-result-entering", 60);
-    let entering = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-units-result-light");
-    let result = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&empty, &entering, 252, 52, 1264, 708) > 500,
-        "单位换算结果显示时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&entering, &result, 252, 52, 1264, 708) > 500,
-        "单位换算结果动画应继续到终态"
+    let result = transition(
+        app,
+        &empty,
+        [252, 52, 1264, 708],
+        500,
+        "单位换算结果显示",
+        ["layout-units-result-entering", "layout-units-result-light"],
     );
 
     ui.set_value("-1".into());
     ui.invoke_changed();
-    frame(app, "layout-units-error-entering", 60);
-    let error_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-units-error-light");
-    let error = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&result, &error_mid, 252, 52, 1264, 190) > 20,
-        "单位换算错误行出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&error_mid, &error, 252, 52, 1264, 190) > 20,
-        "单位换算错误行动画应继续到终态"
+    let error = transition(
+        app,
+        &result,
+        [252, 52, 1264, 190],
+        20,
+        "单位换算错误行出现",
+        ["layout-units-error-entering", "layout-units-error-light"],
     );
 
     ui.set_group(2);
     ui.set_value("16".into());
     ui.set_unit(0);
     ui.invoke_changed();
-    frame(app, "layout-units-css-entering", 60);
-    let css_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-units-css-light");
-    let css = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&error, &css_mid, 252, 52, 1264, 708) > 500,
-        "单位换算切换 CSS 分组时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&css_mid, &css, 252, 52, 1264, 708) > 500,
-        "单位换算 CSS 分组动画应继续到终态"
+    transition(
+        app,
+        &error,
+        [252, 52, 1264, 708],
+        500,
+        "单位换算切换 CSS 分组",
+        ["layout-units-css-entering", "layout-units-css-light"],
     );
 
     ui.set_group(0);
@@ -265,22 +234,20 @@ fn transform(app: &AppWindow) {
     let mut item: TransformResult = items.row_data(index).unwrap();
     item.status = "".into();
     items.set_row_data(index, item.clone());
-    snapshot(app, "layout-transform-status-closed-light");
-    let closed = app.window().take_snapshot().unwrap();
+    let closed = snapshot(app, "layout-transform-status-closed-light");
 
     item.status = "已转换 4 字节".into();
     items.set_row_data(index, item.clone());
-    frame(app, "layout-transform-status-opening", 60);
-    let opening = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-transform-status-open-light");
-    let open = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&closed, &opening, 252, 640, 1264, 712) > 5,
-        "转换状态行出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&opening, &open, 252, 640, 1264, 712) > 5,
-        "转换状态行动画应继续到终态"
+    transition(
+        app,
+        &closed,
+        [252, 640, 1264, 712],
+        5,
+        "转换状态行出现",
+        [
+            "layout-transform-status-opening",
+            "layout-transform-status-open-light",
+        ],
     );
 
     item.status = "".into();
@@ -296,35 +263,26 @@ fn jwt(app: &AppWindow, jobs: &crate::tools::Jobs) {
     ui.set_token(token.into());
     ui.invoke_decode();
     settle(jobs);
-    snapshot(app, "layout-jwt-decoded-light");
-    let decoded = app.window().take_snapshot().unwrap();
+    let decoded = snapshot(app, "layout-jwt-decoded-light");
 
     ui.invoke_clear();
-    frame(app, "layout-jwt-button-switching", 60);
-    let switching = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-jwt-cleared-light");
-    let cleared = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&decoded, &switching, 1080, 4, 1264, 40) > 20,
-        "JWT 解码与重新编码按钮互换时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&switching, &cleared, 1080, 4, 1264, 40) > 20,
-        "JWT 按钮互换动画应继续到终态"
+    let cleared = transition(
+        app,
+        &decoded,
+        [1080, 4, 1264, 40],
+        20,
+        "JWT 解码与重新编码按钮互换",
+        ["layout-jwt-button-switching", "layout-jwt-cleared-light"],
     );
 
     ui.set_error(crate::tools::tr(app, "jwt.empty_token"));
-    frame(app, "layout-jwt-error-entering", 60);
-    let error_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-jwt-error-light");
-    let error = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&cleared, &error_mid, 252, 660, 1264, 712) > 5,
-        "JWT 错误行出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&error_mid, &error, 252, 660, 1264, 712) > 5,
-        "JWT 错误行动画应继续到终态"
+    transition(
+        app,
+        &cleared,
+        [252, 660, 1264, 712],
+        5,
+        "JWT 错误行出现",
+        ["layout-jwt-error-entering", "layout-jwt-error-light"],
     );
     ui.invoke_clear();
     snapshot(app, "layout-jwt-restored-light");
@@ -338,8 +296,7 @@ fn regex(app: &AppWindow) {
     ui.set_matches(model(vec![]));
     ui.set_error("".into());
     ui.set_truncated(false);
-    snapshot(app, "layout-regex-empty-light");
-    let empty = app.window().take_snapshot().unwrap();
+    let empty = snapshot(app, "layout-regex-empty-light");
 
     ui.set_matches(model(vec![
         RegexMatch {
@@ -361,31 +318,26 @@ fn regex(app: &AppWindow) {
             position: "1:7".into(),
         },
     ]));
-    frame(app, "layout-regex-matches-entering", 60);
-    let entering = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-regex-matches-light");
-    let filled = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&empty, &entering, 252, 360, 1264, 676) > 100,
-        "正则匹配列表出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&entering, &filled, 252, 360, 1264, 676) > 100,
-        "正则匹配列表动画应继续到终态"
+    let filled = transition(
+        app,
+        &empty,
+        [252, 360, 1264, 676],
+        100,
+        "正则匹配列表出现",
+        [
+            "layout-regex-matches-entering",
+            "layout-regex-matches-light",
+        ],
     );
 
     ui.set_error("正则表达式缺少右括号".into());
-    frame(app, "layout-regex-error-entering", 60);
-    let error_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-regex-error-light");
-    let error = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&filled, &error_mid, 252, 660, 1264, 712) > 5,
-        "正则错误行出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&error_mid, &error, 252, 660, 1264, 712) > 5,
-        "正则错误行动画应继续到终态"
+    transition(
+        app,
+        &filled,
+        [252, 660, 1264, 712],
+        5,
+        "正则错误行出现",
+        ["layout-regex-error-entering", "layout-regex-error-light"],
     );
     ui.set_matches(model(vec![]));
     ui.set_error("".into());
@@ -397,23 +349,21 @@ fn cron(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let ui = app.global::<Cron>();
     ui.invoke_clear();
     settle(jobs);
-    snapshot(app, "layout-cron-mode-light");
-    let baseline = app.window().take_snapshot().unwrap();
+    let baseline = snapshot(app, "layout-cron-mode-light");
 
     ui.invoke_select_mode(1);
-    frame(app, "layout-cron-mode-entering", 60);
-    let entering = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-cron-mode-expanded-light");
-    let expanded = app.window().take_snapshot().unwrap();
+    transition(
+        app,
+        &baseline,
+        [380, 240, 1010, 460],
+        50,
+        "Cron 模式输入行出现",
+        [
+            "layout-cron-mode-entering",
+            "layout-cron-mode-expanded-light",
+        ],
+    );
     settle(jobs);
-    assert!(
-        changed_pixels(&baseline, &entering, 380, 240, 1010, 460) > 50,
-        "Cron 模式输入行出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&entering, &expanded, 380, 240, 1010, 460) > 50,
-        "Cron 模式输入行动画应继续到终态"
-    );
     ui.invoke_clear();
     settle(jobs);
     snapshot(app, "layout-cron-restored-light");
@@ -430,41 +380,34 @@ fn qr(app: &AppWindow) {
     ui.set_quiet_text("4".into());
     ui.set_level(1);
     ui.invoke_changed();
-    snapshot(app, "layout-qr-generate-empty-light");
-    let generate = app.window().take_snapshot().unwrap();
+    let generate = snapshot(app, "layout-qr-generate-empty-light");
 
     ui.set_mode(1);
     ui.invoke_mode_changed();
-    frame(app, "layout-qr-mode-switching", 60);
-    let switching = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-qr-recognize-empty-light");
-    let recognize = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&generate, &switching, 252, 90, 1264, 680) > 500,
-        "二维码切换识别模式时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&switching, &recognize, 252, 90, 1264, 680) > 500,
-        "二维码模式切换动画应继续到终态"
+    transition(
+        app,
+        &generate,
+        [252, 90, 1264, 680],
+        500,
+        "二维码切换识别模式",
+        [
+            "layout-qr-mode-switching",
+            "layout-qr-recognize-empty-light",
+        ],
     );
 
     ui.set_mode(0);
     ui.invoke_mode_changed();
-    snapshot(app, "layout-qr-generate-restored-light");
-    let restored = app.window().take_snapshot().unwrap();
+    let restored = snapshot(app, "layout-qr-generate-restored-light");
     ui.set_text("https://example.com/qr".into());
     ui.invoke_changed();
-    frame(app, "layout-qr-preview-entering", 60);
-    let entering = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-qr-preview-light");
-    let preview = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&restored, &entering, 252, 100, 830, 680) > 500,
-        "二维码预览出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&entering, &preview, 252, 100, 830, 680) > 500,
-        "二维码预览动画应继续到终态"
+    transition(
+        app,
+        &restored,
+        [252, 100, 830, 680],
+        500,
+        "二维码预览出现",
+        ["layout-qr-preview-entering", "layout-qr-preview-light"],
     );
     ui.set_text("".into());
     ui.invoke_changed();
@@ -489,25 +432,20 @@ fn exif(app: &AppWindow) {
     ui.set_message("".into());
     ui.set_rows(model(vec![]));
     ui.set_preview(Default::default());
-    snapshot(app, "layout-exif-empty-light");
-    let empty = app.window().take_snapshot().unwrap();
+    let empty = snapshot(app, "layout-exif-empty-light");
 
     ui.set_preview(checker(16));
     ui.set_has_image(true);
     ui.set_file_name("fixture.png".into());
     ui.set_file_info("PNG · 16 × 16".into());
     ui.set_file_path(r"D:\Workspace\fixture.png".into());
-    frame(app, "layout-exif-image-entering", 60);
-    let image_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-exif-image-light");
-    let image = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&empty, &image_mid, 252, 52, 840, 708) > 500,
-        "EXIF 图片预览出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&image_mid, &image, 252, 52, 840, 708) > 500,
-        "EXIF 图片预览动画应继续到终态"
+    let image = transition(
+        app,
+        &empty,
+        [252, 52, 840, 708],
+        500,
+        "EXIF 图片预览出现",
+        ["layout-exif-image-entering", "layout-exif-image-light"],
     );
 
     ui.set_has_result(true);
@@ -530,17 +468,13 @@ fn exif(app: &AppWindow) {
         },
     ]));
     ui.set_message("已处理".into());
-    frame(app, "layout-exif-result-entering", 60);
-    let result_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-exif-result-light");
-    let result = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&image, &result_mid, 252, 52, 840, 708) > 200,
-        "EXIF 结果区出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&result_mid, &result, 252, 52, 840, 708) > 200,
-        "EXIF 结果区动画应继续到终态"
+    transition(
+        app,
+        &image,
+        [252, 52, 840, 708],
+        200,
+        "EXIF 结果区出现",
+        ["layout-exif-result-entering", "layout-exif-result-light"],
     );
     ui.set_has_image(false);
     ui.set_has_result(false);
@@ -560,8 +494,7 @@ fn image(app: &AppWindow) {
         ImageOptions::default(),
         ImageOptions::default(),
     ]));
-    snapshot(app, "layout-image-convert-light");
-    let baseline = app.window().take_snapshot().unwrap();
+    let baseline = snapshot(app, "layout-image-convert-light");
 
     let options = batch.get_options();
     options.set_row_data(
@@ -571,17 +504,13 @@ fn image(app: &AppWindow) {
             ..Default::default()
         },
     );
-    frame(app, "layout-image-format-entering", 60);
-    let format_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-image-format-light");
-    let format = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&baseline, &format_mid, 960, 52, 1264, 708) > 100,
-        "图片转换格式选项切换时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&format_mid, &format, 960, 52, 1264, 708) > 100,
-        "图片转换格式选项动画应继续到终态"
+    let format = transition(
+        app,
+        &baseline,
+        [960, 52, 1264, 708],
+        100,
+        "图片转换格式选项切换",
+        ["layout-image-format-entering", "layout-image-format-light"],
     );
 
     let sessions = batch.get_sessions();
@@ -592,17 +521,13 @@ fn image(app: &AppWindow) {
             ..Default::default()
         },
     );
-    frame(app, "layout-image-locked-entering", 60);
-    let locked_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-image-locked-light");
-    let locked = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&format, &locked_mid, 960, 52, 1264, 708) > 50,
-        "图片转换锁定参数区时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&locked_mid, &locked, 960, 52, 1264, 708) > 50,
-        "图片转换锁定参数区动画应继续到终态"
+    transition(
+        app,
+        &format,
+        [960, 52, 1264, 708],
+        50,
+        "图片转换锁定参数区",
+        ["layout-image-locked-entering", "layout-image-locked-light"],
     );
     sessions.set_row_data(1, ImageSession::default());
     options.set_row_data(1, ImageOptions::default());
@@ -617,25 +542,23 @@ fn base64_image(app: &AppWindow) {
     ui.set_message("".into());
     ui.set_preview(Default::default());
     ui.set_board(Default::default());
-    snapshot(app, "layout-base64_image-empty-light");
-    let empty = app.window().take_snapshot().unwrap();
+    let empty = snapshot(app, "layout-base64_image-empty-light");
 
     ui.set_preview(checker(16));
     ui.set_board(checker(16));
     ui.set_name("preview.png".into());
     ui.set_details("16 × 16".into());
     ui.set_message("已载入示例图片".into());
-    frame(app, "layout-base64_image-preview-entering", 60);
-    let entering = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-base64_image-preview-light");
-    let preview = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&empty, &entering, 252, 52, 752, 708) > 500,
-        "Base64 图片预览出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&entering, &preview, 252, 52, 752, 708) > 500,
-        "Base64 图片预览动画应继续到终态"
+    transition(
+        app,
+        &empty,
+        [252, 52, 752, 708],
+        500,
+        "Base64 图片预览出现",
+        [
+            "layout-base64_image-preview-entering",
+            "layout-base64_image-preview-light",
+        ],
     );
     ui.set_name("".into());
     ui.set_details("".into());
@@ -654,38 +577,28 @@ fn hash(app: &AppWindow) {
     ui.set_text("".into());
     ui.set_files(model(vec![]));
     ui.set_expected("".into());
-    snapshot(app, "layout-hash-text-light");
-    let text = app.window().take_snapshot().unwrap();
+    let text = snapshot(app, "layout-hash-text-light");
 
     ui.set_hmac(true);
-    frame(app, "layout-hash-hmac-entering", 60);
-    let hmac_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-hash-hmac-light");
-    let hmac = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&text, &hmac_mid, 252, 50, 1264, 360) > 50,
-        "哈希 HMAC 密钥字段出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&hmac_mid, &hmac, 252, 50, 1264, 360) > 50,
-        "哈希 HMAC 密钥字段动画应继续到终态"
+    transition(
+        app,
+        &text,
+        [252, 50, 1264, 360],
+        50,
+        "哈希 HMAC 密钥字段出现",
+        ["layout-hash-hmac-entering", "layout-hash-hmac-light"],
     );
     ui.set_hmac(false);
-    snapshot(app, "layout-hash-hmac-closed-light");
-    let closed = app.window().take_snapshot().unwrap();
+    let closed = snapshot(app, "layout-hash-hmac-closed-light");
 
     ui.set_file_mode(true);
-    frame(app, "layout-hash-files-entering", 60);
-    let files_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-hash-files-light");
-    let files = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&closed, &files_mid, 252, 52, 1264, 360) > 500,
-        "哈希文本与文件模式切换时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&files_mid, &files, 252, 52, 1264, 360) > 500,
-        "哈希文本与文件模式动画应继续到终态"
+    transition(
+        app,
+        &closed,
+        [252, 52, 1264, 360],
+        500,
+        "哈希文本与文件模式切换",
+        ["layout-hash-files-entering", "layout-hash-files-light"],
     );
     ui.set_file_mode(false);
     ui.set_text("".into());
@@ -701,21 +614,16 @@ fn ssh(app: &AppWindow) {
     ui.set_comment("".into());
     ui.set_passphrase("".into());
     ui.set_confirmation("".into());
-    snapshot(app, "layout-ssh-ed25519-light");
-    let ed = app.window().take_snapshot().unwrap();
+    let ed = snapshot(app, "layout-ssh-ed25519-light");
 
     ui.set_algorithm(1);
-    frame(app, "layout-ssh-ecdsa-entering", 60);
-    let mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-ssh-ecdsa-light");
-    let ecdsa = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&ed, &mid, 252, 90, 570, 520) > 100,
-        "SSH 算法条件字段展开时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&mid, &ecdsa, 252, 90, 570, 520) > 100,
-        "SSH 算法条件字段动画应继续到终态"
+    transition(
+        app,
+        &ed,
+        [252, 90, 570, 520],
+        100,
+        "SSH 算法条件字段展开",
+        ["layout-ssh-ecdsa-entering", "layout-ssh-ecdsa-light"],
     );
     ui.set_algorithm(0);
     snapshot(app, "layout-ssh-restored-light");
@@ -728,21 +636,16 @@ fn uuid(app: &AppWindow) {
     ui.set_count("8".into());
     ui.set_namespace("".into());
     ui.set_name("".into());
-    snapshot(app, "layout-uuid-v4-light");
-    let v4 = app.window().take_snapshot().unwrap();
+    let v4 = snapshot(app, "layout-uuid-v4-light");
 
     ui.set_version(1);
-    frame(app, "layout-uuid-v5-entering", 60);
-    let mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-uuid-v5-light");
-    let v5 = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&v4, &mid, 252, 90, 570, 500) > 100,
-        "UUID v5 条件字段展开时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&mid, &v5, 252, 90, 570, 500) > 100,
-        "UUID v5 条件字段动画应继续到终态"
+    transition(
+        app,
+        &v4,
+        [252, 90, 570, 500],
+        100,
+        "UUID v5 条件字段展开",
+        ["layout-uuid-v5-entering", "layout-uuid-v5-light"],
     );
     ui.set_version(0);
     snapshot(app, "layout-uuid-restored-light");
@@ -752,80 +655,62 @@ fn api(app: &AppWindow) {
     go(app, "api");
     let ui = app.global::<ApiWorkbench>();
     api_edit(app, "request-view", "1");
-    snapshot(app, "layout-api-headers-light");
-    let headers = app.window().take_snapshot().unwrap();
+    let headers = snapshot(app, "layout-api-headers-light");
 
     api_edit(app, "request-view", "2");
-    frame(app, "layout-api-request-switching", 60);
-    let request_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-api-body-light");
-    let body = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&headers, &request_mid, 470, 200, 1264, 390) > 100,
-        "API 请求视图切换时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&request_mid, &body, 470, 200, 1264, 390) > 100,
-        "API 请求视图切换动画应继续到终态"
+    transition(
+        app,
+        &headers,
+        [470, 200, 1264, 390],
+        100,
+        "API 请求视图切换",
+        ["layout-api-request-switching", "layout-api-body-light"],
     );
 
     api_edit(app, "body-mode", "1");
     api_edit(app, "raw-text", r#"{"draft":"layout"}"#);
-    snapshot(app, "layout-api-body-raw-light");
-    let raw = app.window().take_snapshot().unwrap();
+    let raw = snapshot(app, "layout-api-body-raw-light");
     api_edit(app, "body-mode", "4");
-    frame(app, "layout-api-body-switching", 60);
-    let body_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-api-body-binary-light");
-    let binary = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&raw, &body_mid, 470, 236, 1264, 390) > 30,
-        "API 正文类型切换时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&body_mid, &binary, 470, 236, 1264, 390) > 30,
-        "API 正文类型动画应继续到终态"
+    transition(
+        app,
+        &raw,
+        [470, 236, 1264, 390],
+        30,
+        "API 正文类型切换",
+        ["layout-api-body-switching", "layout-api-body-binary-light"],
     );
 
     api_edit(app, "response-view", "0");
-    snapshot(app, "layout-api-response-text-light");
-    let response_text = app.window().take_snapshot().unwrap();
+    let response_text = snapshot(app, "layout-api-response-text-light");
     api_edit(app, "response-view", "3");
-    frame(app, "layout-api-response-switching", 60);
-    let response_mid = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-api-response-image-light");
-    let response_image = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&response_text, &response_mid, 470, 400, 1264, 708) > 100,
-        "API 响应视图切换时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&response_mid, &response_image, 470, 400, 1264, 708) > 100,
-        "API 响应视图切换动画应继续到终态"
+    transition(
+        app,
+        &response_text,
+        [470, 400, 1264, 708],
+        100,
+        "API 响应视图切换",
+        [
+            "layout-api-response-switching",
+            "layout-api-response-image-light",
+        ],
     );
     api_edit(app, "response-view", "0");
     api_edit(app, "request-view", "0");
     api_edit(app, "body-mode", "0");
     api_edit(app, "raw-text", "");
-    snapshot(app, "layout-api-tree-shown-light");
-    let shown = app.window().take_snapshot().unwrap();
+    let shown = snapshot(app, "layout-api-tree-shown-light");
 
     click(app, 484., 67.);
-    frame(app, "layout-api-tree-hiding", 60);
-    let hiding = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-api-tree-hidden-light");
-    let hidden = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&shown, &hiding, 252, 52, 470, 708) > 500,
-        "API 树面板隐藏时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&hiding, &hidden, 252, 52, 470, 708) > 500,
-        "API 树面板隐藏动画应继续到终态"
+    let hidden = transition(
+        app,
+        &shown,
+        [252, 52, 470, 708],
+        500,
+        "API 树面板隐藏",
+        ["layout-api-tree-hiding", "layout-api-tree-hidden-light"],
     );
     click(app, 266., 67.);
-    snapshot(app, "layout-api-tree-restored-light");
-    let restored = app.window().take_snapshot().unwrap();
+    let restored = snapshot(app, "layout-api-tree-restored-light");
     assert!(
         changed_pixels(&hidden, &restored, 252, 52, 470, 708) > 500,
         "API 树面板恢复显示后应回到完整宽度"
@@ -835,38 +720,34 @@ fn api(app: &AppWindow) {
 
 fn file_share(app: &AppWindow) {
     go(app, "file_share");
-    slint::platform::update_timers_and_animations();
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(250));
+    advance(250);
     clear_file_share_preview(app);
-    snapshot(app, "layout-file_share-empty-light");
-    let empty = app.window().take_snapshot().unwrap();
+    let empty = snapshot(app, "layout-file_share-empty-light");
 
     populate_file_share_preview(app, false);
-    frame(app, "layout-file_share-filling", 60);
-    let filling = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-file_share-filled-light");
-    let filled = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&empty, &filling, 252, 60, 1264, 708) > 500,
-        "文件共享空状态切换到列表时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&filling, &filled, 252, 60, 1264, 708) > 500,
-        "文件共享列表进入动画应继续到终态"
+    let filled = transition(
+        app,
+        &empty,
+        [252, 60, 1264, 708],
+        500,
+        "文件共享空状态切换到列表",
+        [
+            "layout-file_share-filling",
+            "layout-file_share-filled-light",
+        ],
     );
 
     clear_file_share_preview(app);
-    frame(app, "layout-file_share-clearing", 60);
-    let clearing = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-file_share-cleared-light");
-    let cleared = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&filled, &clearing, 252, 60, 1264, 708) > 500,
-        "文件共享列表切换回空状态时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&clearing, &cleared, 252, 60, 1264, 708) > 500,
-        "文件共享空状态动画应继续到终态"
+    transition(
+        app,
+        &filled,
+        [252, 60, 1264, 708],
+        500,
+        "文件共享列表切换回空状态",
+        [
+            "layout-file_share-clearing",
+            "layout-file_share-cleared-light",
+        ],
     );
 }
 
@@ -929,33 +810,25 @@ fn open_port(app: &AppWindow) {
             ],
         ),
     ]));
-    snapshot(app, "layout-open_port-list-light");
-    let list = app.window().take_snapshot().unwrap();
+    let list = snapshot(app, "layout-open_port-list-light");
 
     click(app, 400., 226.);
-    frame(app, "layout-open_port-selection-entering", 60);
-    let entering = app.window().take_snapshot().unwrap();
-    snapshot(app, "layout-open_port-selected-light");
-    let selected = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&list, &entering, 252, 600, 1264, 712) > 50,
-        "端口选中操作区出现时应出现中间帧"
-    );
-    assert!(
-        changed_pixels(&entering, &selected, 252, 600, 1264, 712) > 50,
-        "端口选中操作区动画应继续到终态"
+    move_away(app);
+    transition(
+        app,
+        &list,
+        [252, 600, 1264, 712],
+        50,
+        "端口选中操作区出现",
+        [
+            "layout-open_port-selection-entering",
+            "layout-open_port-selected-light",
+        ],
     );
 }
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    language(app, 0);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     move_away(app);
 
     markdown(app, jobs);
@@ -977,7 +850,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     file_share(app);
     open_port(app);
 
-    // 全页基础图之外，用复杂页面交叉补足繁中、纯黑与紧凑英文布局
+    // 用复杂页面交叉检查三种语言、主题和两种窗口尺寸
     for (locale, theme, pure_black, width, height, appearance) in [
         (
             "zh-TW",
@@ -1004,10 +877,9 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
             "dark",
         ),
     ] {
-        let index = (0..app.get_languages().row_count())
+        (0..app.get_languages().row_count())
             .find(|index| language(app, *index as i32) == locale)
             .expect("代表布局的内置语言应存在");
-        language(app, index as i32);
         app.set_theme(theme);
         app.set_pure_black(pure_black);
         app.window()

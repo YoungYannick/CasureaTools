@@ -84,26 +84,23 @@ fn formats_in_place_and_keeps_yaml_comments() {
 
 #[test]
 fn validates_without_converting_and_reports_positions() {
-    assert_eq!(
-        process(r#"{"a":1}"#, Format::Yaml, Action::Validate, 2, false)
-            .unwrap()
-            .output,
-        ""
-    );
-    let duplicate = process(
-        "{\n  \"a\": 1,\n  \"a\": 2\n}",
-        Format::Yaml,
-        Action::Validate,
-        2,
-        false,
-    )
-    .unwrap_err();
+    let validate = |text: &str, target| process(text, target, Action::Validate, 2, false);
+    assert_eq!(validate(r#"{"a":1}"#, Format::Yaml).unwrap().output, "");
+    assert_eq!(validate("[1, foo]", Format::Json).unwrap().output, "");
+    for (input, target, key) in [
+        (r#"{"a": }"#, Format::Yaml, "document.json"),
+        ("[1, 2", Format::Yaml, "document.json"),
+        ("a = ", Format::Json, "document.toml_syntax"),
+    ] {
+        assert_eq!(validate(input, target).unwrap_err().key(), key, "{input}");
+    }
+    let duplicate = validate("{\n  \"a\": 1,\n  \"a\": 2\n}", Format::Yaml).unwrap_err();
     assert_eq!(duplicate.key(), "document.duplicate");
     assert_eq!(duplicate.arg("line"), Some("3"));
-    let json = process("{\n  \"a\": \n}", Format::Yaml, Action::Validate, 2, false).unwrap_err();
+    let json = validate("{\n  \"a\": \n}", Format::Yaml).unwrap_err();
     assert_eq!(json.key(), "document.json");
     assert_eq!(json.arg("line"), Some("3"));
-    let toml = process("a = 1\nb = [\n", Format::Json, Action::Validate, 2, false).unwrap_err();
+    let toml = validate("a = 1\nb = [\n", Format::Json).unwrap_err();
     assert_eq!(toml.key(), "document.toml_syntax");
     assert!(toml.arg("line").is_some());
 }
@@ -120,68 +117,21 @@ fn toml_readback_ignores_only_key_order() {
 
 #[test]
 fn detects_input_format() {
-    assert_eq!(
-        process(r#"{"a":1}"#, Format::Yaml, Action::Convert, 2, false)
-            .unwrap()
-            .detected,
-        Format::Json
-    );
-    assert_eq!(
-        process("a: 1\n", Format::Json, Action::Convert, 2, false)
-            .unwrap()
-            .detected,
-        Format::Yaml
-    );
-    assert_eq!(
-        process("a = 1\n", Format::Json, Action::Convert, 2, false)
-            .unwrap()
-            .detected,
-        Format::Toml
-    );
-    assert_eq!(
-        process("[1,2]", Format::Yaml, Action::Convert, 2, false)
-            .unwrap()
-            .detected,
-        Format::Json
-    );
-    assert_eq!(
-        process("{a: 1}", Format::Json, Action::Convert, 2, false)
-            .unwrap()
-            .detected,
-        Format::Yaml
-    );
-    assert_eq!(
-        process("{\"a\": }", Format::Yaml, Action::Validate, 2, false)
-            .unwrap_err()
-            .key(),
-        "document.json"
-    );
-    assert_eq!(
-        process("a = ", Format::Json, Action::Validate, 2, false)
-            .unwrap_err()
-            .key(),
-        "document.toml_syntax"
-    );
-}
-
-#[test]
-fn keeps_yaml_flow_sequences_out_of_json_errors() {
-    for input in ["[foo, bar]", "[1, foo]", "[{a: 1}]", "{\"a\": foo}"] {
-        let outcome = process(input, Format::Json, Action::Convert, 2, false).unwrap();
-        assert_eq!(outcome.detected, Format::Yaml, "{input}");
+    use Format::{Json, Toml, Yaml};
+    for (input, expected, target) in [
+        (r#"{"a":1}"#, Json, Yaml),
+        ("[1,2]", Json, Yaml),
+        ("a = 1\n", Toml, Json),
+        ("a: 1\n", Yaml, Json),
+        ("{a: 1}", Yaml, Json),
+        ("[foo, bar]", Yaml, Json),
+        ("[1, foo]", Yaml, Json),
+        ("[{a: 1}]", Yaml, Json),
+        (r#"{"a": foo}"#, Yaml, Json),
+    ] {
+        let outcome = process(input, target, Action::Convert, 2, false).unwrap();
+        assert_eq!(outcome.detected, expected, "{input}");
     }
-    assert_eq!(
-        process("[1, foo]", Format::Json, Action::Validate, 2, false)
-            .unwrap()
-            .output,
-        ""
-    );
-    assert_eq!(
-        process("[1, 2", Format::Yaml, Action::Validate, 2, false)
-            .unwrap_err()
-            .key(),
-        "document.json"
-    );
 }
 
 #[test]
@@ -211,14 +161,14 @@ fn converts_between_all_formats() {
     let yaml = convert(json, Format::Yaml).unwrap();
     assert!(yaml.contains("name: Casurea"));
     assert!(convert(&yaml, Format::Toml).unwrap().contains("count = 2"));
-    let nested_first = r#"{"nested":{"a":1},"name":"Casurea"}"#;
-    let toml = convert(nested_first, Format::Toml).unwrap();
-    assert!(toml.contains("name = \"Casurea\""));
-    assert!(toml.contains("[nested]"));
-    let yaml = "nested:\n  a: 1\nname: Casurea\n";
-    let toml = convert(yaml, Format::Toml).unwrap();
-    assert!(toml.contains("name = \"Casurea\""));
-    assert!(toml.contains("[nested]"));
+    for nested_first in [
+        r#"{"nested":{"a":1},"name":"Casurea"}"#,
+        "nested:\n  a: 1\nname: Casurea\n",
+    ] {
+        let toml = convert(nested_first, Format::Toml).unwrap();
+        assert!(toml.contains("name = \"Casurea\""));
+        assert!(toml.contains("[nested]"));
+    }
 }
 
 #[test]
@@ -283,15 +233,13 @@ fn validates_decimal_spelling_before_rounding_and_separates_output_budget() {
 #[test]
 fn enforces_limits_and_rejects_empty_input() {
     let long = "a".repeat(MAX_BYTES + 1);
-    assert_eq!(
-        convert(&long, Format::Yaml).unwrap_err().key(),
-        "document.limit"
-    );
     let deep = format!("{}1{}", "[".repeat(60), "]".repeat(60));
-    assert_eq!(
-        convert(&deep, Format::Yaml).unwrap_err().key(),
-        "document.limit"
-    );
+    for text in [&long, &deep] {
+        assert_eq!(
+            convert(text, Format::Yaml).unwrap_err().key(),
+            "document.limit"
+        );
+    }
     assert_eq!(
         convert("   ", Format::Yaml).unwrap_err().key(),
         "tool.invalid"

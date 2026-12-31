@@ -1,5 +1,5 @@
 use super::*;
-use crate::services::path_service::fixture;
+use crate::services::path_service::{fixture, test_dir};
 use std::fs;
 
 pub(crate) fn verify_lifecycle_logging(app: &AppWindow, runtime: &tokio::runtime::Handle) {
@@ -84,7 +84,7 @@ fn edited_names_are_bounded_before_saving() {
 #[test]
 fn editor_commits_name_and_path_as_one_saved_change() {
     let (_directory, paths) = fixture();
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = test_dir();
     let original = workspace.path().join("旧目录");
     let replacement = workspace.path().join("新目录");
     fs::create_dir_all(&original).unwrap();

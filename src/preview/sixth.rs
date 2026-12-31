@@ -1,9 +1,9 @@
 use super::helpers::*;
 use crate::services::config::Window;
-use crate::{AppWindow, EditorBus, Gzip, Lorem, ThemeMode, Tools};
+use crate::{AppWindow, EditorBus, Gzip, Lorem, Tools};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use slint::ComponentHandle;
-use slint::platform::{Key, WindowEvent};
+use slint::platform::Key;
 use std::{cell::RefCell, io::Read, rc::Rc};
 
 fn send(app: &AppWindow, slot: &str, value: &str) {
@@ -19,16 +19,6 @@ fn gunzip(value: &str) -> String {
         .read_to_string(&mut result)
         .unwrap();
     result
-}
-
-fn control(app: &AppWindow, value: &str) {
-    app.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Control.into(),
-    });
-    key(app, value);
-    app.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Control.into(),
-    });
 }
 
 fn type_in_pane(app: &AppWindow, right: bool, value: &str) {
@@ -219,36 +209,15 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     ));
     gzip(app, jobs);
     lorem(app, jobs);
-    for (width, height, dimensions) in [
-        (Window::DEFAULT_WIDTH, Window::DEFAULT_HEIGHT, "default"),
-        (Window::MIN_WIDTH, Window::MIN_HEIGHT, "min"),
-    ] {
-        app.window()
-            .set_size(slint::LogicalSize::new(width as f32, height as f32));
-        for (index, locale) in [(0, "zh"), (1, "en")] {
-            language(app, index);
-            for (theme, black, appearance) in [
-                (ThemeMode::Light, false, "light"),
-                (ThemeMode::Dark, false, "dark"),
-                (ThemeMode::Dark, true, "black"),
-            ] {
-                app.set_theme(theme);
-                app.set_pure_black(black);
-                for page in ["gzip", "lorem"] {
-                    go(app, page);
-                    snapshot(app, &format!("{page}-{locale}-{dimensions}-{appearance}"));
-                    if page == "gzip" {
-                        gzip_ui.set_reverse(true);
-                        snapshot(
-                            app,
-                            &format!("gzip-decompress-{locale}-{dimensions}-{appearance}"),
-                        );
-                        gzip_ui.set_reverse(false);
-                    }
-                }
-            }
-        }
-    }
+    for_each_layout(app, |variant| {
+        go(app, "gzip");
+        snapshot(app, &format!("gzip-{variant}"));
+        gzip_ui.set_reverse(true);
+        snapshot(app, &format!("gzip-decompress-{variant}"));
+        gzip_ui.set_reverse(false);
+        go(app, "lorem");
+        snapshot(app, &format!("lorem-{variant}"));
+    });
     gzip_ui.set_reverse(gzip_options.0);
     gzip_ui.set_encoding(gzip_options.1);
     gzip_ui.set_level(gzip_options.2);

@@ -8,6 +8,12 @@ fn decompress(input: &str, encoding: i32) -> Result<Output, Issue> {
     process(input, true, encoding, 6, || Ok(()))
 }
 
+fn gzip_bytes(bytes: &[u8]) -> String {
+    let mut encoder = GzBuilder::new().write(Vec::new(), Compression::fast());
+    encoder.write_all(bytes).unwrap();
+    STANDARD.encode(encoder.finish().unwrap())
+}
+
 #[test]
 fn deterministic_round_trips_cover_empty_encodings_and_level_edges() {
     for encoding in 0..4 {
@@ -80,9 +86,7 @@ fn concatenated_members_and_strict_character_decoding() {
         "first中second🦀"
     );
     assert!(decompress(&compress("🦀", 2, 6).text, 1).is_err());
-    let mut encoder = GzBuilder::new().write(Vec::new(), Compression::default());
-    encoder.write_all(&[0xff]).unwrap();
-    let bad = STANDARD.encode(encoder.finish().unwrap());
+    let bad = gzip_bytes(&[0xff]);
     assert!(decompress(&bad, 0).is_err());
     assert!(decompress(&bad, 3).is_err());
 }
@@ -101,8 +105,9 @@ fn limits_apply_before_or_during_expansion_and_cancellation_is_checked() {
         let mut encoder = GzBuilder::new().write(Vec::new(), Compression::fast());
         encoder.write_all(&bom).unwrap();
         let unit = if bom[0] == 0xff { [b'a', 0] } else { [0, b'a'] };
+        let chunk = unit.repeat(TEXT_LIMIT / 256);
         for _ in 0..256 {
-            encoder.write_all(&unit.repeat(TEXT_LIMIT / 256)).unwrap();
+            encoder.write_all(&chunk).unwrap();
         }
         let text = STANDARD.encode(encoder.finish().unwrap());
         assert_eq!(decompress(&text, 3).unwrap().text.len(), TEXT_LIMIT);
@@ -112,17 +117,12 @@ fn limits_apply_before_or_during_expansion_and_cancellation_is_checked() {
     assert_eq!(decompress(&encoded.text, 2).unwrap().text, gb18030);
     assert!(process(&(boundary + "a"), false, 0, 6, || Ok(())).is_err());
     assert!(decompress(&"A".repeat(BASE64_LIMIT + 1), 0).is_err());
-    let mut encoder = GzBuilder::new().write(Vec::new(), Compression::fast());
-    encoder.write_all(&vec![b'a'; RAW_LIMIT + 1]).unwrap();
-    let bomb = STANDARD.encode(encoder.finish().unwrap());
+    let bomb = gzip_bytes(&vec![b'a'; RAW_LIMIT + 1]);
     assert!(decompress(&bomb, 0).is_err());
     assert!(decompress(&bomb, 3).is_err());
     // GBK 字节未超上限时，UTF-8 解码后的膨胀也必须受限
-    let mut encoder = GzBuilder::new().write(Vec::new(), Compression::fast());
-    encoder
-        .write_all(&[0xd6, 0xd0].repeat(TEXT_LIMIT / 3 + 1))
-        .unwrap();
-    assert!(decompress(&STANDARD.encode(encoder.finish().unwrap()), 1).is_err());
+    let gbk = gzip_bytes(&[0xd6, 0xd0].repeat(TEXT_LIMIT / 3 + 1));
+    assert!(decompress(&gbk, 1).is_err());
     let mut checks = 0;
     assert!(
         process(&"a".repeat(100_000), false, 0, 6, || {

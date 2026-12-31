@@ -127,9 +127,7 @@ fn cancels_inside_rsa_random_retries_and_reports_entropy_failure() {
 #[test]
 #[ignore = "独立 OpenSSH 验收，显式运行且需安装 ssh-keygen"]
 fn independent_openssh_compatibility_all_parameters_and_passphrases() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/temp");
-    std::fs::create_dir_all(&folder).unwrap();
-    let directory = tempfile::tempdir_in(folder).unwrap();
+    let directory = crate::services::path_service::test_dir();
     for (index, algorithm) in ALGORITHMS.into_iter().enumerate() {
         for passphrase in ["", "test-passphrase"] {
             let pair = generate(algorithm, "compatibility-test", passphrase, || Ok(())).unwrap();

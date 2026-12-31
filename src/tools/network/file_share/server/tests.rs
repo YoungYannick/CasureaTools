@@ -143,7 +143,7 @@ async fn fixture_with_pool() -> (
     tokio::task::JoinHandle<()>,
     PoolObserver,
 ) {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = crate::services::path_service::test_dir();
     std::fs::write(directory.path().join("报告 一.txt"), b"hello world").unwrap();
     std::fs::write(
         directory.path().join("page.html"),

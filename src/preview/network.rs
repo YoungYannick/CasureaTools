@@ -1,7 +1,7 @@
 use super::helpers::*;
 use crate::services::config::Window;
 use crate::{AppWindow, AsnCidr, ProxyCheck, Results, Tools};
-use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::time::Duration;
 use std::{cell::RefCell, rc::Rc};
@@ -171,21 +171,13 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
             ],
         ),
     ]));
-    snapshot(app, "ports-list");
     // 拖宽首列，核对第二列的表头和首行内容是否一起右移
     let window = app.window();
-    let advance = |ms| {
-        slint::platform::update_timers_and_animations();
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
-        slint::platform::update_timers_and_animations();
-    };
     // 从当前工作区推导位置，避免侧栏宽度变化后拖到错误的列
     let content_left =
         2. * app.get_split_x() - window.size().to_logical(window.scale_factor()).width + 16.;
     let sample_x = (content_left + 84.) as usize;
-    let status = |x: usize| {
-        window.request_redraw();
-        let image = window.take_snapshot().unwrap();
+    let status = |image: &Snapshot, x: usize| {
         image
             .as_slice()
             .chunks(image.width() as usize)
@@ -195,31 +187,21 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
             .copied()
             .collect::<Vec<_>>()
     };
-    let before = status(sample_x);
-    let button = PointerEventButton::Left;
-    let position = slint::LogicalPosition::new(content_left + 78., 160.);
-    window.dispatch_event(WindowEvent::PointerMoved { position });
-    window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    let position = slint::LogicalPosition::new(content_left + 158., 160.);
-    window.dispatch_event(WindowEvent::PointerMoved { position });
-    window.dispatch_event(WindowEvent::PointerReleased { position, button });
-    snapshot(app, "ports-resized");
-    assert!(before != status(sample_x), "分隔线拖动后首列应变宽");
+    let before = status(&snapshot(app, "ports-list"), sample_x);
+    drag(app, (content_left + 78., 160.), (content_left + 158., 160.));
+    let resized = snapshot(app, "ports-resized");
     assert!(
-        before == status(sample_x + 80),
+        before != status(&resized, sample_x),
+        "分隔线拖动后首列应变宽"
+    );
+    assert!(
+        before == status(&resized, sample_x + 80),
         "列标题和数据应同步右移 80 像素"
     );
     click(app, content_left + 27., 160.);
     click(app, content_left + 27., 160.);
     snapshot(app, "ports-sorted");
-    let open_menu = || {
-        let position = slint::LogicalPosition::new(658., 194.);
-        let button = PointerEventButton::Right;
-        let window = app.window();
-        window.dispatch_event(WindowEvent::PointerMoved { position });
-        window.dispatch_event(WindowEvent::PointerPressed { position, button });
-        window.dispatch_event(WindowEvent::PointerReleased { position, button });
-    };
+    let open_menu = || right_click(app, 658., 194.);
     open_menu();
     snapshot(app, "ports-menu");
     click(app, 709., 369.);

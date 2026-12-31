@@ -1,7 +1,7 @@
 use super::helpers::*;
 use crate::services::config::Window;
-use crate::{ApiWorkbench, AppWindow, ThemeMode};
-use slint::platform::{Key, PointerEventButton, WindowEvent};
+use crate::{ApiWorkbench, AppWindow};
+use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 use std::io::{Read, Write};
 use std::time::Duration;
@@ -14,47 +14,6 @@ fn edit(app: &AppWindow, field: &str, value: &str) {
 
 fn action(app: &AppWindow, name: &str) {
     app.global::<ApiWorkbench>().invoke_action(name.into());
-    slint::platform::update_timers_and_animations();
-}
-
-fn advance(ms: u64) {
-    slint::platform::update_timers_and_animations();
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
-    slint::platform::update_timers_and_animations();
-}
-
-fn tree_child_area(app: &AppWindow) -> Vec<u8> {
-    slint::platform::update_timers_and_animations();
-    app.window().request_redraw();
-    let image = app.window().take_snapshot().unwrap();
-    let stride = image.width() as usize * 4;
-    (188..220)
-        .flat_map(|row| {
-            let image = &image;
-            (300..500).flat_map(move |column| {
-                let offset = row * stride + column * 4;
-                image.as_bytes()[offset..offset + 4].to_vec()
-            })
-        })
-        .collect()
-}
-
-fn different_pixels(left: &[u8], right: &[u8]) -> usize {
-    left.as_chunks::<4>()
-        .0
-        .iter()
-        .zip(right.as_chunks::<4>().0)
-        .filter(|(left, right)| left != right)
-        .count()
-}
-
-fn right_click(app: &AppWindow, x: f32, y: f32) {
-    let position = slint::LogicalPosition::new(x, y);
-    let button = PointerEventButton::Right;
-    let window = app.window();
-    window.dispatch_event(WindowEvent::PointerMoved { position });
-    window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    window.dispatch_event(WindowEvent::PointerReleased { position, button });
     slint::platform::update_timers_and_animations();
 }
 
@@ -236,11 +195,9 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     ui.invoke_row_toggle(2, true);
     snapshot(app, "api-empty");
     click(app, 556., 106.);
-    snapshot(app, "api-method-keyboard-open");
-    let method_menu = app.window().take_snapshot().unwrap();
+    let method_menu = snapshot(app, "api-method-keyboard-open");
     key(app, Key::Escape);
-    frame(app, "api-method-keyboard-closed", 250);
-    let method_closed = app.window().take_snapshot().unwrap();
+    let method_closed = snapshot(app, "api-method-keyboard-closed");
     assert!(
         changed_pixels(&method_menu, &method_closed, 470, 126, 600, 360) > 500,
         "Escape 应关闭方法菜单"
@@ -296,13 +253,13 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     );
     frame(app, "api-dialog-keyboard-closing", 60);
     action(app, "new-folder");
-    frame(app, "api-dialog-keyboard-reopened", 250);
+    snapshot(app, "api-dialog-keyboard-reopened");
     assert!(
         !ui.get_dialog_kind().is_empty(),
         "退场期间重开不能被旧卸载关闭"
     );
     key(app, Key::Escape);
-    frame(app, "api-dialog-keyboard-closed", 250);
+    snapshot(app, "api-dialog-keyboard-closed");
     assert!(ui.get_dialog_kind().is_empty());
 
     edit(app, "request-view", "0");
@@ -500,55 +457,36 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(ui.get_save_state(), "已保存");
     snapshot(app, "api-saved");
     ui.invoke_select_node(request_id.clone());
-    snapshot(app, "api-folder-open");
-
-    let expanded = tree_child_area(app);
-    // 保持请求选中，让选中底色随分组裁剪高度一起连续变化
-    action(app, "toggle:@unfiled");
-    frame(app, "api-folder-collapse-000ms", 0);
-    let collapse_start = tree_child_area(app);
-    assert_eq!(collapse_start, expanded, "收起动画应从完整展开状态开始");
-    frame(app, "api-folder-collapse-016ms", 16);
-    frame(app, "api-folder-collapse-045ms", 45);
-    let collapse_early = tree_child_area(app);
-    frame(app, "api-folder-collapse-105ms", 60);
-    let collapse_late = tree_child_area(app);
+    // 选中底色随分组一起裁剪；只比较子请求所在区域。
+    let diff = |a: &Snapshot, b: &Snapshot| changed_pixels(a, b, 300, 188, 500, 220);
+    let toggle = |before: &Snapshot, action_name: &str, name: &str| {
+        action(app, "toggle:@unfiled");
+        let step = |stage: &str, ms| frame(app, &format!("api-folder-{action_name}-{stage}"), ms);
+        assert_eq!(diff(&step("000ms", 0), before), 0, "{name}应从当前状态开始");
+        step("016ms", 16);
+        let early = step("045ms", 45);
+        let late = step("105ms", 60);
+        assert!(
+            diff(&early, before) > 0 && diff(&late, before) > 0 && diff(&early, &late) > 0,
+            "{name}时子请求显示高度应连续变化"
+        );
+        (early, late, step("end", 120))
+    };
+    let expanded = snapshot(app, "api-folder-open");
+    let (early, late, collapsed_tree) = toggle(&expanded, "collapse", "收起");
     assert!(
-        collapse_early != expanded && collapse_early != collapse_late && collapse_late != expanded,
-        "收起动画中间帧应连续改变子请求显示高度：45ms 差异 {}，105ms 差异 {}",
-        different_pixels(&collapse_early, &expanded),
-        different_pixels(&collapse_late, &expanded),
-    );
-    frame(app, "api-folder-collapse-end", 120);
-    let collapsed_tree = tree_child_area(app);
-    assert!(
-        collapsed_tree != collapse_early && collapsed_tree != collapse_late,
-        "收起动画应落到隐去子请求的终态：与 45ms 差异 {}，与 105ms 差异 {}",
-        different_pixels(&collapsed_tree, &collapse_early),
-        different_pixels(&collapsed_tree, &collapse_late),
+        diff(&collapsed_tree, &early) > 0 && diff(&collapsed_tree, &late) > 0,
+        "收起动画应落到隐去子请求的终态"
     );
     assert_eq!(ui.get_tree().row_count(), 3);
     assert!(!ui.get_tree().row_data(2).unwrap().expanded);
     assert_eq!(ui.get_tree().row_data(2).unwrap().children.row_count(), 1);
-
-    action(app, "toggle:@unfiled");
-    frame(app, "api-folder-expand-000ms", 0);
-    let expand_start = tree_child_area(app);
-    assert_eq!(expand_start, collapsed_tree, "展开动画应从完整收起状态开始");
-    frame(app, "api-folder-expand-016ms", 16);
-    frame(app, "api-folder-expand-045ms", 45);
-    let expand_early = tree_child_area(app);
-    frame(app, "api-folder-expand-105ms", 60);
-    let expand_late = tree_child_area(app);
-    assert!(
-        expand_early != collapsed_tree
-            && expand_early != expand_late
-            && expand_late != collapsed_tree,
-        "展开动画的 45ms 和 105ms 中间帧应连续改变子请求显示高度"
+    let (_, _, reopened) = toggle(&collapsed_tree, "expand", "展开");
+    assert_eq!(
+        diff(&reopened, &expanded),
+        0,
+        "展开结束后应恢复完整子请求行高"
     );
-    frame(app, "api-folder-expand-end", 120);
-    let reopened = tree_child_area(app);
-    assert_eq!(reopened, expanded, "展开结束后应恢复完整子请求行高");
     assert_eq!(ui.get_tree().row_count(), 3);
     assert!(ui.get_tree().row_data(2).unwrap().expanded);
 
@@ -613,43 +551,14 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     edit(app, "url", "http://127.0.0.1:1/session-only-draft");
     ui.invoke_select_tab(0);
 
-    for (width, height, dimensions) in [
-        (Window::DEFAULT_WIDTH, Window::DEFAULT_HEIGHT, "default"),
-        (Window::MIN_WIDTH, Window::MIN_HEIGHT, "min"),
-    ] {
-        app.window()
-            .set_size(slint::LogicalSize::new(width as f32, height as f32));
-        for (index, locale) in [(0, "zh"), (1, "en")] {
-            language(app, index);
-            for (mode, black, appearance) in [
-                (ThemeMode::Light, false, "light"),
-                (ThemeMode::Dark, false, "dark"),
-                (ThemeMode::Dark, true, "black"),
-            ] {
-                app.set_theme(mode);
-                app.set_pure_black(black);
-                edit(app, "request-view", "0");
-                snapshot(
-                    app,
-                    &format!("api-request-{locale}-{dimensions}-{appearance}"),
-                );
-            }
-        }
-    }
-    language(app, 1);
-    app.set_theme(ThemeMode::Dark);
-    app.set_pure_black(true);
-    app.window().set_size(slint::LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    for (view, name) in [
-        (0, "params"),
-        (1, "headers"),
-        (2, "body"),
-        (3, "auth"),
-        (4, "settings"),
-    ] {
+    edit(app, "request-view", "0");
+    for_each_layout(app, |variant| {
+        snapshot(app, &format!("api-request-{variant}"));
+    });
+    for (view, name) in ["params", "headers", "body", "auth", "settings"]
+        .iter()
+        .enumerate()
+    {
         edit(app, "request-view", &view.to_string());
         snapshot(app, &format!("api-{name}-en-min-black"));
     }

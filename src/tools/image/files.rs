@@ -168,10 +168,10 @@ pub(crate) fn save_unique(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::path_service::test_dir;
     #[test]
     fn saves_without_replacing_sources_or_existing_outputs_and_can_retry() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        let dir = tempfile::tempdir_in(root).unwrap();
+        let dir = test_dir();
         let source = dir.path().join("source.png");
         std::fs::write(&source, b"original").unwrap();
         let first = save_unique(dir.path(), "source", "", "png", b"converted").unwrap();
@@ -188,8 +188,7 @@ mod tests {
     }
     #[test]
     fn folders_are_recursive_deduplicated_bounded_and_ignore_unrelated_files() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        let dir = tempfile::tempdir_in(root).unwrap();
+        let dir = test_dir();
         std::fs::create_dir(dir.path().join("nested")).unwrap();
         let image = dir.path().join("nested/a.png");
         std::fs::write(&image, b"x").unwrap();
@@ -212,8 +211,7 @@ mod tests {
     }
     #[test]
     fn unreadable_items_remain_failure_rows_without_discarding_valid_files() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        let dir = tempfile::tempdir_in(root).unwrap();
+        let dir = test_dir();
         let source = dir.path().join("valid.png");
         let missing = dir.path().join("missing.png");
         std::fs::write(&source, b"valid").unwrap();
@@ -227,8 +225,7 @@ mod tests {
     }
     #[test]
     fn enumeration_budget_keeps_partial_results_and_reports_the_limit() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        let dir = tempfile::tempdir_in(root).unwrap();
+        let dir = test_dir();
         for name in ["a.png", "b.png", "c.png"] {
             std::fs::write(dir.path().join(name), b"x").unwrap();
         }

@@ -6,7 +6,8 @@ use super::prepare::{ImageOutcome, Prepared};
 use super::{Session, local_anchor};
 use crate::services::markdown::parser;
 
-fn prepare(rendered: parser::Rendered, session: &Session) -> Prepared {
+fn prepare(source: &str, session: &Session, ansi: bool) -> Prepared {
+    let rendered = parser::parse(source, false, ansi, &session.view).unwrap();
     super::prepare::prepare(rendered, session, || false)
 }
 
@@ -104,30 +105,20 @@ fn remote_requests_require_an_explicit_http_source() {
 #[test]
 fn redirect_origin_compares_scheme_host_port_and_credentials() {
     let base = reqwest::Url::parse("https://example.org/a.png").unwrap();
-    assert!(same_origin(
-        &base,
-        &reqwest::Url::parse("https://example.org/other.png").unwrap()
-    ));
-    assert!(same_origin(
-        &base,
-        &reqwest::Url::parse("https://example.org:443/other.png").unwrap()
-    ));
-    assert!(!same_origin(
-        &base,
-        &reqwest::Url::parse("http://example.org/a.png").unwrap()
-    ));
-    assert!(!same_origin(
-        &base,
-        &reqwest::Url::parse("https://cdn.example.org/a.png").unwrap()
-    ));
-    assert!(!same_origin(
-        &base,
-        &reqwest::Url::parse("https://example.org:8443/a.png").unwrap()
-    ));
-    assert!(!same_origin(
-        &base,
-        &reqwest::Url::parse("https://user:pass@example.org/a.png").unwrap()
-    ));
+    for (url, expected) in [
+        ("https://example.org/other.png", true),
+        ("https://example.org:443/other.png", true),
+        ("http://example.org/a.png", false),
+        ("https://cdn.example.org/a.png", false),
+        ("https://example.org:8443/a.png", false),
+        ("https://user:pass@example.org/a.png", false),
+    ] {
+        assert_eq!(
+            same_origin(&base, &reqwest::Url::parse(url).unwrap()),
+            expected,
+            "{url}"
+        );
+    }
 }
 
 #[test]
@@ -145,8 +136,7 @@ fn invalid_image_payloads_are_reported_without_panicking() {
 #[test]
 fn ansi_blocks_record_every_line_range() {
     let source = "```ansi\n\\x1b[31m红\\x1b[0m\n\\x1b[32m绿\\x1b[0m\n```\n";
-    let rendered = parser::parse(source, false, true, &parser::ViewState::default()).unwrap();
-    let prepared = prepare(rendered, &Session::default());
+    let prepared = prepare(source, &Session::default(), true);
     let block = prepared
         .blocks
         .iter()
@@ -218,53 +208,34 @@ fn task_toggle_edits_only_the_checkbox_marker() {
         toggle_task_edit(repeated, 6, repeated.len() as i32, true).start,
         -1
     );
-    let unchecked = "- [ ] 未完成\n";
-    let edit = toggle_task_edit(unchecked, 2, unchecked.len() as i32 - 1, false);
-    assert_eq!(
-        (edit.start, edit.end, edit.replacement.as_str()),
-        (2, 5, "[x]")
-    );
-    let checked = "- [X] 已完成\n";
-    let edit = toggle_task_edit(checked, 2, checked.len() as i32 - 1, true);
-    assert_eq!(
-        (edit.start, edit.end, edit.replacement.as_str()),
-        (2, 5, "[ ]")
-    );
+    for (source, checked, replacement) in [
+        ("- [ ] 未完成\n", false, "[x]"),
+        ("- [X] 已完成\n", true, "[ ]"),
+    ] {
+        let edit = toggle_task_edit(source, 2, source.len() as i32 - 1, checked);
+        assert_eq!(
+            (edit.start, edit.end, edit.replacement.as_str()),
+            (2, 5, replacement)
+        );
+    }
 }
 
 #[test]
-fn failed_table_images_leave_the_table_and_alt_text_intact() {
-    let rendered = parser::parse(
-        "| 名称 | 图片 |\n| --- | --- |\n| A | ![替代](missing.png) |\n",
-        false,
-        false,
-        &parser::ViewState::default(),
-    )
-    .unwrap();
-    let prepared = prepare(rendered, &Session::default());
+fn failed_and_blocked_table_images_keep_alt_text_and_authorization_target() {
+    let url = "https://example.org/picture.png";
+    let source =
+        format!("| 本地 | 远程 |\n| --- | --- |\n| ![缺失](missing.png) | ![受限]({url}) |\n");
+    let prepared = prepare(&source, &Session::default(), false);
     assert_eq!(prepared.blocks.len(), 1);
     assert_eq!(prepared.blocks[0].kind, parser::BlockType::Table.id());
-    assert!(prepared.table_cells[3].image.is_none());
-    assert_eq!(prepared.table_cells[3].styled, "替代");
-    assert!(prepared.table_cells[3].image_error);
-}
+    let missing = &prepared.table_cells[2];
+    assert!(missing.image.is_none() && missing.image_error);
+    assert_eq!(missing.styled, "缺失");
 
-#[test]
-fn blocked_table_images_keep_their_source_for_authorization() {
-    let source = "https://example.org/picture.png";
-    let rendered = parser::parse(
-        &format!("| 图片 |\n| --- |\n| ![替代]({source}) |\n"),
-        false,
-        false,
-        &parser::ViewState::default(),
-    )
-    .unwrap();
-    let prepared = prepare(rendered, &Session::default());
-    let cell = &prepared.table_cells[1];
-    assert!(cell.image.is_none());
-    assert!(cell.image_blocked);
-    assert_eq!(cell.image_source, source);
-    assert_eq!(cell.styled, "替代");
+    let blocked = &prepared.table_cells[3];
+    assert!(blocked.image.is_none() && blocked.image_blocked);
+    assert_eq!(blocked.image_source, url);
+    assert_eq!(blocked.styled, "受限");
 }
 
 #[test]
@@ -318,44 +289,22 @@ fn reset_detaches_inflight_images_and_releases_the_finished_session_cache() {
 
 #[test]
 fn image_failures_are_reported_once_per_reason_and_session() {
-    let mut session = Session::default();
-    let rendered = || {
-        parser::parse(
-            "![missing](missing.png)\n\n| 图片 |\n| --- |\n| ![missing](other.png) |",
-            false,
-            false,
-            &parser::ViewState::default(),
-        )
-        .unwrap()
+    let source = "![missing](missing.png)\n\n| 图片 |\n| --- |\n| ![missing](other.png) |";
+    let unreported = |session: &Session, prepared: &Prepared| {
+        session
+            .cache
+            .lock()
+            .unwrap()
+            .unreported_failures(&prepared.image_failures)
     };
-    let first = prepare(rendered(), &session);
+    let mut session = Session::default();
+    let first = prepare(source, &session, false);
     assert_eq!(first.image_failures, ["markdown.image_no_base"; 2]);
-    assert_eq!(
-        session
-            .cache
-            .lock()
-            .unwrap()
-            .unreported_failures(&first.image_failures),
-        ["markdown.image_no_base"]
-    );
-    let repeated = prepare(rendered(), &session);
-    assert!(
-        session
-            .cache
-            .lock()
-            .unwrap()
-            .unreported_failures(&repeated.image_failures)
-            .is_empty()
-    );
+    assert_eq!(unreported(&session, &first), ["markdown.image_no_base"]);
+    let repeated = prepare(source, &session, false);
+    assert!(unreported(&session, &repeated).is_empty());
     session.reset(None);
-    assert_eq!(
-        session
-            .cache
-            .lock()
-            .unwrap()
-            .unreported_failures(&repeated.image_failures),
-        ["markdown.image_no_base"]
-    );
+    assert_eq!(unreported(&session, &repeated), ["markdown.image_no_base"]);
 }
 
 #[test]

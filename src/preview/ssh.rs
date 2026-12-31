@@ -1,6 +1,6 @@
 use super::helpers::*;
 use crate::services::config::{SshAlgorithm, ToolPreferences, Window};
-use crate::{AppWindow, SshKey, ThemeMode, Tools};
+use crate::{AppWindow, SshKey, Tools};
 use slint::ComponentHandle;
 use slint::platform::Key;
 use std::{cell::RefCell, rc::Rc};
@@ -17,28 +17,20 @@ fn public_key_padding(app: &AppWindow) {
             .set_size(slint::LogicalSize::new(width as f32, height as f32));
         ssh.set_has_result(true);
         ssh.set_public_key(Default::default());
-        let capture = || {
-            app.window().request_redraw();
-            app.window().take_snapshot().unwrap()
-        };
-        let blank = capture();
+        let blank = frame(app, &format!("ssh-key-padding-blank-{width}"), 0);
         ssh.set_public_key(format!("ssh-ed25519 {} preview", "A".repeat(128)).into());
-        let filled = capture();
+        let filled = frame(app, &format!("ssh-key-padding-filled-{width}"), 0);
         let page_width = width as f32 - 268.;
         let left = (252. + (page_width * 0.32).clamp(274., 302.) + 24.) as usize;
         let right = width as usize - 30;
-        let same_rows = |rows: std::ops::Range<usize>| {
-            rows.into_iter().all(|y| {
-                let start = (y * width as usize + left) * 4;
-                let end = (y * width as usize + right) * 4;
-                blank.as_bytes()[start..end] == filled.as_bytes()[start..end]
-            })
-        };
         assert!(
-            same_rows(92..104),
+            changed_pixels(&blank, &filled, left, 92, right, 104) == 0,
             "公钥正文不能侵入标题下方的 12px 留白：{width}×{height}"
         );
-        assert!(!same_rows(104..144), "公钥正文应显示在内容区内");
+        assert!(
+            changed_pixels(&blank, &filled, left, 104, right, 144) > 0,
+            "公钥正文应显示在内容区内"
+        );
     }
     ssh.set_public_key(Default::default());
     ssh.set_has_result(false);
@@ -164,26 +156,10 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     generate(app, jobs);
 
     // 截图仅保留公钥和遮挡状态，私钥与口令不进入图像文件
-    for (width, height, dimensions) in [
-        (Window::DEFAULT_WIDTH, Window::DEFAULT_HEIGHT, "default"),
-        (Window::MIN_WIDTH, Window::MIN_HEIGHT, "min"),
-    ] {
-        app.window()
-            .set_size(slint::LogicalSize::new(width as f32, height as f32));
-        for (index, locale) in [(0, "zh"), (1, "en")] {
-            language(app, index);
-            for (theme, black, appearance) in [
-                (ThemeMode::Light, false, "light"),
-                (ThemeMode::Dark, false, "dark"),
-                (ThemeMode::Dark, true, "black"),
-            ] {
-                app.set_theme(theme);
-                app.set_pure_black(black);
-                assert!(ssh.get_private_key().is_empty() && !ssh.get_private_shown());
-                snapshot(app, &format!("ssh-key-{locale}-{dimensions}-{appearance}"));
-            }
-        }
-    }
+    for_each_layout(app, |variant| {
+        assert!(ssh.get_private_key().is_empty() && !ssh.get_private_shown());
+        snapshot(app, &format!("ssh-key-{variant}"));
+    });
     let saved = Rc::new(RefCell::new(ToolPreferences::default()));
     app.global::<Tools>().on_settings({
         let weak = app.as_weak();

@@ -7,21 +7,11 @@ use slint::platform::WindowEvent;
 pub(super) fn check(app: &AppWindow) {
     go(app, "about");
     crate::about::preview(app, Some(""));
-    frame(app, "about-markdown-empty", 250);
-    let empty = app.window().take_snapshot().unwrap();
+    let empty = snapshot(app, "about-markdown-empty");
     crate::about::preview(app, Some("---\n"));
-    frame(app, "about-markdown-rule", 250);
-    let ruled = app.window().take_snapshot().unwrap();
-    let width = ruled.width() as usize;
+    let ruled = snapshot(app, "about-markdown-rule");
     let longest = (200..650)
-        .map(|y| {
-            (280..1240)
-                .filter(|&x| {
-                    let offset = (y * width + x) * 4;
-                    empty.as_bytes()[offset..offset + 4] != ruled.as_bytes()[offset..offset + 4]
-                })
-                .count()
-        })
+        .map(|y| changed_pixels(&empty, &ruled, 280, y, 1240, y + 1))
         .max()
         .unwrap();
     assert!(
@@ -39,17 +29,16 @@ pub(super) fn check(app: &AppWindow) {
     // 点击正文链接定位到表格，验证页内锚点与后半篇内容都可见
     click(app, 512., 274.);
     snapshot(app, "about-markdown-anchor");
-    app.window().dispatch_event(WindowEvent::PointerScrolled {
-        position: slint::LogicalPosition::new(900., 440.),
-        delta_x: 0.,
-        delta_y: -500.,
-    });
+    let scroll = |delta_y| {
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(900., 440.),
+            delta_x: 0.,
+            delta_y,
+        });
+    };
+    scroll(-500.);
     snapshot(app, "about-markdown-bottom");
-    app.window().dispatch_event(WindowEvent::PointerScrolled {
-        position: slint::LogicalPosition::new(900., 440.),
-        delta_x: 0.,
-        delta_y: 2000.,
-    });
+    scroll(2000.);
     app.set_theme(ThemeMode::Light);
     snapshot(app, "about-markdown-light");
     app.window().set_size(slint::LogicalSize::new(960., 600.));

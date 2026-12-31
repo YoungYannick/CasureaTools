@@ -120,11 +120,11 @@ fn restrict(_: &tempfile::NamedTempFile) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::path_service::test_dir;
 
     #[test]
     fn export_is_explicit_preserves_existing_files_and_can_retry() {
-        let root = std::env::current_exe().unwrap();
-        let dir = tempfile::tempdir_in(root.parent().unwrap()).unwrap();
+        let dir = test_dir();
         let public = dir.path().join("id_test.pub");
         save(&public, b"public\n", false, || Ok(())).unwrap();
         assert!(save(&public, b"other", false, || Ok(())).is_err());
@@ -154,8 +154,7 @@ mod tests {
 
     #[test]
     fn cancellation_after_writing_removes_the_uncommitted_private_file() {
-        let root = std::env::current_exe().unwrap();
-        let dir = tempfile::tempdir_in(root.parent().unwrap()).unwrap();
+        let dir = test_dir();
         let destination = dir.path().join("id_cancelled");
         let checks = std::cell::Cell::new(0);
         let result = save(&destination, b"private", true, || {

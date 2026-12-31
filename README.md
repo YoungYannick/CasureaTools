@@ -14,14 +14,9 @@
 
 ## 快速开始
 
-### 选择压缩包
+### 下载
 
-当前提供 **Windows x64** 构建。两种便携包的功能相同，区别仅在运行库的打包方式
-
-| 文件名后缀                  | 内容                           | 适用场景                 |
-|------------------------|------------------------------|----------------------|
-| `static-portable.zip`  | 静态链接的主程序和 `data/locales/` 目录 | 解压后直接添加语言包           |
-| `dynamic-portable.zip` | 主程序、语言包目录和 VC 运行库 DLL        | 需要动态链接版本时使用，保留随包 DLL |
+在 [Releases](https://github.com/YoungYannick/CasureaTools/releases/latest) 下载最新版
 
 ## 使用说明
 
@@ -63,21 +58,9 @@
 | 图片 | 二维码 | 根据文本生成二维码，或识别图片中的二维码 |
 | 图片 | 颜色选择器 | 从色盘或屏幕选取颜色并复制颜色值 |
 
-### 常用键盘操作
-
-| 使用位置 | 操作 |
-| --- | --- |
-| 文本编辑区 | `Ctrl+F` 打开查找，`F3` 查找下一处，`Esc` 返回正文 |
-| 可编辑文本 | `Ctrl+Z` 撤销，`Ctrl+Y` 或 `Ctrl+Shift+Z` 重做 |
-| 下拉框 | 方向键选择，`Enter` 确认，`Esc` 取消 |
-| API 调试与文件共享对话框 | `Tab` 切换控件，`Esc` 取消或关闭 |
-| Markdown 预览 | 聚焦任务或图片链接后，按空格或 `Enter` 操作 |
-
 ### 添加语言包
 
 将 UTF-8 编码的 TOML 文件放入程序旁的 `data/locales/`，在设置中单击「重新扫描」并选择语言。文件名可自定，语言标识和显示名称来自 `[meta]`
-
-下面的示例只翻译了首页名称，其他词条会回退到简体中文
 
 ```toml
 [meta]
@@ -97,62 +80,25 @@ home = "Accueil"
 
 ## 本地开发
 
-在 Windows x64 上安装 Rust MSVC 工具链、Visual Studio C++ x64 构建工具和 Windows SDK。Rust 工具链及 `rustfmt`、`clippy` 组件见 [rust-toolchain.toml](rust-toolchain.toml)；只有运行发布脚本的模拟测试才需要 Node.js
+在 Windows x64 上安装 [Rust MSVC 工具链及组件](rust-toolchain.toml)、Visual Studio C++ x64 构建工具和 Windows SDK
 
-运行桌面程序：
-```powershell
-cargo run --locked --bin CasureaTools
-```
+| 任务 | 在仓库根目录执行 |
+| --- | --- |
+| 运行桌面程序 | `cargo run --locked --bin CasureaTools` |
+| 应用自检（不打开窗口） | `cargo run --locked --bin CasureaTools -- --self-check` |
+| 编译与类型检查 | `cargo check --locked` |
+| 检查格式（不改文件） | `cargo fmt --all --check` |
+| Clippy 检查（警告视为错误） | `cargo clippy --locked --all-targets -- -D warnings` |
+| 完整测试（含离屏交互和启动自检） | `cargo test --locked` |
+| 仅测试离屏界面 | `cargo test --locked preview::` |
+| 测试离屏界面并保存全量截图 | `cargo test --locked -F png preview::` |
+| OpenSSH 兼容性测试（需 `ssh-keygen`） | `cargo test --locked independent_openssh -- --ignored --nocapture` |
+| 模拟发布（需 Node.js） | `node --test .github/actions/publish/publish.test.cjs` |
+| 构建并校验开发包 | `cargo run --locked --no-default-features --bin package -- local` |
+| 构建并校验正式包 | `cargo run --locked --no-default-features --bin package -- release 2026.12.14.1` |
 
-检查 Rust 代码格式，不修改文件：
-```powershell
-cargo fmt --all --check
-```
-
-检查全部 Rust 编译目标的 Clippy 问题，发现警告即失败：
-```powershell
-cargo clippy --locked --all-targets -- -D warnings
-```
-
-运行完整测试，包括单元测试、集成测试、离屏界面交互和启动自检：
-```powershell
-cargo test --locked
-```
-
-模拟正式发布流程，检查标签、产物、上传与失败恢复逻辑，不发起真实发布：
-```powershell
-node --test .github/actions/publish/publish.test.cjs
-```
-
-只做编译与类型检查，不链接运行、不执行测试：
-```powershell
-cargo check --locked
-```
-
-只运行离屏界面测试，并将截图输出到 `target/preview/`：
-```powershell
-cargo test --locked preview::render_initial_pages_and_responsive_states -- --nocapture
-```
-
-单独运行默认跳过的 OpenSSH 兼容性测试，需要 `ssh-keygen`：
-```powershell
-cargo test --locked independent_openssh_compatibility_all_parameters_and_passphrases -- --ignored --nocapture
-```
-
-对当前构建运行应用自检，不打开窗口，以退出码判断结果：
-```powershell
-cargo run --locked --bin CasureaTools -- --self-check
-```
-
-构建并校验开发渠道的静态、动态便携包，通过后写入 `dist/`：
-```powershell
-cargo run --locked --no-default-features --bin package -- local
-```
-
-在本地构建并校验正式渠道产物，标签格式为 `年.月.日.序号`：
-```powershell
-cargo run --locked --no-default-features --bin package -- release 2026.12.14.1
-```
+- **截图**：默认只在内存中检查画面，完整测试和离屏测试均可加 `-F png` 保存全部截图到 `target/preview/`，`--all-features` 也会开启截图
+- **打包**：静态和动态便携包校验通过后写入 `dist/`，正式包的示例标签按 `年.月.日.序号` 替换
 
 ## 项目结构
 

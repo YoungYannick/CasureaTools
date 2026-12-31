@@ -114,8 +114,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let original_theme = app.get_theme();
     let original_collapsed = app.get_collapsed();
     let original_black = app.get_pure_black();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-    let dir = tempfile::tempdir_in(root).unwrap();
+    let dir = crate::services::path_service::test_dir();
     let source = dir.path().join("transparent-source.png");
     let bytes = codec::encode(
         &fixture(),
@@ -135,10 +134,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     }
     let api = app.global::<ImageBatch>();
     go(app, "image_convert");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_collapsed(false);
-    app.window().set_size(slint::LogicalSize::new(1280., 720.));
+    light_layout(app);
     api.invoke_clear(1);
     edit(app, 1, |options| {
         options.format = codec::Format::Jpeg.index();
@@ -208,7 +204,6 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(white[3], 255);
     snapshot(app, "image-convert-zh-light");
     app.set_theme(ThemeMode::Dark);
-    app.set_pure_black(false);
     app.set_collapsed(true);
     app.window().set_size(slint::LogicalSize::new(960., 600.));
     snapshot(app, "image-convert-zh-dark-compact");
@@ -305,10 +300,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
             [(16, 16), (32, 32), (256, 256)]
         );
     }
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_collapsed(false);
-    app.window().set_size(slint::LogicalSize::new(1280., 720.));
+    light_layout(app);
     snapshot(app, "image-convert-ico-zh-light");
 
     api.invoke_clear(0);
@@ -375,24 +367,12 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
         ico_sizes: vec![256],
         ..Default::default()
     };
-    let expected = codec::decode(
-        &codec::encode(
-            original_ico.best_layer(),
-            &settings,
-            &codec::Metadata::default(),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let enlarged_preview = codec::decode(
-        &codec::encode(
-            &original_ico.layers[0],
-            &settings,
-            &codec::Metadata::default(),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    let reencode = |layer: &RgbaImage| {
+        let bytes = codec::encode(layer, &settings, &codec::Metadata::default()).unwrap();
+        codec::decode(&bytes).unwrap()
+    };
+    let expected = reencode(original_ico.best_layer());
+    let enlarged_preview = reencode(&original_ico.layers[0]);
     assert!(
         expected.best_layer() != enlarged_preview.best_layer(),
         "测试源必须区分最大图层与最小预览层放大的结果"
@@ -446,44 +426,39 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     snapshot(app, "image-compress-zh-light");
     let neutral = slint::LogicalPosition::new(900., 300.);
     hover(app, 500., 100.);
-    app.window().request_redraw();
-    capture(app, "image-compress-tip-zh-light");
-    let tip = app.window().take_snapshot().unwrap();
-    let pixel = |x: usize, y: usize| {
-        let offset = (y * tip.width() as usize + x) * 4;
-        tip.as_bytes()[offset..offset + 4].to_vec()
-    };
+    let tip = frame(app, "image-compress-tip-zh-light", 0);
     assert_eq!(
-        pixel(500, 140),
-        vec![0x89, 0x89, 0x89, 0xff],
+        pixel(&tip, 500, 140),
+        [0x89, 0x89, 0x89, 0xff],
         "图片列表悬浮片刻后应显示单个白色气泡"
     );
     assert_eq!(
-        pixel(510, 140),
-        vec![0xfc, 0xfc, 0xfc, 0xff],
+        pixel(&tip, 510, 140),
+        [0xfc, 0xfc, 0xfc, 0xff],
         "图片列表悬浮气泡应保持白色背景"
     );
     assert_eq!(
-        pixel(495, 140),
-        vec![0xff, 0xff, 0xff, 0xff],
+        pixel(&tip, 495, 140),
+        [0xff, 0xff, 0xff, 0xff],
         "图片列表悬浮提示不应露出内置 ToolTipImpl 的浅灰底板"
     );
     app.window()
         .dispatch_event(slint::platform::WindowEvent::PointerMoved { position: neutral });
-    slint::platform::update_timers_and_animations();
-    frame(app, "image-compress-tip-closing-zh-light", 60);
-    let closing_tip = app.window().take_snapshot().unwrap();
-    let closing_offset = (140 * closing_tip.width() as usize + 500) * 4;
-    let closing_border = closing_tip.as_bytes()[closing_offset];
+    let closing_border = pixel(
+        &frame(app, "image-compress-tip-closing-zh-light", 60),
+        500,
+        140,
+    )[0];
     assert!(
         closing_border > 0x89 && closing_border < 0xfc,
         "提示气泡关闭时应在 120ms 内淡出"
     );
-    frame(app, "image-compress-tip-unmounted-zh-light", 150);
-    let unmounted_tip = app.window().take_snapshot().unwrap();
-    let unmounted_offset = (140 * unmounted_tip.width() as usize + 500) * 4;
     assert_eq!(
-        unmounted_tip.as_bytes()[unmounted_offset..unmounted_offset + 4],
+        pixel(
+            &frame(app, "image-compress-tip-unmounted-zh-light", 150),
+            500,
+            140
+        ),
         [0xff, 0xff, 0xff, 0xff],
         "提示气泡卸载后不应残留"
     );

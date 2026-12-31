@@ -1,7 +1,7 @@
 use super::helpers::*;
-use crate::services::config::{ToolPreferences, Window};
-use crate::{AppWindow, ThemeMode, Tools, Units};
-use slint::{ComponentHandle, LogicalSize, Model};
+use crate::services::config::ToolPreferences;
+use crate::{AppWindow, Tools, Units};
+use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -13,14 +13,7 @@ pub(super) fn check(app: &AppWindow) {
             .on_copy(move |text| *copied.borrow_mut() = text.to_string());
     }
     go(app, "units");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     let ui = app.global::<Units>();
     let saved = Rc::new(RefCell::new(ToolPreferences::default()));
     app.global::<Tools>().on_settings({
@@ -109,25 +102,11 @@ pub(super) fn check(app: &AppWindow) {
         ui.get_rows().row_data(1).unwrap().relation,
         "1 px ≈ 0.08333333333 rem"
     );
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "units-css-dark");
-    app.set_pure_black(true);
-    snapshot(app, "units-css-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
+    dark_and_compact(app, "units-css");
     ui.invoke_changed();
     move_away(app);
     snapshot(app, "units-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     ui.set_group(0);
     ui.set_value("".into());
     ui.set_unit(0);

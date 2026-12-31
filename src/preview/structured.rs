@@ -1,7 +1,6 @@
 use super::helpers::*;
-use crate::services::config::Window;
-use crate::{AppWindow, EditorBus, ThemeMode, Tools, Transform, TransformAction, TransformOptions};
-use slint::{ComponentHandle, LogicalSize, Model};
+use crate::{AppWindow, EditorBus, Tools, Transform, TransformAction, TransformOptions};
+use slint::{ComponentHandle, Model};
 
 fn deliver(app: &AppWindow, slot: &str, value: &str, jobs: &crate::tools::Jobs) {
     app.global::<EditorBus>()
@@ -29,14 +28,7 @@ fn options(action: TransformAction, output_format: i32) -> TransformOptions {
 
 pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     go(app, "structured_data");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.set_collapsed(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     let transform = app.global::<Transform>();
     transform.set_document_output(1);
     deliver(app, "structured_data", "", jobs);
@@ -44,12 +36,8 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     click(app, 1106.0, 22.0);
     snapshot(app, "structured-empty-light");
 
-    deliver(
-        app,
-        "structured_data",
-        r#"{"name":"Casurea","count":2}"#,
-        jobs,
-    );
+    let example = r#"{"name":"Casurea","count":2}"#;
+    deliver(app, "structured_data", example, jobs);
     let converted = result(app);
     assert!(converted.converted);
     assert_eq!(converted.error, "");
@@ -105,32 +93,30 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let failed = result(app);
     assert!(!failed.error.is_empty());
     assert_eq!(failed.error_line, 3);
-    snapshot(app, "structured-error-light");
-    let highlighted = app.window().take_snapshot().unwrap();
+    let highlighted = snapshot(app, "structured-error-initial-light");
     let items = transform.get_items();
     let mut item = items.row_data(0).unwrap();
     item.error_line = 0;
     items.set_row_data(0, item);
-    frame(app, "structured-error-leaving", 60);
-    let leaving = app.window().take_snapshot().unwrap();
-    snapshot(app, "structured-error-cleared");
-    let cleared = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&highlighted, &leaving, 250, 130, 750, 350) > 20
-            && changed_pixels(&leaving, &cleared, 250, 130, 750, 350) > 20,
-        "错误行高亮应在 120ms 内淡出"
+    let area = [250, 130, 750, 350];
+    let cleared = transition(
+        app,
+        &highlighted,
+        area,
+        20,
+        "错误行高亮淡出",
+        ["structured-error-leaving", "structured-error-cleared"],
     );
     let mut item = items.row_data(0).unwrap();
     item.error_line = 3;
     items.set_row_data(0, item);
-    frame(app, "structured-error-entering", 60);
-    let entering = app.window().take_snapshot().unwrap();
-    snapshot(app, "structured-error-light");
-    let restored = app.window().take_snapshot().unwrap();
-    assert!(
-        changed_pixels(&cleared, &entering, 250, 130, 750, 350) > 20
-            && changed_pixels(&entering, &restored, 250, 130, 750, 350) > 20,
-        "错误行高亮应在 120ms 内淡入"
+    transition(
+        app,
+        &cleared,
+        area,
+        20,
+        "错误行高亮淡入",
+        ["structured-error-entering", "structured-error-light"],
     );
 
     transform.set_document_output(0);
@@ -170,36 +156,12 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert!(switched.output.contains("\"a\": 1"));
 
     transform.set_document_output(1);
-    deliver(
-        app,
-        "structured_data",
-        r#"{"name":"Casurea","count":2}"#,
-        jobs,
-    );
-    app.set_theme(ThemeMode::Dark);
-    snapshot(app, "structured-dark");
-    app.set_pure_black(true);
-    snapshot(app, "structured-black");
-    app.window().set_size(LogicalSize::new(
-        Window::MIN_WIDTH as f32,
-        Window::MIN_HEIGHT as f32,
-    ));
-    language(app, 1);
-    deliver(
-        app,
-        "structured_data",
-        r#"{"name":"Casurea","count":2}"#,
-        jobs,
-    );
+    deliver(app, "structured_data", example, jobs);
+    dark_and_compact(app, "structured");
+    deliver(app, "structured_data", example, jobs);
     move_away(app);
     snapshot(app, "structured-en-compact");
-    language(app, 0);
-    app.set_theme(ThemeMode::Light);
-    app.set_pure_black(false);
-    app.window().set_size(LogicalSize::new(
-        Window::DEFAULT_WIDTH as f32,
-        Window::DEFAULT_HEIGHT as f32,
-    ));
+    light_layout(app);
     deliver(app, "structured_data", "", jobs);
     deliver(app, "structured_data-result", "", jobs);
     app.global::<Tools>().on_copy(|_| {});

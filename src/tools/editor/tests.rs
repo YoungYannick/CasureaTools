@@ -69,37 +69,26 @@ fn line_model_updates_changed_rows_and_line_count_in_place() {
 fn hinted_edits_cover_insert_delete_replace_and_reject_unrelated_changes() {
     let old = "甲\r\n🐶乙";
     let start = "甲\r\n".len();
-    let inserted = "甲\r\n🐶🐶乙".to_owned();
-    assert_eq!(
-        hinted_edit_range(
-            old,
-            &inserted,
-            Some((start, start)),
-            Some((start + "🐶".len(), start + "🐶".len()))
-        ),
-        Some((start, start, start + "🐶".len()))
-    );
-
     let cursor = start + "🐶".len();
-    let deleted = "甲\r\n乙";
+    let edit = |next: &str, selection, caret| {
+        hinted_edit_range(old, next, Some(selection), Some((caret, caret)))
+    };
     assert_eq!(
-        hinted_edit_range(old, deleted, Some((cursor, cursor)), Some((start, start))),
+        edit("甲\r\n🐶🐶乙", (start, start), cursor),
+        Some((start, start, cursor))
+    );
+    assert_eq!(
+        edit("甲\r\n乙", (cursor, cursor), start),
         Some((start, cursor, start))
     );
-
-    let replaced = "甲\r\n狗乙";
+    let replaced = start + "狗".len();
     assert_eq!(
-        hinted_edit_range(
-            old,
-            replaced,
-            Some((start, cursor)),
-            Some((start + "狗".len(), start + "狗".len()))
-        ),
-        Some((start, cursor, start + "狗".len()))
+        edit("甲\r\n狗乙", (start, cursor), replaced),
+        Some((start, cursor, replaced))
     );
 
     let prior = format!("{}cursor", "a".repeat(300));
-    let unrelated = format!("Z{}cursor", "a".repeat(300));
+    let unrelated = format!("Z{prior}");
     assert!(hinted_edit_range(&prior, &unrelated, Some((300, 300)), Some((301, 301))).is_none());
 }
 
@@ -107,9 +96,9 @@ fn hinted_edits_cover_insert_delete_replace_and_reject_unrelated_changes() {
 fn long_text_updates_keep_line_starts_and_character_count_exact() {
     let old = format!("head\r\n{}尾", "line\n".repeat(2_000));
     let end = old.len();
-    let model = Lines::new(old.clone().into(), None);
-    model.update(old.clone().into(), None, Some((end as usize, end as usize)));
     let next = format!("{old}🐶");
+    let model = Lines::new(old.clone().into(), None);
+    model.update(old.into(), None, Some((end, end)));
     model.update(next.clone().into(), None, Some((next.len(), next.len())));
     let state = model.state.borrow();
     assert_eq!(state.starts, line_starts(&next));

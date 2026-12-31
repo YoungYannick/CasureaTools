@@ -9,7 +9,9 @@ const { publish, verifyCandidate } = require('./publish.cjs')
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(__dirname, 'fixture-'))
+  const target = path.resolve(__dirname, '../../../target')
+  fs.mkdirSync(target, { recursive: true })
+  const root = fs.mkdtempSync(path.join(target, 'publish-'))
   t.after(() => fs.rmSync(root, { recursive: true }))
   const dir = path.join(root, 'candidate')
   fs.mkdirSync(dir)

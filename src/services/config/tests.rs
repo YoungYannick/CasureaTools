@@ -3,16 +3,36 @@ use crate::services::locale::default_locale;
 use crate::services::path_service::fixture;
 use std::fs;
 
+fn load_clean(paths: &Paths) -> Config {
+    let (config, warning) = Config::load(paths).unwrap();
+    assert!(warning.is_none(), "{warning:?}");
+    config
+}
+
+fn load_invalid_fields(paths: &Paths, text: &str) -> Config {
+    fs::write(&paths.config, text).unwrap();
+    let (config, warning) = Config::load(paths).unwrap();
+    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    config
+}
+
+fn assert_round_trip(paths: &Paths, config: &Config) {
+    config.save(paths).unwrap();
+    assert_eq!(&load_clean(paths), config);
+}
+
 #[test]
 fn first_launch_and_preferences_round_trip() {
     let (_dir, paths) = fixture();
-    let (mut config, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
+    let mut config = load_clean(&paths);
     assert!(paths.config.is_file());
     assert!(config.pure_black);
     assert!(config.tray.enabled);
     assert!(!config.tray.close_to_tray);
     assert_eq!(config.locale, default_locale());
+    assert!(config.hotkeys.color_picker.is_empty());
+    config.hotkeys.color_picker = "Ctrl+Shift+C".into();
+    config.tools.proxy.timeout_seconds = 120;
     config.theme = Theme::Dark;
     config.tray.close_to_tray = true;
     config.window.x = Some(-1340);
@@ -56,10 +76,7 @@ fn first_launch_and_preferences_round_trip() {
     config.tools.strings.operation = 4;
     config.tools.strings.scope = 1;
     config.tools.strings.distribution_case = true;
-    config.save(&paths).unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert_eq!(loaded, config);
+    assert_round_trip(&paths, &config);
 }
 
 #[test]
@@ -70,25 +87,21 @@ fn legacy_json_yaml_preferences_migrate_to_structured_data() {
         "[tools.json_yaml]\nindent = 4\ncompact = true\n",
     )
     .unwrap();
-    let (config, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
+    let config = load_clean(&paths);
     assert_eq!(config.tools.structured_data.indent, 4);
     assert!(config.tools.structured_data.compact);
-    config.save(&paths).unwrap();
+    assert_round_trip(&paths, &config);
     let saved: toml::Table = fs::read_to_string(&paths.config).unwrap().parse().unwrap();
     let tools = saved["tools"].as_table().unwrap();
     assert!(tools.contains_key("structured_data"));
     assert!(!tools.contains_key("json_yaml"));
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert_eq!(loaded, config);
 }
 
 #[test]
 fn regex_and_units_preferences_recover_invalid_values() {
     let (_dir, paths) = fixture();
-    fs::write(
-        &paths.config,
+    let loaded = load_invalid_fields(
+        &paths,
         "[tools.regex]
 case_insensitive = 'yes'
 multi_line = true
@@ -100,10 +113,7 @@ unit = 99
 root_size = '0'
 parent_size = 'abc'
 ",
-    )
-    .unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    );
     assert!(!loaded.tools.regex.case_insensitive);
     assert!(loaded.tools.regex.multi_line);
     assert!(!loaded.tools.regex.dot_newline);
@@ -112,10 +122,7 @@ parent_size = 'abc'
     assert_eq!(loaded.tools.units.unit, 0);
     assert_eq!(loaded.tools.units.root_size, "16");
     assert_eq!(loaded.tools.units.parent_size, "16");
-    loaded.save(&paths).unwrap();
-    let (restored, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert_eq!(restored, loaded);
+    assert_round_trip(&paths, &loaded);
 }
 
 #[test]
@@ -123,8 +130,7 @@ fn config_lives_under_data_and_does_not_migrate_root_file() {
     let (_dir, paths) = fixture();
     let legacy = paths.root.join("config.toml");
     fs::write(&legacy, "locale = 'en-US'\n").unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
+    let loaded = load_clean(&paths);
     assert_eq!(paths.config, paths.data.join("config.toml"));
     assert!(paths.config.is_file());
     assert_eq!(loaded.locale, default_locale());
@@ -134,9 +140,18 @@ fn config_lives_under_data_and_does_not_migrate_root_file() {
 #[test]
 fn invalid_fields_are_localized() {
     let (_dir, paths) = fixture();
-    fs::write(&paths.config, "theme = 'other'\npure_black = false\nlocale = 'en-US'\n[window]\nwidth = 1\nheight = 880\nx = -30\n[sidebar]\npinned = 1\ncollapsed = true\n[tools.structured_data]\nindent = 3\noutput = 9\n[tools.timestamp]\nzone = 'custom'\noffset = '24:00'\n[tools.radix]\nfrom_base = 1\nto_base = 37\n[tools.password]\nlength = 0\ncount = 10001\n[tools.uuid]\nversion = 'v6'\ncount = 0\n[tools.proxy]\nconcurrency = 300\ntimeout_seconds = 0").unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    let loaded = load_invalid_fields(
+        &paths,
+        "theme = 'other'\npure_black = false\nlocale = 'en-US'\n\
+         [window]\nwidth = 1\nheight = 880\nx = -30\n\
+         [sidebar]\npinned = 1\ncollapsed = true\n\
+         [tools.structured_data]\nindent = 3\noutput = 9\n\
+         [tools.timestamp]\nzone = 'custom'\noffset = '24:00'\n\
+         [tools.radix]\nfrom_base = 1\nto_base = 37\n\
+         [tools.password]\nlength = 0\ncount = 10001\n\
+         [tools.uuid]\nversion = 'v6'\ncount = 0\n\
+         [tools.proxy]\nconcurrency = 300\ntimeout_seconds = 0",
+    );
     assert_eq!(loaded.theme, Theme::System);
     assert!(!loaded.pure_black);
     assert_eq!(loaded.locale, "en-US");
@@ -160,8 +175,9 @@ fn invalid_fields_are_localized() {
 fn connections_save_only_refresh_seconds_and_recover_invalid_values() {
     let (_dir, paths) = fixture();
     fs::write(&paths.config, "[tools.proxy]\nconcurrency = 32\n").unwrap();
-    let (mut config, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
+    let mut config = load_clean(&paths);
+    assert_eq!(config.tools.proxy.concurrency, 32);
+    assert_eq!(config.tools.proxy.timeout_seconds, 10);
     assert_eq!(config.tools.connections.refresh_seconds, 2);
     for (index, seconds) in [(0, 0), (1, 1), (2, 2), (3, 5), (4, 10)] {
         config.tools.connections.set_interval_index(index);
@@ -170,49 +186,31 @@ fn connections_save_only_refresh_seconds_and_recover_invalid_values() {
         let connections = saved["tools"]["connections"].as_table().unwrap();
         assert_eq!(connections.len(), 1);
         assert_eq!(connections["refresh_seconds"].as_integer(), Some(seconds));
-        let (loaded, warning) = Config::load(&paths).unwrap();
-        assert!(warning.is_none());
+        let loaded = load_clean(&paths);
         assert_eq!(loaded.tools.connections.interval_index(), index);
         assert_eq!(loaded, config);
     }
     for value in ["3", "-1", "'5'"] {
-        fs::write(
-            &paths.config,
-            format!(
+        let loaded = load_invalid_fields(
+            &paths,
+            &format!(
                 "[tools.proxy]\nconcurrency = 32\n[tools.connections]\nrefresh_seconds = {value}\n"
             ),
-        )
-        .unwrap();
-        let (loaded, warning) = Config::load(&paths).unwrap();
-        assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+        );
         assert_eq!(loaded.tools.connections.refresh_seconds, 2);
         assert_eq!(loaded.tools.proxy.concurrency, 32);
     }
 }
 
 #[test]
-fn proxy_timeout_round_trips_with_custom_seconds() {
-    let (_dir, paths) = fixture();
-    fs::write(&paths.config, "[tools.proxy]\nconcurrency = 32\n").unwrap();
-    let (legacy, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert_eq!(legacy.tools.proxy.concurrency, 32);
-    assert_eq!(legacy.tools.proxy.timeout_seconds, 10);
-
-    let mut config = Config::default();
-    config.tools.proxy.timeout_seconds = 120;
-    config.save(&paths).unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert_eq!(loaded.tools.proxy.timeout_seconds, 120);
-}
-
-#[test]
 fn sixth_batch_invalid_preferences_fall_back_per_field() {
     let (_dir, paths) = fixture();
-    fs::write(&paths.config, "[tools.gzip]\nlevel = 10\nencoding = 'utf16'\nreverse = true\n[tools.strings]\ncategory = 1\noperation = 12\nscope = 3\nignore_case = false\n[tools.lorem]\nkind = 1\ncount = 4\nprefix = true\n").unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    let loaded = load_invalid_fields(
+        &paths,
+        "[tools.gzip]\nlevel = 10\nencoding = 'utf16'\nreverse = true\n\
+         [tools.strings]\ncategory = 1\noperation = 12\nscope = 3\nignore_case = false\n\
+         [tools.lorem]\nkind = 1\ncount = 4\nprefix = true\n",
+    );
     assert_eq!(loaded.tools.gzip.level, 6);
     assert_eq!(loaded.tools.gzip.encoding, TextEncoding::Utf16);
     assert_eq!(loaded.tools.strings.category, 1);
@@ -222,40 +220,25 @@ fn sixth_batch_invalid_preferences_fall_back_per_field() {
     assert_eq!(loaded.tools.lorem.kind, 1);
     assert_eq!(loaded.tools.lorem.count, 5);
     assert!(loaded.tools.lorem.prefix);
-    loaded.save(&paths).unwrap();
+    assert_round_trip(&paths, &loaded);
     let saved: toml::Table = fs::read_to_string(&paths.config).unwrap().parse().unwrap();
     let gzip = saved["tools"]["gzip"].as_table().unwrap();
     assert!(!gzip.contains_key("reverse"));
     assert_eq!(gzip.len(), 2);
-    let (restored, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert_eq!(restored, loaded);
 }
 
 #[test]
 fn subnet_and_qr_preferences_recover_invalid_values() {
     let (_dir, paths) = fixture();
-    fs::write(
-        &paths.config,
-        "[tools.subnet]
-full_groups = 'yes'
-[tools.qr_code]
-level = 9
-scale = 0
-quiet = 17
-",
-    )
-    .unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    let loaded = load_invalid_fields(
+        &paths,
+        "[tools.subnet]\nfull_groups = 'yes'\n[tools.qr_code]\nlevel = 9\nscale = 0\nquiet = 17\n",
+    );
     assert!(!loaded.tools.subnet.full_groups);
     assert_eq!(loaded.tools.qr_code.level, 1);
     assert_eq!(loaded.tools.qr_code.scale, 8);
     assert_eq!(loaded.tools.qr_code.quiet, 4);
-    loaded.save(&paths).unwrap();
-    let (restored, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert_eq!(restored, loaded);
+    assert_round_trip(&paths, &loaded);
 }
 
 #[test]
@@ -277,8 +260,7 @@ passphrase_shown = true
 "#,
     )
     .unwrap();
-    let (mut config, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
+    let mut config = load_clean(&paths);
     assert_eq!(
         config.tools.ssh_key,
         SshKeySettings {
@@ -293,7 +275,7 @@ passphrase_shown = true
         (SshAlgorithm::Rsa, "rsa"),
     ] {
         config.tools.ssh_key.algorithm = algorithm;
-        config.save(&paths).unwrap();
+        assert_round_trip(&paths, &config);
         let text = fs::read_to_string(&paths.config).unwrap();
         assert!(!text.contains("unpersisted"));
         let saved: toml::Table = text.parse().unwrap();
@@ -302,68 +284,25 @@ passphrase_shown = true
         assert_eq!(ssh["algorithm"].as_str(), Some(name));
         assert_eq!(ssh["curve"].as_integer(), Some(2));
         assert_eq!(ssh["bits"].as_integer(), Some(4096));
-        let (loaded, warning) = Config::load(&paths).unwrap();
-        assert!(warning.is_none());
-        assert_eq!(loaded, config);
     }
 }
 
 #[test]
 fn ssh_preferences_recover_only_the_invalid_fields() {
     let (_dir, paths) = fixture();
-    for (fields, algorithm, curve, bits) in [
-        (
-            "algorithm = 'other'\ncurve = 2\nbits = 4096",
-            SshAlgorithm::Ed25519,
-            2,
-            4096,
-        ),
-        (
-            "algorithm = 'rsa'\ncurve = 3\nbits = 2048",
-            SshAlgorithm::Rsa,
-            0,
-            2048,
-        ),
-        (
-            "algorithm = 'ecdsa'\ncurve = 1\nbits = 1024",
-            SshAlgorithm::Ecdsa,
-            1,
-            3072,
-        ),
-        (
-            "algorithm = 'rsa'\ncurve = 'bad'\nbits = 4096",
-            SshAlgorithm::Rsa,
-            0,
-            4096,
-        ),
-        (
-            "algorithm = 2\ncurve = 1\nbits = 'bad'",
-            SshAlgorithm::Ed25519,
-            1,
-            3072,
-        ),
-        (
-            "algorithm = 'ecdsa'\ncurve = -1\nbits = -2048",
-            SshAlgorithm::Ecdsa,
-            0,
-            3072,
-        ),
+    for (name, curve, bits, expected) in [
+        ("'other'", "2", "4096", (SshAlgorithm::Ed25519, 2, 4096)),
+        ("'rsa'", "3", "2048", (SshAlgorithm::Rsa, 0, 2048)),
+        ("'ecdsa'", "1", "1024", (SshAlgorithm::Ecdsa, 1, 3072)),
+        ("'rsa'", "'bad'", "4096", (SshAlgorithm::Rsa, 0, 4096)),
+        ("2", "1", "'bad'", (SshAlgorithm::Ed25519, 1, 3072)),
+        ("'ecdsa'", "-1", "-2048", (SshAlgorithm::Ecdsa, 0, 3072)),
     ] {
-        fs::write(&paths.config, format!("[tools.ssh_key]\n{fields}\n")).unwrap();
-        let (loaded, warning) = Config::load(&paths).unwrap();
-        assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
-        assert_eq!(
-            loaded.tools.ssh_key,
-            SshKeySettings {
-                algorithm,
-                curve,
-                bits
-            }
-        );
-        loaded.save(&paths).unwrap();
-        let (restored, warning) = Config::load(&paths).unwrap();
-        assert!(warning.is_none());
-        assert_eq!(restored, loaded);
+        let text = format!("[tools.ssh_key]\nalgorithm = {name}\ncurve = {curve}\nbits = {bits}\n");
+        let loaded = load_invalid_fields(&paths, &text);
+        let ssh = &loaded.tools.ssh_key;
+        assert_eq!((ssh.algorithm, ssh.curve, ssh.bits), expected, "{text}");
+        assert_round_trip(&paths, &loaded);
     }
 }
 
@@ -371,8 +310,7 @@ fn ssh_preferences_recover_only_the_invalid_fields() {
 fn configs_without_ssh_preferences_keep_existing_tools_and_ssh_defaults() {
     let (_dir, paths) = fixture();
     fs::write(&paths.config, "[tools.gzip]\nlevel = 9\n").unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
+    let loaded = load_clean(&paths);
     assert_eq!(loaded.tools.gzip.level, 9);
     assert_eq!(loaded.tools.ssh_key, ToolPreferences::default().ssh_key);
 }
@@ -380,8 +318,8 @@ fn configs_without_ssh_preferences_keep_existing_tools_and_ssh_defaults() {
 #[test]
 fn invalid_image_options_only_reset_the_affected_fields() {
     let (_dir, paths) = fixture();
-    fs::write(
-        &paths.config,
+    let loaded = load_invalid_fields(
+        &paths,
         r#"[tools.image_compress]
 quality = 0
 compression = 2
@@ -398,10 +336,7 @@ background = 2
 keep_ratio = false
 ico_sizes = [0, 257]
 "#,
-    )
-    .unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    );
     let compress = loaded.tools.image_compress;
     assert_eq!(compress.quality, 80);
     assert_eq!(compress.compression, 2);
@@ -514,23 +449,12 @@ fn resetting_or_saving_cannot_overwrite_newer_schema() {
 }
 
 #[test]
-fn hotkeys_round_trip_and_recover_invalid_values() {
+fn invalid_hotkeys_preserve_other_preferences() {
     let (_dir, paths) = fixture();
-    let (mut config, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert!(config.hotkeys.color_picker.is_empty());
-    config.hotkeys.color_picker = "Ctrl+Shift+C".into();
-    config.save(&paths).unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(warning.is_none());
-    assert_eq!(loaded.hotkeys, config.hotkeys);
-    fs::write(
-        &paths.config,
+    let loaded = load_invalid_fields(
+        &paths,
         "theme = 'dark'\n[hotkeys]\ncolor_picker = 'A'\nocr = 'shift+ctrl+f9'\n",
-    )
-    .unwrap();
-    let (loaded, warning) = Config::load(&paths).unwrap();
-    assert!(matches!(warning, Some(ConfigWarning::InvalidFields)));
+    );
     assert_eq!(loaded.theme, Theme::Dark);
     assert!(loaded.hotkeys.color_picker.is_empty());
 }
