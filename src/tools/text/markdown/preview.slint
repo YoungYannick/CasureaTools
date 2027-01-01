@@ -40,6 +40,9 @@ export component PreviewBlock inherits Rectangle {
     private property <bool> editing;
     private property <string> draft: root.block.raw;
     private property <bool> context-pass: true;
+    private property <bool> click-pending: false;
+    private property <bool> link-hit: false;
+    private property <bool> text-selected: false;
     private property <bool> edit-pending;
     private property <bool> menu-open: menu.is-open;
     private property <bool> popup-open: false;
@@ -262,9 +265,12 @@ export component PreviewBlock inherits Rectangle {
     changed revision => {
         if root.editing { root.cancel-edit(); }
         if root.popup-open { root.close-menu-now(); }
+        root.click-pending = false;
+        root.link-hit = false;
     }
     changed block => {
         if !root.editing { root.draft = root.block.raw; }
+        root.text-selected = false;
     }
     changed menu-open => {
         if !root.menu-open {
@@ -323,16 +329,20 @@ export component PreviewBlock inherits Rectangle {
         height: 1px;
         background: Theme.outline;
     }
-    if root.block.kind == 1: heading := InlineText {
+    if root.block.kind == 0 || root.block.kind == 1 || root.block.kind == 3 || root.block.kind == 4: text-view := InlineText {
         x: root.text-x;
         y: root.group-top;
         width: max(1px, parent.width - self.x);
         text: root.block.styled;
-        default-color: Theme.ink;
-        default-font-size: root.heading-size;
+        default-color: root.block.kind == 1 ? Theme.ink : Theme.body;
+        default-font-size: root.block.kind == 1 ? root.heading-size : Theme.type-body;
         horizontal-alignment: root.block.align == 1 ? center
             : root.block.align == 2 ? right : left;
-        link-clicked(url) => { MarkdownTool.follow-link(url); }
+        changed has-selection => { root.text-selected = self.has-selection; }
+        link-clicked(url) => {
+            root.link-hit = true;
+            MarkdownTool.follow-link(url);
+        }
     }
     for depth in root.block.quote: Rectangle {
         visible: !root.block.grouped;
@@ -349,17 +359,6 @@ export component PreviewBlock inherits Rectangle {
         color: Theme.body;
         font-size: Theme.type-body;
         vertical-alignment: top;
-    }
-    if root.block.kind == 0 || root.block.kind == 3 || root.block.kind == 4: body := InlineText {
-        x: root.text-x;
-        y: root.group-top;
-        width: parent.width - self.x;
-        text: root.block.styled;
-        default-color: Theme.body;
-        default-font-size: Theme.type-body;
-        horizontal-alignment: root.block.align == 1 ? center
-            : root.block.align == 2 ? right : left;
-        link-clicked(url) => { MarkdownTool.follow-link(url); }
     }
     if root.block.kind == 2: MarkdownCode {
         block: root.block;
@@ -643,7 +642,7 @@ export component PreviewBlock inherits Rectangle {
         enabled: MarkdownTool.view != 1 && root.context-pass && !root.editing;
         width: parent.width;
         height: root.block-height;
-        // 左键按下时让位给文本以保留选择与链接点击，禁用后的取消事件再恢复感应区
+        // 左键按下时让位给文本以保留选择与链接点击，释放后的移动或抬起再决定是否进入编辑
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 if event.button == PointerEventButton.right {
@@ -654,10 +653,19 @@ export component PreviewBlock inherits Rectangle {
                         -1
                     );
                 } else {
+                    root.click-pending = true;
+                    root.link-hit = false;
                     root.context-pass = false;
                 }
             } else if event.kind == PointerEventKind.cancel {
                 root.context-pass = true;
+            } else if root.click-pending
+                && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.move) {
+                root.click-pending = false;
+                if !root.link-hit && !root.text-selected {
+                    root.begin-edit(false);
+                }
+                root.link-hit = false;
             }
         }
     }

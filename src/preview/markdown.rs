@@ -266,6 +266,28 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         "表格单元格内的文档链接应保留点击导航"
     );
 
+    let mixed_table = "| 正文 [跳转](#目标) | B |\n| --- | --- |\n| x | y |\n\n## 目标\n";
+    set_markdown_preview(app, jobs, mixed_table, 2);
+    type_into(app, 292., 126., "Edited");
+    control(app, Key::Return);
+    settle(jobs);
+    assert!(
+        state.get_text().contains("| Edited | B |"),
+        "含链接表格单元格的普通文字应支持左键直接编辑，当前正文：{}",
+        state.get_text()
+    );
+
+    let padded_table = "| [跳转](#目标) 尾 | B |\n| --- | --- |\n| x | y |\n\n## 目标\n";
+    set_markdown_preview(app, jobs, padded_table, 2);
+    type_into(app, 600., 126., "Edited");
+    control(app, Key::Return);
+    settle(jobs);
+    assert!(
+        state.get_text().contains("| Edited | B |"),
+        "含链接表格单元格的空白区域应支持左键直接编辑，当前正文：{}",
+        state.get_text()
+    );
+
     let table_actions = [
         (0, "|  | A | B |\n| --- | --- | --- |\n|  | x | y |\n"),
         (1, "| A |  | B |\n| --- | --- | --- |\n| x |  | y |\n"),
@@ -353,6 +375,25 @@ pub(super) fn markdown_preview_editing(app: &AppWindow, jobs: &crate::tools::Job
         state.get_target_anchor().as_str(),
         "目标",
         "预览文本链接应保留左键导航"
+    );
+
+    set_markdown_preview(app, jobs, "正文 [跳转](#目标)\n\n## 目标\n", 2);
+    state.set_target_anchor("".into());
+    click(app, 315., 122.);
+    assert_eq!(
+        state.get_target_anchor().as_str(),
+        "目标",
+        "含链接段落的链接文字应保留左键导航"
+    );
+
+    set_markdown_preview(app, jobs, "正文 [链接](https://example.org)\n", 2);
+    type_into(app, 285., 122., "Edited");
+    control(app, Key::Return);
+    settle(jobs);
+    assert!(
+        state.get_text().contains("Edited"),
+        "含链接段落的普通文字应支持左键直接编辑，当前正文：{}",
+        state.get_text()
     );
 
     set_markdown_preview(app, jobs, "- [ ] 任务\n", 2);

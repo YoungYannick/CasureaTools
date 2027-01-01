@@ -18,8 +18,15 @@ export component MarkdownTableCellView inherits Rectangle {
     );
     private property <string> draft: root.cell.raw;
     private property <bool> editing;
+    private property <bool> cell-pass: true;
+    private property <bool> click-pending: false;
+    private property <bool> link-hit: false;
     private property <int> revision: MarkdownTool.revision;
-    changed revision => { if root.editing { root.cancel(); } }
+    changed revision => {
+        if root.editing { root.cancel(); }
+        root.click-pending = false;
+        root.link-hit = false;
+    }
     callback edit(int, int, string);
     callback context-menu(length, length, int, int);
     changed cell => {
@@ -49,7 +56,10 @@ export component MarkdownTableCellView inherits Rectangle {
         default-font-size: Theme.type-body;
         horizontal-alignment: root.cell.alignment == 1 ? center
             : root.cell.alignment == 2 ? right : left;
-        link-clicked(url) => { MarkdownTool.follow-link(url); }
+        link-clicked(url) => {
+            root.link-hit = true;
+            MarkdownTool.follow-link(url);
+        }
     }
     measure := Text {
         visible: false;
@@ -69,25 +79,41 @@ export component MarkdownTableCellView inherits Rectangle {
         image-fit: contain;
     }
     area := TouchArea {
-        enabled: !root.editing;
+        enabled: !root.editing && root.cell-pass;
         mouse-cursor: root.cell.link != "" ? pointer : text;
         clicked => {
-            if root.cell.link != "" {
+            if !MarkdownTool.preview-current { return; }
+            if (root.cell.has-image || root.cell.image-blocked) && root.cell.link != "" {
                 MarkdownTool.follow-link(root.cell.link);
-            } else {
-                if !MarkdownTool.preview-current { return; }
-                root.editing = true;
-                input.focus();
+                return;
             }
+            root.editing = true;
+            input.focus();
         }
         pointer-event(event) => {
-            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
-                root.context-menu(
-                    self.absolute-position.x + self.mouse-x,
-                    self.absolute-position.y + self.mouse-y,
-                    root.row-index,
-                    root.column
-                );
+            if event.kind == PointerEventKind.down {
+                if event.button == PointerEventButton.right {
+                    root.context-menu(
+                        self.absolute-position.x + self.mouse-x,
+                        self.absolute-position.y + self.mouse-y,
+                        root.row-index,
+                        root.column
+                    );
+                } else if root.cell.link != "" && !root.cell.has-image && !root.cell.image-blocked {
+                    root.click-pending = true;
+                    root.link-hit = false;
+                    root.cell-pass = false;
+                }
+            } else if event.kind == PointerEventKind.cancel {
+                root.cell-pass = true;
+            } else if root.click-pending
+                && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.move) {
+                root.click-pending = false;
+                if !root.link-hit && !display.has-selection && MarkdownTool.preview-current {
+                    root.editing = true;
+                    input.focus();
+                }
+                root.link-hit = false;
             }
         }
     }
