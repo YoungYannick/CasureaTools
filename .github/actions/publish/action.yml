@@ -1,5 +1,5 @@
-name: 校验并发布 Windows x64
-description: 只发布同一候选的两个便携包、清单和校验文件
+name: 校验并发布 Windows 便携包
+description: 只发布同一候选的 x64 与 ARM64 静态、动态便携包、总清单和总校验文件
 inputs:
   attempt:
     description: 生成产物的运行尝试序号
@@ -13,7 +13,11 @@ runs:
     - uses: actions/download-artifact@v8
       with:
         name: windows-x64-${{ github.run_id }}-${{ inputs.attempt }}
-        path: ${{ runner.temp }}/candidate
+        path: ${{ runner.temp }}/candidate/x64
+    - uses: actions/download-artifact@v8
+      with:
+        name: windows-arm64-${{ github.run_id }}-${{ inputs.attempt }}
+        path: ${{ runner.temp }}/candidate/arm64
     - uses: actions/github-script@v9
       env:
         BUILD_ATTEMPT: ${{ inputs.attempt }}

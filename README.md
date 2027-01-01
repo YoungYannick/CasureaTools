@@ -16,7 +16,7 @@
 
 ### 下载
 
-在 [Releases](https://github.com/YoungYannick/CasureaTools/releases/latest) 下载最新版
+在 [Releases](https://github.com/YoungYannick/CasureaTools/releases/latest) 下载最新版，按系统架构选择 `windows-x64` 或 `windows-arm64` 的静态或动态便携包
 
 ## 使用说明
 
@@ -80,7 +80,7 @@ home = "Accueil"
 
 ## 本地开发
 
-在 Windows x64 上安装 [Rust MSVC 工具链及组件](rust-toolchain.toml)、Visual Studio C++ x64 构建工具和 Windows SDK
+在 Windows x64 或 Windows ARM64 上安装 [Rust MSVC 工具链及组件](rust-toolchain.toml)、对应架构的 Visual Studio C++ 构建工具和 Windows SDK
 
 | 任务 | 在仓库根目录执行 |
 | --- | --- |
@@ -95,11 +95,15 @@ home = "Accueil"
 | 生成首页三主题宣传图 | `cargo test promotion -- --ignored` |
 | OpenSSH 兼容性测试（需 `ssh-keygen`） | `cargo test --locked independent_openssh -- --ignored --nocapture` |
 | 模拟发布（需 Node.js） | `node --test .github/actions/publish/publish.test.cjs` |
-| 构建并校验开发包 | `cargo run --locked --no-default-features --bin package -- local` |
-| 构建并校验正式包 | `cargo run --locked --no-default-features --bin package -- release 2026.12.14.1` |
+| 构建并校验开发包（默认全部架构） | `cargo run --locked --no-default-features --bin package -- local` |
+| 仅构建并校验 x64 开发包 | `cargo run --locked --no-default-features --bin package -- local --arch x64` |
+| 仅构建并校验 ARM64 开发包 | `cargo run --locked --no-default-features --bin package -- local --arch arm64` |
+| 构建并校验正式包（默认全部架构） | `cargo run --locked --no-default-features --bin package -- release 2026.12.14.1` |
+| 仅构建并校验 x64 正式包 | `cargo run --locked --no-default-features --bin package -- release 2026.12.14.1 --arch x64` |
 
 - **截图**：默认只在内存中检查画面，完整测试和离屏测试均可加 `-F png` 保存全部截图到 `target/preview/`，`--all-features` 也会开启截图
-- **打包**：静态和动态便携包校验通过后写入 `dist/`，正式包的示例标签按 `年.月.日.序号` 替换
+- **打包**：`--arch` 接受 `x64` 或 `arm64`，省略时构建全部架构；每个架构生成静态和动态便携包，自检通过后写入 `dist/x64/` 或 `dist/arm64/`
+- **发布**：正式包标签按 `年.月.日.序号` 替换，两个架构的四个包聚合为总清单和总校验和
 
 ## 项目结构
 
@@ -125,7 +129,7 @@ home = "Accueil"
 CasureaTools/
 ├── .github/
 │   ├── actions/
-│   │   ├── build/action.yml        Windows 检查、缓存与便携包构建
+│   │   ├── build/action.yml        Windows 检查、缓存与分架构便携包构建
 │   │   └── publish/
 │   │       ├── action.yml          发布入口
 │   │       ├── publish.cjs         校验产物并发布正式版本

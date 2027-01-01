@@ -1,5 +1,5 @@
-name: 构建 Windows x64
-description: 按任务运行检查或构建两种便携包并自检
+name: 构建 Windows 便携包
+description: 按任务运行检查或构建指定架构的静态和动态便携包并自检
 inputs:
   task:
     description: checks 运行检查，package 构建便携包
@@ -7,6 +7,9 @@ inputs:
   channel:
     description: local 构建开发包，release 构建正式标签包
     default: release
+  arch:
+    description: x64 或 arm64，需与运行器原生架构一致
+    default: x64
 outputs:
   attempt:
     description: 生成本组产物的运行尝试序号
@@ -22,9 +25,15 @@ runs:
       env:
         BUILD_TASK: ${{ inputs.task }}
         BUILD_CHANNEL: ${{ inputs.channel }}
+        BUILD_ARCH: ${{ inputs.arch }}
       run: |
         if ($env:BUILD_TASK -notin @('checks', 'package')) { throw '未知构建任务' }
         if ($env:BUILD_CHANNEL -notin @('local', 'release')) { throw '未知构建渠道' }
+        if ($env:BUILD_ARCH -notin @('x64', 'arm64')) { throw '未知构建架构' }
+        if ($env:BUILD_TASK -eq 'package') {
+          $expected = if ($env:BUILD_ARCH -eq 'arm64') { 'ARM64' } else { 'X64' }
+          if ($env:RUNNER_ARCH -ne $expected) { throw '便携包构建架构与运行器架构不一致' }
+        }
     - name: 锁定 Rust 工具链
       shell: pwsh
       run: |
@@ -34,8 +43,8 @@ runs:
     - name: 缓存 Cargo 依赖与编译产物
       uses: Swatinem/rust-cache@v2
       with:
-        shared-key: windows-2025-${{ inputs.task }}
-        # 同时覆盖检查产物和 target/portable 中的共享 Release 依赖
+        shared-key: windows-${{ inputs.arch }}-${{ inputs.task }}
+        # 同时覆盖检查产物和 target/<arch>/portable 中的共享 Release 依赖
         workspaces: . -> target
         cache-targets: true
         cache-workspace-crates: false
@@ -63,6 +72,7 @@ runs:
       shell: pwsh
       env:
         BUILD_CHANNEL: ${{ inputs.channel }}
+        BUILD_ARCH: ${{ inputs.arch }}
         APP_COMMIT: ${{ github.sha }}
         APP_REF: ${{ github.ref }}
         APP_RUN_ID: ${{ github.run_id }}
@@ -71,23 +81,41 @@ runs:
       run: |
         $PSNativeCommandUseErrorActionPreference = $true
         if ($env:BUILD_CHANNEL -eq 'release') {
-          cargo run --locked --no-default-features --bin package -- release $env:GITHUB_REF_NAME
+          cargo run --locked --no-default-features --bin package -- release $env:GITHUB_REF_NAME --arch $env:BUILD_ARCH
           $version = $env:GITHUB_REF_NAME -replace '^[vV]', ''
         } else {
-          cargo run --locked --no-default-features --bin package -- local
+          cargo run --locked --no-default-features --bin package -- local --arch $env:BUILD_ARCH
           $version = 'local'
         }
+        $dir = Join-Path 'dist' $env:BUILD_ARCH
+        $manifest = Get-Content -Raw -LiteralPath (Join-Path $dir 'manifest.json') | ConvertFrom-Json
+        $names = @(
+          "CasureaTools-${version}-windows-$($env:BUILD_ARCH)-static-portable.zip",
+          "CasureaTools-${version}-windows-$($env:BUILD_ARCH)-dynamic-portable.zip",
+          'manifest.json',
+          'SHA256SUMS'
+        )
+        $hashes = [ordered]@{}
+        foreach ($name in $names) {
+          $path = Join-Path $dir $name
+          if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "缺少产物 $path" }
+          $hashes[$name] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+        $digest = [ordered]@{ arch = $env:BUILD_ARCH; version = $manifest.version; files = $hashes }
+        $json = $digest | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText((Join-Path $dir 'digest.json'), $json, [Text.UTF8Encoding]::new($false))
         "version=$version" >> $env:GITHUB_OUTPUT
         "attempt=$env:APP_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
         "built_at=$([DateTime]::UtcNow.ToString('u'))" >> $env:GITHUB_OUTPUT
     - uses: actions/upload-artifact@v7
       if: inputs.task == 'package'
       with:
-        name: windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
+        name: windows-${{ inputs.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
         path: |
-          dist/CasureaTools-${{ steps.pack.outputs.version }}-windows-x64-static-portable.zip
-          dist/CasureaTools-${{ steps.pack.outputs.version }}-windows-x64-dynamic-portable.zip
-          dist/manifest.json
-          dist/SHA256SUMS
+          dist/${{ inputs.arch }}/CasureaTools-${{ steps.pack.outputs.version }}-windows-${{ inputs.arch }}-static-portable.zip
+          dist/${{ inputs.arch }}/CasureaTools-${{ steps.pack.outputs.version }}-windows-${{ inputs.arch }}-dynamic-portable.zip
+          dist/${{ inputs.arch }}/manifest.json
+          dist/${{ inputs.arch }}/SHA256SUMS
+          dist/${{ inputs.arch }}/digest.json
         if-no-files-found: error
         compression-level: 0

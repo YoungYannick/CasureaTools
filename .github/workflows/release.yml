@@ -23,10 +23,19 @@ jobs:
       - uses: ./.github/actions/build
         with:
           task: checks
+          arch: x64
 
   build:
     if: github.event.deleted != true
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
     env:
       CARGO_INCREMENTAL: '0'
     outputs:
@@ -41,6 +50,7 @@ jobs:
         id: build
         with:
           task: package
+          arch: ${{ matrix.arch }}
 
   publish:
     needs: [checks, build]

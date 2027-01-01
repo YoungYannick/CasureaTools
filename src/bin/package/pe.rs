@@ -3,9 +3,11 @@
 use std::{collections::BTreeSet, io};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub const MACHINE_X64: u16 = 0x8664;
+pub const MACHINE_ARM64: u16 = 0xAA64;
 
-fn invalid(message: &'static str) -> Box<dyn std::error::Error> {
-    io::Error::new(io::ErrorKind::InvalidData, message).into()
+fn invalid(message: impl Into<String>) -> Box<dyn std::error::Error> {
+    io::Error::new(io::ErrorKind::InvalidData, message.into()).into()
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
@@ -213,7 +215,7 @@ impl Image<'_> {
     }
 }
 
-fn read_image(bytes: &[u8]) -> Result<(Image<'_>, u16)> {
+fn read_image(bytes: &[u8]) -> Result<(Image<'_>, u16, u16)> {
     let pe = u32_at(bytes, 0x3c).ok_or_else(|| invalid("PE DOS 头无效"))? as usize;
     if bytes.get(..2) != Some(b"MZ") || bytes.get(pe..pe + 4) != Some(b"PE\0\0") {
         return Err(invalid("不是有效的 PE 文件"));
@@ -223,7 +225,7 @@ fn read_image(bytes: &[u8]) -> Result<(Image<'_>, u16)> {
     let optional_size = u16_at(bytes, pe + 20).ok_or_else(|| invalid("PE 文件头损坏"))? as usize;
     let optional = pe.checked_add(24).ok_or_else(|| invalid("PE 偏移溢出"))?;
     if u16_at(bytes, optional) != Some(0x20b) || optional_size < 112 {
-        return Err(invalid("只支持 PE32+ x64 程序"));
+        return Err(invalid("只支持 PE32+ 程序"));
     }
     let subsystem = u16_at(bytes, optional + 68).ok_or_else(|| invalid("PE 可选头损坏"))?;
     let directory_count =
@@ -258,11 +260,8 @@ fn read_image(bytes: &[u8]) -> Result<(Image<'_>, u16)> {
             headers_size: u32_at(bytes, optional + 60).ok_or_else(|| invalid("PE 可选头损坏"))?,
             directories,
         },
-        if machine == 0x8664 && u16_at(bytes, optional) == Some(0x20b) {
-            subsystem
-        } else {
-            0
-        },
+        machine,
+        subsystem,
     ))
 }
 
@@ -275,17 +274,19 @@ fn runtime_dll(name: &str) -> bool {
         || name.starts_with("api-ms-win-crt-")
 }
 
-/// 检查 PE x64/GUI、版本资源和 CRT 形式，返回导入表中的 DLL 名称
-pub fn inspect(exe: &[u8], version: &str, is_static: bool) -> Result<Vec<String>> {
-    let pe = u32_at(exe, 0x3c).ok_or_else(|| invalid("PE DOS 头无效"))? as usize;
-    if u16_at(
-        exe,
-        pe.checked_add(4).ok_or_else(|| invalid("PE 偏移溢出"))?,
-    ) != Some(0x8664)
-    {
-        return Err(invalid("程序必须是 x64 PE"));
+/// 检查 PE 架构/GUI、版本资源和 CRT 形式，返回导入表中的 DLL 名称
+pub fn inspect(
+    exe: &[u8],
+    version: &str,
+    is_static: bool,
+    expected_machine: u16,
+) -> Result<Vec<String>> {
+    let (image, machine, subsystem) = read_image(exe)?;
+    if machine != expected_machine {
+        return Err(invalid(format!(
+            "程序 PE machine 与预期架构不符（期望 0x{expected_machine:04X}，实际 0x{machine:04X}），请确认构建目标与 --arch 一致"
+        )));
     }
-    let (image, subsystem) = read_image(exe)?;
     if subsystem != 2 {
         return Err(invalid("程序必须使用 Windows GUI 子系统"));
     }
@@ -331,12 +332,12 @@ mod tests {
         bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
 
-    fn sample(subsystem: u16, dll: &str) -> Vec<u8> {
+    fn sample(machine: u16, subsystem: u16, dll: &str) -> Vec<u8> {
         let mut bytes = vec![0; 0x600];
         bytes[..2].copy_from_slice(b"MZ");
         put32(&mut bytes, 0x3c, 0x80);
         bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
-        put16(&mut bytes, 0x84, 0x8664);
+        put16(&mut bytes, 0x84, machine);
         put16(&mut bytes, 0x86, 1);
         put16(&mut bytes, 0x94, 240);
         let optional = 0x98;
@@ -379,18 +380,84 @@ mod tests {
     }
 
     #[test]
-    fn validates_x64_gui_version_and_static_or_dynamic_crt() {
-        assert_eq!(
-            inspect(&sample(2, "KERNEL32.dll"), "0.0.1-dev", true).unwrap(),
-            ["KERNEL32.dll"]
+    fn validates_x64_and_arm64_gui_version_and_static_or_dynamic_crt() {
+        for (machine, label) in [(MACHINE_X64, "x64"), (MACHINE_ARM64, "ARM64")] {
+            assert_eq!(
+                inspect(
+                    &sample(machine, 2, "KERNEL32.dll"),
+                    "0.0.1-dev",
+                    true,
+                    machine
+                )
+                .unwrap(),
+                ["KERNEL32.dll"]
+            );
+            assert_eq!(
+                inspect(
+                    &sample(machine, 2, "VCRUNTIME140.dll"),
+                    "0.0.1-dev",
+                    false,
+                    machine
+                )
+                .unwrap(),
+                ["VCRUNTIME140.dll"]
+            );
+            assert!(
+                inspect(
+                    &sample(machine, 3, "KERNEL32.dll"),
+                    "0.0.1-dev",
+                    true,
+                    machine
+                )
+                .is_err(),
+                "{label} 非 GUI 子系统应拒绝"
+            );
+            assert!(
+                inspect(&sample(machine, 2, "KERNEL32.dll"), "0.0.2", true, machine).is_err(),
+                "{label} 版本不符应拒绝"
+            );
+            assert!(
+                inspect(
+                    &sample(machine, 2, "VCRUNTIME140.dll"),
+                    "0.0.1-dev",
+                    true,
+                    machine
+                )
+                .is_err(),
+                "{label} 静态包导入动态运行库应拒绝"
+            );
+            assert!(
+                inspect(
+                    &sample(machine, 2, "KERNEL32.dll"),
+                    "0.0.1-dev",
+                    false,
+                    machine
+                )
+                .is_err(),
+                "{label} 动态包缺少运行库应拒绝"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_x64_and_arm64_machine_mismatch() {
+        assert!(
+            inspect(
+                &sample(MACHINE_X64, 2, "KERNEL32.dll"),
+                "0.0.1-dev",
+                true,
+                MACHINE_ARM64
+            )
+            .is_err()
         );
-        assert_eq!(
-            inspect(&sample(2, "VCRUNTIME140.dll"), "0.0.1-dev", false).unwrap(),
-            ["VCRUNTIME140.dll"]
+        assert!(
+            inspect(
+                &sample(MACHINE_ARM64, 2, "KERNEL32.dll"),
+                "0.0.1-dev",
+                true,
+                MACHINE_X64
+            )
+            .is_err()
         );
-        assert!(inspect(&sample(3, "KERNEL32.dll"), "0.0.1-dev", true).is_err());
-        assert!(inspect(&sample(2, "KERNEL32.dll"), "0.0.2", true).is_err());
-        assert!(inspect(&sample(2, "VCRUNTIME140.dll"), "0.0.1-dev", true).is_err());
-        assert!(inspect(&sample(2, "KERNEL32.dll"), "0.0.1-dev", false).is_err());
     }
 }
