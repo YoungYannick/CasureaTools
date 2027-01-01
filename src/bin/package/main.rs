@@ -62,6 +62,14 @@ impl Arch {
         }
     }
 
+    fn omit_default_lib(self) -> &'static str {
+        // ARM64 下 ring 改用 clang，MSVC 的 /Zl 在 clang 中对应 -fms-omit-default-lib
+        match self {
+            Self::X64 => "/Zl",
+            Self::Arm64 => "-fms-omit-default-lib",
+        }
+    }
+
     fn package_key(self) -> &'static str {
         match self {
             Self::X64 => "windows-x64",
@@ -256,7 +264,8 @@ impl Build {
         // 避免 ring 的 C 目标文件指定默认 MSVCRT，由两个 EXE 分别选择运行库
         let cflags = format!("CFLAGS_{}", arch.target());
         let mut flags = env::var_os(&cflags).unwrap_or_default();
-        flags.push(" /Zl");
+        flags.push(" ");
+        flags.push(arch.omit_default_lib());
         let status = Command::new(cargo)
             .args([
                 "rustc",
@@ -694,5 +703,7 @@ mod tests {
         assert_eq!(Arch::Arm64.machine(), 0xAA64);
         assert_eq!(Arch::X64.package_key(), "windows-x64");
         assert_eq!(Arch::Arm64.package_key(), "windows-arm64");
+        assert_eq!(Arch::X64.omit_default_lib(), "/Zl");
+        assert_eq!(Arch::Arm64.omit_default_lib(), "-fms-omit-default-lib");
     }
 }
