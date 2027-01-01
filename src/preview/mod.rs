@@ -18,6 +18,7 @@ mod lifecycle;
 mod markdown;
 mod motion;
 mod network;
+mod promotion;
 mod qr_code;
 mod radix;
 mod regex;
@@ -231,10 +232,8 @@ fn render_initial_pages_and_responsive_states_inner() {
     strings::check(&app, &jobs);
     snapshot(&app, "home-loading");
     frame(&app, "home-loading-pulse", 650);
-    app.set_machine("Casurea Tools 预览主机".into());
-    app.set_os_name("Windows 11 Enterprise LTSC 24H2 (64 位)".into());
     app.set_rows(rows);
-    app.set_busy(false);
+    home_ready(&app);
     snapshot(&app, "home-black");
     app.on_refresh({
         let weak = app.as_weak();

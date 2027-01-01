@@ -248,6 +248,12 @@ pub(super) fn app() -> AppWindow {
     app
 }
 
+pub(super) fn home_ready(app: &AppWindow) {
+    app.set_machine("Casurea Tools 预览主机".into());
+    app.set_os_name("Windows 11 Enterprise LTSC 24H2 (64 位)".into());
+    app.set_busy(false);
+}
+
 pub(super) fn advance(ms: u64) {
     slint::platform::update_timers_and_animations();
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));

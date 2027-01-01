@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/icons/app.ico" alt="Casurea Tools Preview">
+<img src="./assets/icons/app.ico" alt="CasureaTools LOGO">
 
 # Casurea Tools
 
@@ -8,9 +8,9 @@
 
 [快速开始](#快速开始) · [使用说明](#使用说明) · [本地开发](#本地开发) · [项目结构](#项目结构) · [许可](#许可)
 
-</div>
+<img src="./preview.png" alt="CasureaTools Preview">
 
-![preview](./preview/home-black.png)
+</div>
 
 ## 快速开始
 
@@ -92,6 +92,7 @@ home = "Accueil"
 | 完整测试（含离屏交互和启动自检） | `cargo test --locked` |
 | 仅测试离屏界面 | `cargo test --locked preview::` |
 | 测试离屏界面并保存全量截图 | `cargo test --locked -F png preview::` |
+| 生成首页三主题宣传图 | `cargo test promotion -- --ignored` |
 | OpenSSH 兼容性测试（需 `ssh-keygen`） | `cargo test --locked independent_openssh -- --ignored --nocapture` |
 | 模拟发布（需 Node.js） | `node --test .github/actions/publish/publish.test.cjs` |
 | 构建并校验开发包 | `cargo run --locked --no-default-features --bin package -- local` |
@@ -481,6 +482,7 @@ CasureaTools/
 │   │   ├── motion.rs               侧栏指示条、勾选框、占位文字、查找栏与托盘悬停过渡检查
 │   │   ├── mod.rs                  离屏测试入口与主流程
 │   │   ├── network.rs              网络工具页面和结果列表交互检查
+│   │   ├── promotion.rs            宣传图生成
 │   │   ├── qr_code.rs              二维码生成、导出、识别与布局检查
 │   │   ├── radix.rs                进制转换交互与复制检查
 │   │   ├── regex.rs                正则匹配、标志、错误与布局检查
