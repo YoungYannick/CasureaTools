@@ -3,6 +3,7 @@ mod chipset;
 mod devices;
 pub(crate) mod file_access;
 mod firmware;
+pub(crate) mod fonts;
 mod graphics;
 pub(crate) mod hotkey;
 pub(crate) mod network;

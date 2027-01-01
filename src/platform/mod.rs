@@ -104,7 +104,12 @@ pub(crate) use windows::capture::{
     foreground_window, restore_foreground,
 };
 #[cfg(windows)]
+pub(crate) use windows::fonts::install as install_fonts;
+#[cfg(windows)]
 pub(crate) use windows::hotkey::Hotkeys;
+
+#[cfg(not(windows))]
+pub(crate) fn install_fonts(_: &crate::services::log::Logger) {}
 
 pub(crate) use file_access::DirectoryEntry;
 #[cfg(not(windows))]

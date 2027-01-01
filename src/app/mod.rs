@@ -120,6 +120,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let paths = Paths::discover()?;
     let logger = Logger::new(paths.clone(), LogLevel::Info);
     install_panic_hook(&logger);
+    crate::platform::install_fonts(&logger);
     if std::env::args().any(|arg| arg == "--self-check") {
         let result = self_check(&paths, &logger);
         let (level, event) = if result.is_ok() {
