@@ -108,123 +108,115 @@ pub(in super::super) fn directory_page(
             escape(text.get("share.web_upload_cancel"))
         ));
     }
-    if entries.is_empty() {
-        content.push_str(&format!(
-            "<section class=\"panel\"><div class=\"empty\"><p>{}</p></div></section>",
-            escape(text.get(if query.search.is_empty() {
-                "share.web_empty_directory"
-            } else {
-                "share.web_search_empty"
-            }))
-        ));
+    let parent_url = if relative.is_empty() {
+        "/".to_owned()
     } else {
-        content.push_str("<section class=\"panel\"><table class=\"listing\"><thead><tr>");
-        content.push_str(&sort_header(
-            &current,
-            &query,
-            DirectorySort::Name,
-            "share.web_name",
-            "",
-            text,
-        ));
-        content.push_str(&sort_header(
-            &current,
-            &query,
-            DirectorySort::Size,
-            "share.web_size",
-            "size",
-            text,
-        ));
-        content.push_str(&sort_header(
-            &current,
-            &query,
-            DirectorySort::Modified,
-            "share.web_modified",
-            "modified",
-            text,
-        ));
-        content.push_str("<th class=\"actions\"></th></tr></thead><tbody>");
-        if !relative.is_empty() {
-            let mut parent = relative.to_vec();
-            parent.pop();
-            let parent_url = if parent.is_empty() {
-                format!("/view/{}/", share.id)
-            } else {
-                format!("/view/{}/{}/", share.id, encoded_relative(&parent))
-            };
-            content.push_str(&format!(
-                "<tr><td><div class=\"file-cell\"><span class=\"file-icon\">{}</span><div class=\"file-copy\"><a class=\"file-name\" href=\"{}\">{}</a></div></div></td><td class=\"size\">—</td><td class=\"modified\">—</td><td class=\"actions\">{}</td></tr>",
-                icon("corner-up-left"),
-                parent_url,
-                escape(text.get("share.web_parent_directory")),
-                action_link(
-                    &parent_url,
-                    text.get("share.web_open"),
-                    "chevron-right",
-                    "row-action"
-                )
-            ));
+        let mut parent = relative.to_vec();
+        parent.pop();
+        if parent.is_empty() {
+            format!("/view/{}/", share.id)
+        } else {
+            format!("/view/{}/{}/", share.id, encoded_relative(&parent))
         }
-        for entry in &entries[start..end] {
-            let mut child = relative.to_vec();
-            child.push(entry.name.clone());
-            let encoded = encoded_relative(&child);
-            let view = format!(
-                "/view/{}/{}{}",
-                share.id,
-                encoded,
-                if entry.directory { "/" } else { "" }
-            );
-            let download = format!("/d/{}/{}", share.id, encoded);
-            let kind = if entry.directory {
-                text.get("share.web_kind_directory")
-            } else {
-                preview_label(&preview_kind(&entry.name), text)
-            };
-            let previewable = entry.directory
-                || !matches!(preview_kind(&entry.name), PreviewKind::Unsupported(_));
-            let name_target = if previewable {
-                view.as_str()
-            } else {
-                download.as_str()
-            };
-            let actions = if entry.directory {
-                action_link(
-                    &view,
-                    text.get("share.web_open"),
-                    "chevron-right",
-                    "row-action",
-                )
-            } else if previewable {
-                format!(
-                    "{}{}",
-                    action_link(&view, text.get("share.web_preview"), "eye", "row-action"),
-                    action_link(
-                        &download,
-                        text.get("share.web_download_file"),
-                        "download",
-                        "row-action"
-                    )
-                )
-            } else {
+    };
+    content.push_str("<section class=\"panel\"><table class=\"listing\"><thead><tr>");
+    content.push_str(&sort_header(
+        &current,
+        &query,
+        DirectorySort::Name,
+        "share.web_name",
+        "",
+        text,
+    ));
+    content.push_str(&sort_header(
+        &current,
+        &query,
+        DirectorySort::Size,
+        "share.web_size",
+        "size",
+        text,
+    ));
+    content.push_str(&sort_header(
+        &current,
+        &query,
+        DirectorySort::Modified,
+        "share.web_modified",
+        "modified",
+        text,
+    ));
+    content.push_str("<th class=\"actions\"></th></tr></thead><tbody>");
+    content.push_str(&format!(
+            "<tr><td><div class=\"file-cell\"><span class=\"file-icon\">{}</span><div class=\"file-copy\"><a class=\"file-name\" href=\"{}\">{}</a></div></div></td><td class=\"size\">—</td><td class=\"modified\">—</td><td class=\"actions\">{}</td></tr>",
+            icon("corner-up-left"),
+            parent_url,
+            escape(text.get("share.web_parent_directory")),
+            action_link(
+                &parent_url,
+                text.get("share.web_open"),
+                "chevron-right",
+                "row-action"
+            )
+        ));
+    for entry in &entries[start..end] {
+        let mut child = relative.to_vec();
+        child.push(entry.name.clone());
+        let encoded = encoded_relative(&child);
+        let view = format!(
+            "/view/{}/{}{}",
+            share.id,
+            encoded,
+            if entry.directory { "/" } else { "" }
+        );
+        let download = format!("/d/{}/{}", share.id, encoded);
+        let kind = if entry.directory {
+            text.get("share.web_kind_directory")
+        } else {
+            preview_label(&preview_kind(&entry.name), text)
+        };
+        let previewable =
+            entry.directory || !matches!(preview_kind(&entry.name), PreviewKind::Unsupported(_));
+        let name_target = if previewable {
+            view.as_str()
+        } else {
+            download.as_str()
+        };
+        let actions = if entry.directory {
+            action_link(
+                &view,
+                text.get("share.web_open"),
+                "chevron-right",
+                "row-action",
+            )
+        } else if previewable {
+            format!(
+                "{}{}",
+                action_link(&view, text.get("share.web_preview"), "eye", "row-action"),
                 action_link(
                     &download,
                     text.get("share.web_download_file"),
                     "download",
-                    "row-action",
+                    "row-action"
                 )
-            };
-            let size = if entry.directory {
-                "—".to_owned()
-            } else {
-                human_size(entry.size)
-            };
-            let mobile_meta = if entry.directory {
-                kind.to_owned()
-            } else {
-                format!("{kind} · {size}")
-            };
-            content.push_str(&format!(
+            )
+        } else {
+            action_link(
+                &download,
+                text.get("share.web_download_file"),
+                "download",
+                "row-action",
+            )
+        };
+        let size = if entry.directory {
+            "—".to_owned()
+        } else {
+            human_size(entry.size)
+        };
+        let mobile_meta = if entry.directory {
+            kind.to_owned()
+        } else {
+            format!("{kind} · {size}")
+        };
+        content.push_str(&format!(
                 "<tr><td><div class=\"file-cell\"><span class=\"file-icon\">{}</span><div class=\"file-copy\"><a class=\"file-name\" href=\"{}\">{}</a><span class=\"mobile-meta\">{}</span></div></div></td><td class=\"size\">{}</td><td class=\"modified\">{}</td><td class=\"actions\">{}</td></tr>",
                 icon(file_icon(entry.directory, &entry.name)),
                 name_target,
@@ -234,11 +226,22 @@ pub(in super::super) fn directory_page(
                 escape(&human_modified(entry.modified)),
                 actions
             ));
-        }
-        content.push_str("</tbody></table></section>");
-        if pages > 1 {
-            content.push_str(&pagination(&current, &query, page, pages, text));
-        }
+    }
+    content.push_str("</tbody></table>");
+    if entries.is_empty() {
+        content.push_str(&format!(
+            "<div class=\"empty\"><p>{}</p></div></section>",
+            escape(text.get(if query.search.is_empty() {
+                "share.web_empty_directory"
+            } else {
+                "share.web_search_empty"
+            }))
+        ));
+    } else {
+        content.push_str("</section>");
+    }
+    if pages > 1 {
+        content.push_str(&pagination(&current, &query, page, pages, text));
     }
     PageData {
         title: share.name.clone(),

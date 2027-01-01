@@ -856,6 +856,11 @@ async fn upload_entry_is_rendered_only_for_the_current_authorized_peer() {
     let upload = content.find("upload-panel").unwrap();
     let empty = content.find("class=\"empty\"").unwrap();
     assert!(upload < empty, "空目录的上传区域应位于空状态上方");
+    assert!(content.contains("<a class=\"file-name\" href=\"/view/shared/\">上一级</a>"));
+    assert!(
+        content.find(">上一级</a>").unwrap() < empty,
+        "空目录仍应显示上一级入口"
+    );
 
     assert!(controller.mutate(|config| {
         config.upload_allowed = model::parse_upload_allowed("10.0.0.0/8").unwrap();
@@ -914,6 +919,7 @@ async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
     let first = page_content(&data);
     assert!(first.contains("entry-000.txt"));
     assert!(!first.contains("entry-204.txt"));
+    assert!(first.contains("<a class=\"file-name\" href=\"/\">上一级</a>"));
     assert!(first.contains("?page=2"));
     assert!(first.contains("class=\"mobile-meta\""));
     assert!(!first.contains("class=\"lede\""));
@@ -970,6 +976,7 @@ async fn directory_pages_reach_every_entry_with_the_compact_neutral_layout() {
     assert!(style.contains(".search-control input[type=search]::-webkit-search-cancel-button"));
     assert!(style.contains(".search-submit{width:38px;height:38px}"));
     assert!(style.contains(".search-clear{height:38px;min-width:38px;padding:0 12px}"));
+    assert!(style.contains(".listing+.empty{border-top:1px solid var(--divider)}"));
     assert!(style.contains("[hidden]{display:none!important}"));
     assert!(style.contains(".upload-panel{margin-bottom:10px}"));
     assert!(style.contains(".upload-status:empty{display:none}"));
@@ -1226,7 +1233,41 @@ async fn directory_search_filters_the_current_folder_and_keeps_sort_and_paging_s
     assert!(content.contains("当前文件夹没有匹配项"));
     assert!(content.contains("value=\"MISSING\""));
     assert!(content.contains("search-clear"));
+    assert!(content.contains("<a class=\"file-name\" href=\"/\">上一级</a>"));
     assert!(!content.contains(">beta.txt</a>"));
+
+    controller.stop();
+    timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn directory_pages_keep_parent_entry_at_share_root_and_in_empty_or_unmatched_folders() {
+    let (directory, controller, port, worker) = fixture().await;
+    std::fs::create_dir_all(directory.path().join("nested/empty")).unwrap();
+
+    let root = page(port, "/view/shared/").await;
+    let content = page_content(&root);
+    assert!(content.contains("<a class=\"file-name\" href=\"/\">上一级</a>"));
+
+    let nested = page(port, "/view/shared/nested/").await;
+    let content = page_content(&nested);
+    assert!(content.contains("<a class=\"file-name\" href=\"/view/shared/\">上一级</a>"));
+
+    let empty = page(port, "/view/shared/nested/empty/").await;
+    let content = page_content(&empty);
+    assert!(content.contains("<a class=\"file-name\" href=\"/view/shared/nested/\">上一级</a>"));
+    assert!(content.contains("此文件夹为空"));
+    assert!(content.contains("</tbody></table><div class=\"empty\">"));
+    assert!(content.find(">上一级</a>").unwrap() < content.find("此文件夹为空").unwrap());
+
+    let unmatched = page(port, "/view/shared/nested/?q=missing").await;
+    let content = page_content(&unmatched);
+    assert!(content.contains("<a class=\"file-name\" href=\"/view/shared/\">上一级</a>"));
+    assert!(content.contains("当前文件夹没有匹配项"));
+    assert!(content.find(">上一级</a>").unwrap() < content.find("当前文件夹没有匹配项").unwrap());
 
     controller.stop();
     timeout(Duration::from_secs(3), worker)
