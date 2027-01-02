@@ -755,6 +755,8 @@ fn file_share(app: &AppWindow) {
 fn open_port(app: &AppWindow) {
     go(app, "open_port");
     let ui = app.global::<OpenPort>();
+    ui.set_mode(0);
+    ui.invoke_mode_changed(0);
     ui.set_filter("".into());
     ui.set_message("".into());
     ui.set_busy(false);

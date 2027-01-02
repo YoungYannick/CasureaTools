@@ -10,6 +10,7 @@ mod color_picker;
 mod connections;
 mod exif;
 mod file_share;
+mod gzip_lorem;
 mod helpers;
 mod images;
 mod jwt;
@@ -24,7 +25,6 @@ mod radix;
 mod regex;
 mod scroll;
 mod sidebar;
-mod sixth;
 mod ssh;
 mod strings;
 mod structured;
@@ -113,8 +113,8 @@ fn render_initial_pages_and_responsive_states_inner() {
     restored_api.shutdown().unwrap();
     {
         use crate::services::config::{
-            Base64Alphabet, HashOutput, PortProtocol, SshAlgorithm, TextEncoding, TimestampZone,
-            ToolPreferences, UrlMode, UuidVersion,
+            Base64Alphabet, HashOutput, PortMode, PortProtocol, SshAlgorithm, TextEncoding,
+            TimestampZone, ToolPreferences, UrlMode, UuidVersion,
         };
 
         let mut expected = ToolPreferences::default();
@@ -171,7 +171,21 @@ fn render_initial_pages_and_responsive_states_inner() {
         expected.diff.sync = false;
         expected.proxy.concurrency = 32;
         expected.asn.large = true;
+        expected.open_port.mode = PortMode::Remote;
         expected.open_port.protocol = PortProtocol::Udp;
+        expected.open_port.local_ports = "80,443,8000-8100".into();
+        expected.open_port.target = "192.168.1.0/24".into();
+        expected.open_port.ports = "22,80,443,8000-8002".into();
+        expected.open_port.concurrency = 512;
+        expected.open_port.timeout_ms = 800;
+        expected.open_port.service_type = true;
+        expected.open_port.port_description = false;
+        expected.open_port.service_version = true;
+        expected.open_port.http_status = true;
+        expected.open_port.server_header = true;
+        expected.open_port.tls_protocol = true;
+        expected.open_port.http_features = true;
+        expected.open_port.response_summary = true;
         expected.connections.refresh_seconds = 10;
         expected.window_info.top_only = true;
         expected.window_info.hexadecimal = false;
@@ -441,7 +455,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     assert!(!log.contains("sample"));
     assert!(!log.contains("demo"));
     images::check(&app, &jobs);
-    sixth::check(&app, &jobs);
+    gzip_lorem::check(&app, &jobs);
     ssh::check(&app, &jobs);
     markdown_preview_editing(&app, &jobs);
     color_picker::check(&app, &tools);

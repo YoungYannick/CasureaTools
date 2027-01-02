@@ -11,8 +11,9 @@ mod transform;
 
 use crate::services::capture::CaptureService;
 use crate::services::config::{
-    Base64Alphabet, FileShareSettings, HashOutput, PortProtocol, SshAlgorithm, TextEncoding,
-    TimestampZone, ToolPreferences, UrlMode, UuidVersion, valid_baseline,
+    Base64Alphabet, FileShareSettings, HashOutput, OpenPortSettings, PortMode, PortProtocol,
+    SshAlgorithm, TextEncoding, TimestampZone, ToolPreferences, UrlMode, UuidVersion,
+    valid_baseline,
 };
 use crate::services::locale::LanguageCatalog;
 use crate::services::path_service::Paths;
@@ -410,8 +411,23 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
     app.global::<ProxyCheck>()
         .set_timeout(preferences.proxy.timeout_seconds.to_string().into());
     app.global::<AsnCidr>().set_large(preferences.asn.large);
-    app.global::<OpenPort>()
-        .set_protocol(preferences.open_port.protocol.index());
+    let open_port = app.global::<OpenPort>();
+    open_port.set_mode(preferences.open_port.mode.index());
+    open_port.set_protocol(preferences.open_port.protocol.index());
+    open_port.set_filter(preferences.open_port.local_ports.as_str().into());
+    open_port.set_target(preferences.open_port.target.as_str().into());
+    open_port.set_ports(preferences.open_port.ports.as_str().into());
+    open_port.set_concurrency(preferences.open_port.concurrency.to_string().into());
+    open_port.set_timeout(preferences.open_port.timeout_ms.to_string().into());
+    open_port.set_service_type(preferences.open_port.service_type);
+    open_port.set_port_description(preferences.open_port.port_description);
+    open_port.set_service_version(preferences.open_port.service_version);
+    open_port.set_http_status(preferences.open_port.http_status);
+    open_port.set_server_header(preferences.open_port.server_header);
+    open_port.set_tls_protocol(preferences.open_port.tls_protocol);
+    open_port.set_http_features(preferences.open_port.http_features);
+    open_port.set_response_summary(preferences.open_port.response_summary);
+    open_port.invoke_relabel();
     app.global::<Connections>()
         .set_interval_index(preferences.connections.interval_index());
     app.global::<WindowInspector>()
@@ -640,9 +656,43 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
         preferences.proxy.timeout_seconds = timeout;
     }
     preferences.asn.large = app.global::<AsnCidr>().get_large();
-    if let Some(protocol) = PortProtocol::from_index(app.global::<OpenPort>().get_protocol()) {
+    let open_port = app.global::<OpenPort>();
+    if let Some(mode) = PortMode::from_index(open_port.get_mode()) {
+        preferences.open_port.mode = mode;
+    }
+    if let Some(protocol) = PortProtocol::from_index(open_port.get_protocol()) {
         preferences.open_port.protocol = protocol;
     }
+    let filter = open_port.get_filter();
+    if filter.len() <= OpenPortSettings::MAX_PORTS_LEN {
+        preferences.open_port.local_ports = filter.to_string();
+    }
+    let target = open_port.get_target();
+    if target.len() <= OpenPortSettings::MAX_TARGET_LEN {
+        preferences.open_port.target = target.to_string();
+    }
+    let ports = open_port.get_ports();
+    if ports.len() <= OpenPortSettings::MAX_PORTS_LEN {
+        preferences.open_port.ports = ports.to_string();
+    }
+    if let Ok(concurrency) = open_port.get_concurrency().trim().parse::<u16>()
+        && (1..=OpenPortSettings::MAX_CONCURRENCY).contains(&concurrency)
+    {
+        preferences.open_port.concurrency = concurrency;
+    }
+    if let Ok(timeout) = open_port.get_timeout().trim().parse::<u16>()
+        && (OpenPortSettings::MIN_TIMEOUT_MS..=OpenPortSettings::MAX_TIMEOUT_MS).contains(&timeout)
+    {
+        preferences.open_port.timeout_ms = timeout;
+    }
+    preferences.open_port.service_type = open_port.get_service_type();
+    preferences.open_port.port_description = open_port.get_port_description();
+    preferences.open_port.service_version = open_port.get_service_version();
+    preferences.open_port.http_status = open_port.get_http_status();
+    preferences.open_port.server_header = open_port.get_server_header();
+    preferences.open_port.tls_protocol = open_port.get_tls_protocol();
+    preferences.open_port.http_features = open_port.get_http_features();
+    preferences.open_port.response_summary = open_port.get_response_summary();
     preferences
         .connections
         .set_interval_index(app.global::<Connections>().get_interval_index());

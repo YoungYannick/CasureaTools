@@ -352,7 +352,7 @@ impl Config {
                         read_tool!(tools, markdown => view, forum, ansi);
                         read_tool!(tools, proxy => concurrency, timeout_seconds);
                         read_tool!(tools, asn => large);
-                        read_tool!(tools, open_port => protocol);
+                        read_tool!(tools, open_port => mode, protocol, local_ports, target, ports, concurrency, timeout_ms, service_type, port_description, service_version, http_status, server_header, tls_protocol, http_features, response_summary);
                         read_tool!(tools, connections => refresh_seconds);
                         read_tool!(tools, window_info => top_only, hexadecimal);
                         read_tool!(tools, image_compress => format, quality, compression, resize, width, height, keep_ratio, background, keep_metadata, suffix, same_directory, ico_sizes, custom_sizes);

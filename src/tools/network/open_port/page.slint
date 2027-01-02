@@ -1,57 +1,120 @@
-import { Button, Field, Label, Select } from "../../../ui/controls.slint";
+import { Action, Button, Check, Collapse, Field, Label, Select, Surface } from "../../../ui/controls.slint";
 import { ProcessConfirmation } from "../confirm.slint";
 import { I18n, Theme } from "../../../ui/theme.slint";
 import { ToolHeader, Tools } from "../../../ui/toolkit.slint";
 import { NetworkRow, ResultTable } from "../results.slint";
 
 export global OpenPort {
+    in-out property <int> mode: 0;
     in-out property <string> filter;
     in-out property <int> protocol;
+    in-out property <string> target;
+    in-out property <string> ports: "1-65535";
+    in-out property <string> concurrency: "200";
+    in-out property <string> timeout: "350";
+    in-out property <bool> service-type;
+    in-out property <bool> port-description;
+    in-out property <bool> service-version;
+    in-out property <bool> http-status;
+    in-out property <bool> server-header;
+    in-out property <bool> tls-protocol;
+    in-out property <bool> http-features;
+    in-out property <bool> response-summary;
     in property <[NetworkRow]> rows;
+    in property <[string]> headers;
+    in property <[float]> widths;
+    in property <float> minimum-columns-width;
     in property <bool> busy;
     in property <bool> closing;
     in property <string> message;
     in property <int> tcp;
     in property <int> udp;
+    in property <int> completed;
+    in property <int> total;
+    in property <int> columns-revision;
     callback run();
     callback relabel();
     callback confirm(int);
     callback clear();
+    callback mode_changed(int);
+    callback options_changed();
 }
 
 export component PortPage inherits Rectangle {
     private property <int> locale-revision: I18n.revision;
     changed locale-revision => { OpenPort.relabel(); }
+    private property <bool> remote: OpenPort.mode == 1;
     private property <string> status: OpenPort.message == "" ? "" : I18n.t(OpenPort.message);
     private property <int> pending: -1;
     private property <bool> dirty;
     private property <[string]> selected: table.current-row.cells;
-    private property <float> selection-progress: root.selected.length > 0 ? 1 : 0;
+    private property <string> selected-name: root.selected.length > 5 ? root.selected[5] : "";
+    private property <string> selected-pid: root.selected.length > 4 ? root.selected[4] : "";
+    private property <string> selected-path: root.selected.length > 8 ? root.selected[8] : "";
+    private property <bool> local-selected: !root.remote && root.selected.length > 0;
+    private property <float> selection-progress: root.local-selected ? 1 : 0;
+    private property <float> remote-progress: root.remote ? 1 : 0;
     animate selection-progress { duration: Theme.motion-fast; easing: ease-out; }
+    animate remote-progress { duration: Theme.motion-fast; easing: ease-out; }
     function run() { root.dirty = false; OpenPort.run(); }
     function clear() { root.dirty = false; OpenPort.clear(); }
     function prompt(id: int) {
-        if table.can-close && id == table.current {
+        if !root.remote && table.can-close && id == table.current {
             root.pending = id;
             confirm.open();
         }
     }
+    function remote_edited() { root.dirty = true; Tools.settings(); }
+    function option_edited() { root.dirty = true; OpenPort.options_changed(); Tools.settings(); }
     VerticalLayout {
         spacing: 0px;
         ToolHeader {
             title: I18n.t("nav.open_port");
-            Label { text: I18n.t("port.local"); color: Theme.secondary; font-size: Theme.type-body; }
-            Field {
-                width: clamp(root.width * 0.32, 205px, 360px);
+            Surface {
+                width: 156px;
+                height: 32px;
+                border-color: Theme.control;
+                HorizontalLayout {
+                    padding: 2px;
+                    spacing: 1px;
+                    for option in [
+                        {mode: 0, key: "port.mode_local"},
+                        {mode: 1, key: "port.mode_remote"},
+                    ]: Action {
+                        label: I18n.t(option.key);
+                        tip: self.label;
+                        primary: OpenPort.mode == option.mode;
+                        clicked => {
+                            if (OpenPort.mode != option.mode) {
+                                OpenPort.mode = option.mode;
+                                root.dirty = false;
+                                OpenPort.mode_changed(option.mode);
+                                Tools.settings();
+                            }
+                        }
+                        Label {
+                            width: parent.width - 6px;
+                            text: parent.label;
+                            color: parent.foreground;
+                            font-weight: parent.primary ? Theme.weight-strong : 400;
+                            font-size: Theme.type-body;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+            }
+            if !root.remote: Field {
+                width: clamp(root.width * 0.22, 140px, 320px);
                 placeholder: I18n.t("port.filter"); text <=> OpenPort.filter;
                 read-only: OpenPort.busy;
-                edited(_) => { root.dirty = true; }
+                edited(_) => { root.dirty = true; Tools.settings(); }
                 accepted(_) => { if !OpenPort.busy { root.run(); } }
             }
-            Select {
+            if !root.remote: Select {
                 width: 134px; label: I18n.t("port.protocol");
                 model: [I18n.t("port.all"), "TCP", "UDP"];
                 current-index: OpenPort.protocol;
+                enabled: !OpenPort.busy;
                 selected(i) => { if !OpenPort.busy { OpenPort.protocol = i; root.run(); } }
             }
             Button {
@@ -65,26 +128,128 @@ export component PortPage inherits Rectangle {
                 clicked => { root.run(); }
             }
         }
+        if root.remote || root.remote-progress > 0 : Collapse {
+            progress: root.remote-progress;
+            VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    height: 32px; spacing: 8px; cross-axis-alignment: center;
+                    Label { text: I18n.t("port.target"); color: Theme.secondary; font-size: Theme.type-body; }
+                    Field {
+                        width: clamp(root.width * 0.26, 150px, 320px);
+                        placeholder: I18n.t("port.target_placeholder");
+                        text <=> OpenPort.target;
+                        read-only: OpenPort.busy;
+                        edited(_) => { root.remote_edited(); }
+                        accepted(_) => { if !OpenPort.busy { root.run(); } }
+                    }
+                    Label { text: I18n.t("port.range"); color: Theme.secondary; font-size: Theme.type-body; }
+                    Field {
+                        min-width: 90px; horizontal-stretch: 1;
+                        placeholder: I18n.t("port.range_placeholder");
+                        text <=> OpenPort.ports;
+                        read-only: OpenPort.busy;
+                        edited(_) => { root.remote_edited(); }
+                        accepted(_) => { if !OpenPort.busy { root.run(); } }
+                    }
+                    Label { text: I18n.t("port.concurrency"); color: Theme.secondary; font-size: Theme.type-body; }
+                    Field {
+                        width: 58px;
+                        placeholder: "1–1024";
+                        text <=> OpenPort.concurrency;
+                        read-only: OpenPort.busy;
+                        edited(_) => { root.remote_edited(); }
+                        accepted(_) => { if !OpenPort.busy { root.run(); } }
+                    }
+                    Label { text: I18n.t("port.timeout"); color: Theme.secondary; font-size: Theme.type-body; }
+                    Field {
+                        width: 88px;
+                        placeholder: "100–5000 ms";
+                        text <=> OpenPort.timeout;
+                        read-only: OpenPort.busy;
+                        edited(_) => { root.remote_edited(); }
+                        accepted(_) => { if !OpenPort.busy { root.run(); } }
+                    }
+                }
+                FlexboxLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Label {
+                        text: I18n.t("port.service_identify");
+                        color: Theme.secondary; font-size: Theme.type-body;
+                    }
+                    Check {
+                        text: I18n.t("port.service_type");
+                        checked <=> OpenPort.service-type; enabled: !OpenPort.busy; toggled(_) => { root.option_edited(); }
+                    }
+                    Check {
+                        text: I18n.t("port.port_description");
+                        checked <=> OpenPort.port-description; enabled: !OpenPort.busy; toggled(_) => { root.option_edited(); }
+                    }
+                    Check {
+                        text: I18n.t("port.service_version");
+                        checked <=> OpenPort.service-version; enabled: !OpenPort.busy; toggled(_) => { root.option_edited(); }
+                    }
+                    Check {
+                        text: I18n.t("port.http_status");
+                        checked <=> OpenPort.http-status; enabled: !OpenPort.busy; toggled(_) => { root.option_edited(); }
+                    }
+                    Check {
+                        text: I18n.t("port.server_header");
+                        checked <=> OpenPort.server-header; enabled: !OpenPort.busy; toggled(_) => { root.option_edited(); }
+                    }
+                    Check {
+                        text: I18n.t("port.tls_protocol");
+                        checked <=> OpenPort.tls-protocol; enabled: !OpenPort.busy; toggled(_) => { root.option_edited(); }
+                    }
+                    Check {
+                        text: I18n.t("port.http_features");
+                        checked <=> OpenPort.http-features; enabled: !OpenPort.busy; toggled(_) => { root.option_edited(); }
+                    }
+                    Check {
+                        text: I18n.t("port.response_summary");
+                        checked <=> OpenPort.response-summary; enabled: !OpenPort.busy; toggled(_) => { root.option_edited(); }
+                    }
+                }
+            }
+        }
         Rectangle { height: 8px; }
         HorizontalLayout {
             height: 36px; spacing: 12px; cross-axis-alignment: center;
             Label {
                 font-size: Theme.type-body; color: Theme.secondary; horizontal-stretch: 1; min-width: 0px;
-                text: root.dirty ? I18n.t("port.edited") : root.status;
+                text: root.dirty ? I18n.t(root.remote ? "port.edited_remote" : "port.edited") : root.status;
             }
-            Label { text: "TCP   " + OpenPort.tcp + "      UDP   " + OpenPort.udp; font-size: Theme.type-body; }
+            if root.remote: Label {
+                color: Theme.ink;
+                text: (OpenPort.total > 0 ? OpenPort.completed + " / " + OpenPort.total + "      " : "") + I18n.t("port.open") + "   " + OpenPort.tcp;
+                font-size: Theme.type-body;
+            }
+            if !root.remote: Label { text: "TCP   " + OpenPort.tcp + "      UDP   " + OpenPort.udp; font-size: Theme.type-body; }
+        }
+        if root.remote: Rectangle {
+            height: 3px;
+            border-radius: 2px;
+            background: OpenPort.busy && OpenPort.total > 0 ? Theme.control : transparent;
+            if OpenPort.busy && OpenPort.total > 0 : Rectangle {
+                x: 0px; y: 0px; height: parent.height; border-radius: 2px;
+                width: parent.width * clamp(1.0 * OpenPort.completed / OpenPort.total, 0.0, 1.0);
+                background: Theme.ink;
+            }
         }
         Rectangle { height: 8px; }
         table := ResultTable {
-            vertical-stretch: 1; ports: true; locked: OpenPort.busy || root.dirty;
+            vertical-stretch: 1; ports: true; remote: root.remote; revision: OpenPort.columns-revision;
+            locked: OpenPort.busy || root.dirty;
             rows: OpenPort.rows;
-            headers: [I18n.t("port.number"), I18n.t("port.state"), I18n.t("port.protocol"), I18n.t("port.address"), "PID", I18n.t("port.process"), I18n.t("port.service"), I18n.t("port.description"), I18n.t("port.path")];
-            widths: [72, 86, 80, 128, 72, 142, 116, 136, 128];
-            empty: OpenPort.message == "" ? I18n.t("port.empty") : root.status;
+            headers: OpenPort.headers;
+            widths: OpenPort.widths;
+            minimum-columns-width: OpenPort.minimum-columns-width * 1px;
+            empty: OpenPort.message == "" ? I18n.t(root.remote ? "port.remote_empty" : "port.empty") : root.status;
             terminate(id) => { root.prompt(id); }
         }
         Rectangle { height: 8px * root.selection-progress; }
-        if root.selected.length > 0 || root.selection-progress > 0 : Rectangle {
+        if root.local-selected || root.selection-progress > 0 : Rectangle {
             height: 46px * root.selection-progress;
             opacity: root.selection-progress;
             clip: true;
@@ -94,11 +259,11 @@ export component PortPage inherits Rectangle {
                 width: parent.width;
                 height: 46px;
                 spacing: 8px; cross-axis-alignment: center;
-                Label { text: root.selected[5] + "   ·   PID " + root.selected[4]; max-width: root.width * 0.29; }
-                Field { text: root.selected[8]; read-only: true; horizontal-stretch: 1; }
+                Label { text: root.selected-name + "   ·   PID " + root.selected-pid; max-width: root.width * 0.29; }
+                Field { text: root.selected-path; read-only: true; horizontal-stretch: 1; }
                 Button {
-                    text: I18n.t("port.copy_path"); enabled: root.selected[8] != "";
-                    clicked => { Tools.copy(root.selected[8]); }
+                    text: I18n.t("port.copy_path"); enabled: root.selected-path != "";
+                    clicked => { Tools.copy(root.selected-path); }
                 }
                 Button {
                     text: I18n.t("port.end"); enabled: table.can-close;
@@ -108,9 +273,9 @@ export component PortPage inherits Rectangle {
         }
     }
     confirm := ProcessConfirmation {
-        name: root.selected[5]; pid: root.selected[4]; path: root.selected[8];
-        endpoint: root.selected[2] + " " + root.selected[0];
-        enabled: root.pending == table.current && table.can-close;
+        name: root.selected-name; pid: root.selected-pid; path: root.selected-path;
+        endpoint: root.selected.length > 3 ? root.selected[2] + " " + root.selected[0] : "";
+        enabled: !root.remote && root.pending == table.current && table.can-close;
         confirmed => { OpenPort.confirm(root.pending); }
     }
 }

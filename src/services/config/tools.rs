@@ -478,7 +478,32 @@ pub struct AsnSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OpenPortSettings {
+    pub mode: PortMode,
     pub protocol: PortProtocol,
+    pub local_ports: String,
+    pub target: String,
+    pub ports: String,
+    pub concurrency: u16,
+    pub timeout_ms: u16,
+    pub service_type: bool,
+    pub port_description: bool,
+    pub service_version: bool,
+    pub http_status: bool,
+    pub server_header: bool,
+    pub tls_protocol: bool,
+    pub http_features: bool,
+    pub response_summary: bool,
+}
+
+impl OpenPortSettings {
+    pub const DEFAULT_PORTS: &'static str = "1-65535";
+    pub const DEFAULT_CONCURRENCY: u16 = 200;
+    pub const MAX_CONCURRENCY: u16 = 1024;
+    pub const DEFAULT_TIMEOUT_MS: u16 = 350;
+    pub const MIN_TIMEOUT_MS: u16 = 100;
+    pub const MAX_TIMEOUT_MS: u16 = 5000;
+    pub const MAX_TARGET_LEN: usize = 4096;
+    pub const MAX_PORTS_LEN: usize = 8192;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -508,6 +533,31 @@ impl ConnectionsSettings {
 pub struct WindowInfoSettings {
     pub top_only: bool,
     pub hexadecimal: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PortMode {
+    #[default]
+    Local,
+    Remote,
+}
+
+impl PortMode {
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Local => 0,
+            Self::Remote => 1,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Local),
+            1 => Some(Self::Remote),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -647,7 +697,21 @@ impl Default for ToolPreferences {
             },
             asn: AsnSettings { large: false },
             open_port: OpenPortSettings {
+                mode: PortMode::Local,
                 protocol: PortProtocol::All,
+                local_ports: String::new(),
+                target: String::new(),
+                ports: OpenPortSettings::DEFAULT_PORTS.into(),
+                concurrency: OpenPortSettings::DEFAULT_CONCURRENCY,
+                timeout_ms: OpenPortSettings::DEFAULT_TIMEOUT_MS,
+                service_type: true,
+                port_description: true,
+                service_version: true,
+                http_status: true,
+                server_header: true,
+                tls_protocol: true,
+                http_features: true,
+                response_summary: true,
             },
             connections: ConnectionsSettings { refresh_seconds: 2 },
             window_info: WindowInfoSettings {
@@ -795,6 +859,28 @@ impl ToolPreferences {
         }
         if !(1..=120).contains(&self.proxy.timeout_seconds) {
             self.proxy.timeout_seconds = defaults.proxy.timeout_seconds;
+            invalid = true;
+        }
+        if !(1..=OpenPortSettings::MAX_CONCURRENCY).contains(&self.open_port.concurrency) {
+            self.open_port.concurrency = defaults.open_port.concurrency;
+            invalid = true;
+        }
+        if !(OpenPortSettings::MIN_TIMEOUT_MS..=OpenPortSettings::MAX_TIMEOUT_MS)
+            .contains(&self.open_port.timeout_ms)
+        {
+            self.open_port.timeout_ms = defaults.open_port.timeout_ms;
+            invalid = true;
+        }
+        if self.open_port.local_ports.len() > OpenPortSettings::MAX_PORTS_LEN {
+            self.open_port.local_ports = defaults.open_port.local_ports.clone();
+            invalid = true;
+        }
+        if self.open_port.target.len() > OpenPortSettings::MAX_TARGET_LEN {
+            self.open_port.target = defaults.open_port.target.clone();
+            invalid = true;
+        }
+        if self.open_port.ports.len() > OpenPortSettings::MAX_PORTS_LEN {
+            self.open_port.ports = defaults.open_port.ports.clone();
             invalid = true;
         }
         if !ConnectionsSettings::INTERVALS.contains(&self.connections.refresh_seconds) {

@@ -45,7 +45,7 @@ component ResultGrid inherits Rectangle {
     private property <float> empty-progress: root.rows.length == 0 ? 1 : 0;
     animate list-progress { duration: Theme.motion-fast; easing: ease-out; }
     animate empty-progress { duration: Theme.motion-fast; easing: ease-out; }
-    private property <[float]> column-widths: root.manual-widths.length > 0 ? root.manual-widths
+    private property <[float]> column-widths: root.manual-widths.length > 0 && root.manual-widths.length == root.headers.length ? root.manual-widths
         : Results.column-widths(root.widths, max(root.minimum-columns-width, list.visible-width - 8px) / 1px);
     pure function column-width(col: int) -> length {
         return max(52px, root.column-widths[col] * 1px);
@@ -154,7 +154,9 @@ export component ResultTable inherits Surface {
     in property <bool> ports;
     in property <bool> proxy;
     in property <bool> connections;
+    in property <bool> remote;
     in property <bool> locked;
+    in property <int> revision: 0;
     in property <length> minimum-columns-width: 0px;
     in property <string> search-placeholder: I18n.t("net.find");
     in property <int> default-format: 1;
@@ -179,10 +181,12 @@ export component ResultTable inherits Surface {
     private property <bool> export-is-open: export-popup.is-open;
     out property <int> current: root.selection.length == 1 ? root.selection[0] : -1;
     out property <NetworkRow> current-row: Results.find(root.rows, root.current);
-    private property <bool> terminate-enabled: (root.ports || root.connections) && !root.locked
+    private property <bool> terminate-visible: (root.ports || root.connections) && !root.remote;
+    private property <bool> terminate-enabled: root.terminate-visible && !root.locked
         && root.selection.length == 1 && (root.connections || root.current-row.can-close);
-    out property <bool> can-close: (root.ports || root.connections) && !root.locked
+    out property <bool> can-close: root.terminate-visible && !root.locked
         && root.selection.length == 1 && root.current-row.can-close;
+    changed revision => { root.sort = -1; root.reverse = false; }
     changed rows => {
         if root.rows.length == 0 {
             root.selection = []; root.anchor = -1; grid.scroll-top();
@@ -328,7 +332,7 @@ export component ResultTable inherits Surface {
         triggered => { self.stop(); export-popup.close(); }
     }
     menu := PopupWindow {
-        width: 222px; height: ((root.ports || root.connections) ? 6 : 5) * 31px + 10px;
+        width: 222px; height: (root.terminate-visible ? 6 : 5) * 31px + 10px;
         x: clamp(root.menu-x, 0px, root.width - self.width);
         y: clamp(root.menu-y, 0px, max(root.height - self.height, 0px));
         close-policy: close-on-click-outside;
@@ -347,7 +351,7 @@ export component ResultTable inherits Surface {
                     MenuItem { label: I18n.t("net.copy_selected"); enabled: root.menu-open; clicked => { root.close-menu-now(); root.copy(false, -1); } }
                     MenuItem { label: I18n.t("net.with_header"); enabled: root.menu-open; clicked => { root.close-menu-now(); root.copy(true, -1); } }
                     MenuItem { label: I18n.t("net.export_selected"); enabled: root.menu-open; clicked => { next-export.schedule(); root.close-menu-now(); } }
-                    if root.ports || root.connections: MenuItem {
+                    if root.terminate-visible: MenuItem {
                         label: I18n.t("port.end"); enabled: root.menu-open && root.terminate-enabled;
                         clicked => { root.requested-id = root.current; next-confirm.schedule(); root.close-menu-now(); }
                     }

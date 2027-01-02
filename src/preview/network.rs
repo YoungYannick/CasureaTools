@@ -293,6 +293,265 @@ pub(super) fn ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
     assert_eq!(ui.get_rows().row_count(), 0);
     assert_eq!(ui.get_message(), "");
     assert_eq!((ui.get_tcp(), ui.get_udp()), (0, 0));
+    remote_ports(app, jobs);
+}
+
+fn remote_ports(app: &AppWindow, jobs: &crate::tools::Jobs) {
+    use crate::{OpenPort, Results};
+    use std::io::{ErrorKind, Read, Write};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    language(app, 0);
+    app.window().set_size(slint::LogicalSize::new(
+        Window::DEFAULT_WIDTH as f32,
+        Window::DEFAULT_HEIGHT as f32,
+    ));
+    go(app, "open_port");
+    let ui = app.global::<OpenPort>();
+    ui.set_mode(1);
+    ui.invoke_mode_changed(1);
+    assert!(ui.get_service_type());
+    assert!(ui.get_port_description());
+    assert!(ui.get_service_version());
+    assert!(ui.get_http_status());
+    assert!(ui.get_server_header());
+    assert!(ui.get_tls_protocol());
+    assert!(ui.get_http_features());
+    assert!(ui.get_response_summary());
+    assert_eq!(ui.get_headers().row_count(), 12);
+    assert_eq!(ui.get_widths().row_count(), 12);
+    assert_eq!(ui.get_rows().row_count(), 0);
+    assert_eq!(ui.get_message(), "");
+
+    let check_error = |target: &str, ports: &str, concurrency: &str, timeout: &str, key: &str| {
+        ui.set_target(target.into());
+        ui.set_ports(ports.into());
+        ui.set_concurrency(concurrency.into());
+        ui.set_timeout(timeout.into());
+        ui.invoke_run();
+        assert!(!ui.get_busy(), "{key}");
+        assert_eq!(ui.get_message(), key, "{target}");
+        assert_eq!(ui.get_rows().row_count(), 0, "{key}");
+    };
+    check_error("", "80", "200", "350", "port.target_required");
+    check_error("192.168.1.0/33", "80", "200", "350", "port.target_invalid");
+    check_error("127.0.0.1, ::1", "80", "200", "350", "port.ipv4_only");
+    check_error("192.168.1.0/13", "80", "200", "350", "port.too_many");
+    check_error("127.0.0.1", "0", "200", "350", "port.invalid");
+    check_error("127.0.0.1", "80", "0", "350", "port.concurrency_error");
+    check_error("127.0.0.1", "80", "200", "99", "port.timeout_error");
+    check_error("127.0.0.0/14", "1", "1", "350", "port.budget");
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let http_port = listener.local_addr().unwrap().port().to_string();
+    let stop = Arc::new(AtomicBool::new(false));
+    let server_stop = stop.clone();
+    let server = std::thread::spawn(move || {
+        let response = b"HTTP/1.1 200 OK\r\nServer: Preview/1.0\r\nX-Powered-By: Preview\r\nContent-Type: text/plain\r\n\r\n";
+        while !server_stop.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+                    let mut request = [0u8; 512];
+                    if let Ok(count) = stream.read(&mut request)
+                        && request[..count].starts_with(b"HEAD ")
+                    {
+                        let _ = stream.write_all(response);
+                    }
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    ui.set_target("127.0.0.0/30, 127.0.0.1".into());
+    ui.set_ports(http_port.clone().into());
+    ui.set_concurrency("8".into());
+    ui.set_timeout("500".into());
+    ui.set_service_type(true);
+    ui.set_port_description(true);
+    ui.set_service_version(true);
+    ui.set_http_status(true);
+    ui.set_server_header(true);
+    ui.set_tls_protocol(true);
+    ui.set_http_features(true);
+    ui.set_response_summary(true);
+    ui.invoke_options_changed();
+    assert_eq!(ui.get_headers().row_count(), 12);
+    assert_eq!(ui.get_widths().row_count(), 12);
+    ui.invoke_run();
+    assert!(ui.get_busy());
+    ui.set_mode(0);
+    ui.invoke_mode_changed(0);
+    assert!(!ui.get_busy());
+    assert_eq!(ui.get_headers().row_count(), 9);
+    ui.set_mode(1);
+    ui.invoke_mode_changed(1);
+    assert!(ui.get_busy());
+    assert_eq!(ui.get_headers().row_count(), 12);
+    settle(jobs);
+    stop.store(true, Ordering::Relaxed);
+    server.join().unwrap();
+    assert_eq!(ui.get_message(), "net.done");
+    assert_eq!((ui.get_tcp(), ui.get_udp()), (1, 0));
+    assert_eq!((ui.get_completed(), ui.get_total()), (4, 4));
+    let rows = ui.get_rows();
+    assert_eq!(rows.row_count(), 1);
+    let row = rows.row_data(0).unwrap();
+    assert_eq!(row.cells.row_count(), 12);
+    let open = crate::tools::tr(app, "port.open");
+    for (index, expected) in [
+        http_port.as_str(),
+        open.as_str(),
+        "TCP",
+        "127.0.0.1",
+        "HTTP",
+        "HTTP/1.1 200 OK · Preview 1.0",
+        "Preview 1.0",
+        "200",
+        "Preview/1.0",
+        "",
+        "HTTP/1.1; X-Powered-By: Preview; Content-Type: text/plain",
+        "HTTP/1.1 200 OK",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            row.cells.row_data(index).unwrap(),
+            expected,
+            "非本机结果列 {index}"
+        );
+    }
+    let headers = ui.get_headers();
+    assert_eq!(
+        headers.row_data(4).unwrap(),
+        crate::tools::tr(app, "port.service_type")
+    );
+    assert_eq!(
+        headers.row_data(5).unwrap(),
+        crate::tools::tr(app, "port.port_description")
+    );
+    assert_eq!(
+        headers.row_data(11).unwrap(),
+        crate::tools::tr(app, "port.response_summary")
+    );
+    snapshot(app, "ports-remote");
+
+    ui.set_service_type(false);
+    ui.invoke_options_changed();
+    assert_eq!(ui.get_headers().row_count(), 11);
+    assert_eq!(ui.get_rows().row_data(0).unwrap().cells.row_count(), 11);
+    assert_eq!(
+        ui.get_headers().row_data(4).unwrap(),
+        crate::tools::tr(app, "port.port_description")
+    );
+    assert_eq!(
+        ui.get_rows()
+            .row_data(0)
+            .unwrap()
+            .cells
+            .row_data(4)
+            .unwrap(),
+        "HTTP/1.1 200 OK · Preview 1.0"
+    );
+    ui.set_service_type(true);
+    ui.set_port_description(false);
+    ui.invoke_options_changed();
+    assert_eq!(ui.get_headers().row_count(), 11);
+    assert_eq!(
+        ui.get_rows()
+            .row_data(0)
+            .unwrap()
+            .cells
+            .row_data(4)
+            .unwrap(),
+        "HTTP"
+    );
+    ui.set_port_description(true);
+    ui.invoke_options_changed();
+    assert_eq!(ui.get_headers().row_count(), 12);
+    assert_eq!(ui.get_rows().row_data(0).unwrap().cells.row_count(), 12);
+
+    move_away(app);
+    let before_select = snapshot(app, "ports-remote-before-select");
+    click(app, 400., 279.);
+    let selected = snapshot(app, "ports-remote-selected");
+    assert_eq!(
+        changed_pixels(&before_select, &selected, 252, 600, 1264, 712),
+        0,
+        "非本机选中行不应显示底部操作栏"
+    );
+
+    let exports = Rc::new(RefCell::new(Vec::new()));
+    app.global::<Results>().on_output({
+        let exports = exports.clone();
+        move |_, _, ids, _, _, _, format| {
+            exports
+                .borrow_mut()
+                .push((format, ids.iter().collect::<Vec<_>>()))
+        }
+    });
+    right_click(app, 658., 279.);
+    let menu = snapshot(app, "ports-remote-menu");
+    assert_eq!(
+        changed_pixels(&selected, &menu, 658, 446, 880, 471),
+        0,
+        "非本机右键菜单不应显示结束进程项"
+    );
+    click(app, 709., 361.);
+    assert_eq!(exports.take(), [(0, vec![0])]);
+    frame(app, "ports-remote-menu-closed", 160);
+    right_click(app, 658., 279.);
+    click(app, 709., 423.);
+    frame(app, "ports-remote-export-entering", 1);
+    snapshot(app, "ports-remote-export");
+    let export_action_y = app
+        .window()
+        .size()
+        .to_logical(app.window().scale_factor())
+        .height
+        - 254.;
+    click(app, 950., export_action_y);
+    assert_eq!(exports.take(), [(1, vec![0])]);
+    frame(app, "ports-remote-export-closed", 160);
+
+    language(app, 1);
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    snapshot(app, "ports-remote-en-min");
+    assert_eq!(
+        ui.get_headers().row_data(4).unwrap(),
+        crate::tools::tr(app, "port.service_type")
+    );
+    ui.set_mode(0);
+    ui.invoke_mode_changed(0);
+    assert_eq!(ui.get_headers().row_count(), 9);
+    assert_eq!(ui.get_rows().row_count(), 0);
+    assert_eq!(ui.get_message(), "");
+    assert_eq!((ui.get_tcp(), ui.get_udp()), (0, 0));
+    ui.set_mode(1);
+    ui.invoke_mode_changed(1);
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert_eq!(ui.get_message(), "net.done");
+    assert_eq!((ui.get_tcp(), ui.get_udp()), (1, 0));
+    ui.invoke_clear();
+    assert_eq!(ui.get_rows().row_count(), 0);
+    assert_eq!(ui.get_message(), "");
+    assert_eq!((ui.get_tcp(), ui.get_udp()), (0, 0));
+    assert_eq!((ui.get_completed(), ui.get_total()), (0, 0));
+    ui.set_mode(0);
+    ui.invoke_mode_changed(0);
+    assert_eq!(ui.get_headers().row_count(), 9);
+    assert_eq!(ui.get_rows().row_count(), 0);
+    crate::tools::network::install_results(app, jobs);
 }
 
 fn proxy_batch(app: &AppWindow, jobs: &crate::tools::Jobs) {

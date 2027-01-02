@@ -80,6 +80,91 @@ fn first_launch_and_preferences_round_trip() {
 }
 
 #[test]
+fn port_preferences_round_trip_and_recover_invalid_fields() {
+    let (_dir, paths) = fixture();
+    let mut config = load_clean(&paths);
+    config.tools.open_port.mode = PortMode::Remote;
+    config.tools.open_port.protocol = PortProtocol::Tcp;
+    config.tools.open_port.local_ports = "80,443,8000-8100".into();
+    config.tools.open_port.target = "127.0.0.1, 192.168.1.0/24, example.com".into();
+    config.tools.open_port.ports = "22,80,443,8000-8002".into();
+    config.tools.open_port.concurrency = OpenPortSettings::MAX_CONCURRENCY;
+    config.tools.open_port.timeout_ms = OpenPortSettings::MAX_TIMEOUT_MS;
+    config.tools.open_port.service_type = true;
+    config.tools.open_port.port_description = false;
+    config.tools.open_port.service_version = true;
+    config.tools.open_port.http_status = true;
+    config.tools.open_port.server_header = true;
+    config.tools.open_port.tls_protocol = true;
+    config.tools.open_port.http_features = true;
+    config.tools.open_port.response_summary = true;
+    assert_round_trip(&paths, &config);
+
+    let loaded = load_invalid_fields(
+        &paths,
+        &format!(
+            "[tools.open_port]
+mode = 'remote'
+protocol = 'udp'
+local_ports = '{}'
+target = '{}'
+ports = '{}'
+concurrency = 0
+timeout_ms = 99
+service_type = true
+port_description = false
+service_version = false
+http_status = true
+server_header = false
+tls_protocol = true
+http_features = false
+response_summary = true
+",
+            "x".repeat(OpenPortSettings::MAX_PORTS_LEN + 1),
+            "x".repeat(OpenPortSettings::MAX_TARGET_LEN + 1),
+            "x".repeat(OpenPortSettings::MAX_PORTS_LEN + 1),
+        ),
+    );
+    assert_eq!(loaded.tools.open_port.mode, PortMode::Remote);
+    assert_eq!(loaded.tools.open_port.protocol, PortProtocol::Udp);
+    assert_eq!(loaded.tools.open_port.local_ports, "");
+    assert_eq!(loaded.tools.open_port.target, "");
+    assert_eq!(
+        loaded.tools.open_port.ports,
+        OpenPortSettings::DEFAULT_PORTS
+    );
+    assert_eq!(
+        loaded.tools.open_port.concurrency,
+        OpenPortSettings::DEFAULT_CONCURRENCY
+    );
+    assert_eq!(
+        loaded.tools.open_port.timeout_ms,
+        OpenPortSettings::DEFAULT_TIMEOUT_MS
+    );
+    assert!(loaded.tools.open_port.service_type);
+    assert!(!loaded.tools.open_port.port_description);
+    assert!(!loaded.tools.open_port.service_version);
+    assert!(loaded.tools.open_port.http_status);
+    assert!(!loaded.tools.open_port.server_header);
+    assert!(loaded.tools.open_port.tls_protocol);
+    assert!(!loaded.tools.open_port.http_features);
+    assert!(loaded.tools.open_port.response_summary);
+    assert_round_trip(&paths, &loaded);
+
+    let loaded = load_invalid_fields(
+        &paths,
+        "[tools.open_port]
+mode = 'other'
+protocol = 'icmp'
+",
+    );
+    assert_eq!(loaded.tools.open_port.mode, PortMode::Local);
+    assert_eq!(loaded.tools.open_port.protocol, PortProtocol::All);
+    assert!(loaded.tools.open_port.port_description);
+    assert_round_trip(&paths, &loaded);
+}
+
+#[test]
 fn legacy_json_yaml_preferences_migrate_to_structured_data() {
     let (_dir, paths) = fixture();
     fs::write(
