@@ -441,6 +441,7 @@ pub fn sync_preferences(app: &AppWindow, preferences: &ToolPreferences) {
         .set_full_groups(preferences.subnet.full_groups);
     app.global::<Subnet>().invoke_changed();
     let qr = app.global::<QrCode>();
+    qr.set_mode(preferences.qr_code.mode as i32);
     qr.set_level(preferences.qr_code.level as i32);
     qr.set_scale_text(preferences.qr_code.scale.to_string().into());
     qr.set_quiet_text(preferences.qr_code.quiet.to_string().into());
@@ -703,6 +704,9 @@ pub fn update_preferences(app: &AppWindow, preferences: &mut ToolPreferences) {
     image::update_preferences(app, preferences);
     preferences.subnet.full_groups = app.global::<Subnet>().get_full_groups();
     let qr = app.global::<QrCode>();
+    if (0..=1).contains(&qr.get_mode()) {
+        preferences.qr_code.mode = qr.get_mode() as u8;
+    }
     if (0..=3).contains(&qr.get_level()) {
         preferences.qr_code.level = qr.get_level() as u8;
     }

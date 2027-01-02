@@ -61,6 +61,7 @@ fn first_launch_and_preferences_round_trip() {
     config.tools.image_convert.custom_sizes = "20,40".into();
     config.tools.image_convert.keep_metadata = true;
     config.tools.subnet.full_groups = true;
+    config.tools.qr_code.mode = 1;
     config.tools.qr_code.level = 3;
     config.tools.qr_code.scale = 12;
     config.tools.qr_code.quiet = 2;
@@ -317,9 +318,10 @@ fn subnet_and_qr_preferences_recover_invalid_values() {
     let (_dir, paths) = fixture();
     let loaded = load_invalid_fields(
         &paths,
-        "[tools.subnet]\nfull_groups = 'yes'\n[tools.qr_code]\nlevel = 9\nscale = 0\nquiet = 17\n",
+        "[tools.subnet]\nfull_groups = 'yes'\n[tools.qr_code]\nmode = 2\nlevel = 9\nscale = 0\nquiet = 17\n",
     );
     assert!(!loaded.tools.subnet.full_groups);
+    assert_eq!(loaded.tools.qr_code.mode, 0);
     assert_eq!(loaded.tools.qr_code.level, 1);
     assert_eq!(loaded.tools.qr_code.scale, 8);
     assert_eq!(loaded.tools.qr_code.quiet, 4);

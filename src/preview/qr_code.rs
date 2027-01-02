@@ -19,6 +19,14 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     let dir = crate::services::path_service::test_dir();
     go(app, "qr_code");
     light_layout(app);
+    let saved = Rc::new(RefCell::new(
+        crate::services::config::ToolPreferences::default(),
+    ));
+    app.global::<Tools>().on_settings({
+        let weak = app.as_weak();
+        let saved = saved.clone();
+        move || crate::tools::update_preferences(&weak.unwrap(), &mut saved.borrow_mut())
+    });
     let ui = app.global::<QrCode>();
     snapshot(app, "qr-empty-light");
     assert_eq!(ui.get_mode(), 0);
@@ -126,6 +134,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
 
     click(app, 1100.0, 24.0);
     assert_eq!(ui.get_mode(), 1);
+    assert_eq!(saved.borrow().qr_code.mode, 1);
     move_away(app);
     snapshot(app, "qr-recognize-empty-light");
     assert!(!ui.get_has_source());
@@ -198,6 +207,7 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
 
     click(app, 937.0, 24.0);
     assert_eq!(ui.get_mode(), 0);
+    assert_eq!(saved.borrow().qr_code.mode, 0);
     move_away(app);
     dark_and_compact(app, "qr-generate");
     ui.invoke_changed();
@@ -207,5 +217,6 @@ pub(super) fn check(app: &AppWindow, jobs: &crate::tools::Jobs) {
     settle(jobs);
     snapshot(app, "qr-recognize-en-compact");
     light_layout(app);
+    app.global::<Tools>().on_settings(|| {});
     app.global::<Tools>().on_copy(|_| true);
 }

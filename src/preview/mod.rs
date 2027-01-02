@@ -210,6 +210,7 @@ fn render_initial_pages_and_responsive_states_inner() {
         expected.image_convert.ico_sizes = vec![16, 32, 256];
         expected.image_convert.custom_sizes = "20; 40".into();
         expected.subnet.full_groups = true;
+        expected.qr_code.mode = 1;
         expected.qr_code.level = 3;
         expected.qr_code.scale = 12;
         expected.qr_code.quiet = 2;

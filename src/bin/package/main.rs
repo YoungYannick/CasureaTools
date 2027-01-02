@@ -597,7 +597,7 @@ fn verify_zip(path: &Path, files: &[(&str, &[u8])], arch: Arch) -> Result<(Value
 fn package(arch: Arch, stage: &Path, key: &str, kind: &str, program: &Program) -> Result<Value> {
     let name = format!("{BIN_NAME}-{key}-{}-{kind}.zip", arch.package_key());
     let path = stage.join(&name);
-    let mut files = vec![(APP, program.exe.as_slice()), ("data/locales/", &[])];
+    let mut files = vec![(APP, program.exe.as_slice())];
     files.extend(
         program
             .dlls

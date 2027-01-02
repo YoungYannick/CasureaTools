@@ -355,6 +355,7 @@ pub struct SubnetSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct QrCodeSettings {
+    pub mode: u8,
     pub level: u8,
     pub scale: u32,
     pub quiet: u32,
@@ -722,6 +723,7 @@ impl Default for ToolPreferences {
             image_convert: ImageSettings::new("_converted"),
             subnet: SubnetSettings { full_groups: false },
             qr_code: QrCodeSettings {
+                mode: 0,
                 level: 1,
                 scale: 8,
                 quiet: 4,
@@ -889,6 +891,10 @@ impl ToolPreferences {
         }
         invalid |= self.image_compress.validate(&defaults.image_compress);
         invalid |= self.image_convert.validate(&defaults.image_convert);
+        if self.qr_code.mode > 1 {
+            self.qr_code.mode = defaults.qr_code.mode;
+            invalid = true;
+        }
         if self.qr_code.level > 3 {
             self.qr_code.level = defaults.qr_code.level;
             invalid = true;

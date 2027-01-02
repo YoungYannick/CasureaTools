@@ -358,7 +358,7 @@ impl Config {
                         read_tool!(tools, image_compress => format, quality, compression, resize, width, height, keep_ratio, background, keep_metadata, suffix, same_directory, ico_sizes, custom_sizes);
                         read_tool!(tools, image_convert => format, quality, compression, resize, width, height, keep_ratio, background, keep_metadata, suffix, same_directory, ico_sizes, custom_sizes);
                         read_tool!(tools, subnet => full_groups);
-                        read_tool!(tools, qr_code => level, scale, quiet);
+                        read_tool!(tools, qr_code => mode, level, scale, quiet);
                     } else {
                         invalid = true;
                     }

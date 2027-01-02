@@ -104,7 +104,7 @@ export component QrCodePage inherits Rectangle {
                         label: I18n.t(option.key);
                         tip: self.label;
                         primary: QrCode.mode == option.mode;
-                        clicked => { if (QrCode.mode != option.mode) { QrCode.mode = option.mode; QrCode.mode-changed(); } }
+                        clicked => { if (QrCode.mode != option.mode) { QrCode.mode = option.mode; QrCode.mode-changed(); Tools.settings(); } }
                         Label {
                             width: parent.width - 6px;
                             text: parent.label;
