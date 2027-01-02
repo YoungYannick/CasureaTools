@@ -50,6 +50,10 @@ fn key(menu: &TrayMenuWindow, text: impl Into<SharedString>) {
 pub(super) fn check() {
     crate::app::verify_tray_menu_open();
     let menu = TrayMenuWindow::new().unwrap();
+    menu.set_space_left(1000.0);
+    menu.set_space_right(1000.0);
+    menu.set_space_top(1000.0);
+    menu.set_space_bottom(1000.0);
     let events = Rc::new(RefCell::new(Vec::<String>::new()));
     let layouts = Rc::new(RefCell::new(0usize));
     {
@@ -371,6 +375,81 @@ pub(super) fn check() {
     sync_size(&menu);
     menu.window().request_redraw();
     slint::platform::update_timers_and_animations();
+
+    menu.set_space_right(377.0);
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 127.);
+    hover(&menu, 300., 127.);
+    assert_eq!(
+        menu.get_menu_width(),
+        613.0,
+        "右侧空间不足时三级菜单应回叠到二级菜单上，窗口不应向左挤动"
+    );
+    let overlap = frame(&menu, "tray-menu-share-overlap", 0);
+    assert_eq!(
+        pixel(&overlap, 100, 20),
+        [0xfc, 0xfc, 0xfc, 0xff],
+        "三级菜单回叠时一级菜单位置应保持不变"
+    );
+    assert_eq!(
+        pixel(&overlap, 235, 120),
+        [0xdc, 0xdc, 0xdc, 0xff],
+        "三级菜单回叠时二级菜单左边框应保持原位"
+    );
+    assert_eq!(
+        pixel(&overlap, 390, 120),
+        [0xe7, 0xe7, 0xe7, 0xff],
+        "回叠应保留二级菜单可见部分"
+    );
+    assert_eq!(
+        pixel(&overlap, 393, 120),
+        [0xdc, 0xdc, 0xdc, 0xff],
+        "三级菜单应在屏幕可用范围内向左回叠"
+    );
+    events.borrow_mut().clear();
+    click(&menu, 500., 159.);
+    assert_eq!(
+        events.borrow().as_slice(),
+        ["dismiss", "action:toggle-share"],
+        "回叠布局下三级菜单仍应正常触发操作"
+    );
+    events.borrow_mut().clear();
+
+    menu.set_space_right(1000.0);
+    menu.set_space_left(300.0);
+    menu.set_submenu_left(true);
+    menu.invoke_reset();
+    sync_size(&menu);
+    hover(&menu, 100., 127.);
+    hover(&menu, 100., 127.);
+    assert_eq!(
+        menu.get_menu_width(),
+        536.0,
+        "左侧空间不足时三级菜单应回叠到二级菜单上，窗口不应向右挤动"
+    );
+    let left_overlap = frame(&menu, "tray-menu-share-left-overlap", 0);
+    assert_eq!(
+        pixel(&left_overlap, 300, 20),
+        [0xdc, 0xdc, 0xdc, 0xff],
+        "向左回叠时一级菜单左边框应保持原位"
+    );
+    assert_eq!(
+        pixel(&left_overlap, 250, 120),
+        [0xe7, 0xe7, 0xe7, 0xff],
+        "向左回叠应保留二级菜单可见部分"
+    );
+    assert_eq!(
+        pixel(&left_overlap, 0, 120),
+        [0xdc, 0xdc, 0xdc, 0xff],
+        "向左回叠的三级菜单应停在屏幕可用范围内"
+    );
+
+    menu.set_space_left(1000.0);
+    menu.set_space_right(1000.0);
+    menu.set_submenu_left(false);
+    menu.invoke_reset();
+    sync_size(&menu);
 
     menu.invoke_focus_menu();
     key(&menu, Key::DownArrow);

@@ -40,14 +40,14 @@ struct TrayMenuState {
 
 #[derive(Clone, Copy)]
 struct MenuPlacement {
-    monitor_x: f32,
-    monitor_y: f32,
-    monitor_width: f32,
-    monitor_height: f32,
     scale: f32,
     main_x: f32,
-    top: f32,
+    main_top: f32,
     submenu_left: bool,
+    space_left: f32,
+    space_right: f32,
+    space_top: f32,
+    space_bottom: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,34 +361,28 @@ fn placement_for(
     let submenu_left = main_x + main_width + sub_width > monitor_x + monitor_width - margin;
     let min_y = monitor_y + margin;
     let max_y = (monitor_y + monitor_height - margin - main_height).max(min_y);
-    let top = (cursor_y - main_height).clamp(min_y, max_y);
+    let main_top = (cursor_y - main_height).clamp(min_y, max_y);
+    let space_left = (main_x - min_x).max(0.0);
+    let space_right = (monitor_x + monitor_width - margin - main_x - main_width).max(0.0);
+    let space_top = (main_top - min_y).max(0.0);
+    let space_bottom = (monitor_y + monitor_height - margin - main_top - main_height).max(0.0);
     MenuPlacement {
-        monitor_x,
-        monitor_y,
-        monitor_width,
-        monitor_height,
         scale,
         main_x,
-        top,
+        main_top,
         submenu_left,
+        space_left,
+        space_right,
+        space_top,
+        space_bottom,
     }
 }
 
 fn position_menu(menu: &TrayMenuWindow, placement: &MenuPlacement) {
     let width = menu.get_menu_width();
     let height = menu.get_menu_height();
-    let margin = 8.0;
-    let mut x = if placement.submenu_left {
-        placement.main_x + menu.get_main_width() - width
-    } else {
-        placement.main_x
-    };
-    let min_x = placement.monitor_x + margin;
-    let max_x = (placement.monitor_x + placement.monitor_width - margin - width).max(min_x);
-    x = x.clamp(min_x, max_x);
-    let min_y = placement.monitor_y + margin;
-    let max_y = (placement.monitor_y + placement.monitor_height - margin - height).max(min_y);
-    let y = placement.top.min(max_y).clamp(min_y, max_y);
+    let x = placement.main_x - menu.get_main_x();
+    let y = placement.main_top - menu.get_main_y();
     let px = (x * placement.scale).round() as i32;
     let py = (y * placement.scale).round() as i32;
     menu.window()
@@ -599,7 +593,6 @@ pub(super) fn open_tray_menu(
     let main_height = menu.get_menu_height();
     let sub_width = menu.get_sub_width();
     let placement = compute_placement(app, x, y, main_width, main_height, sub_width);
-    menu.set_submenu_left(placement.submenu_left);
     {
         let mut state = state.borrow_mut();
         state.placement = Some(placement);
@@ -609,6 +602,11 @@ pub(super) fn open_tray_menu(
         state.status = Some(status);
         state.focused.set(false);
     }
+    menu.set_space_left(placement.space_left);
+    menu.set_space_right(placement.space_right);
+    menu.set_space_top(placement.space_top);
+    menu.set_space_bottom(placement.space_bottom);
+    menu.set_submenu_left(placement.submenu_left);
     position_menu(&menu, &placement);
     if let Err(error) = menu.show() {
         shared.borrow().log(
@@ -897,16 +895,20 @@ mod tests {
         );
         assert!(right.submenu_left);
         assert_eq!(right.main_x, 1664.0);
-        assert_eq!(right.top, 669.0);
-        assert_eq!(right.top + 391.0, 1060.0);
+        assert_eq!(right.main_top, 669.0);
+        assert_eq!(right.main_top + 391.0, 1060.0);
         assert!(right.main_x >= 8.0);
         assert!(right.main_x + 236.0 <= 1912.0);
+        assert_eq!(right.space_left, 1656.0);
+        assert_eq!(right.space_right, 12.0);
 
         let left = placement_for(20, 20, 236.0, 391.0, 220.0, 0.0, 0.0, 1920.0, 1080.0, 1.0);
         assert!(!left.submenu_left);
         assert_eq!(left.main_x, 20.0);
-        assert_eq!(left.top, 8.0);
-        assert_eq!(left.top + 391.0, 399.0);
+        assert_eq!(left.main_top, 8.0);
+        assert_eq!(left.main_top + 391.0, 399.0);
+        assert_eq!(left.space_top, 0.0);
+        assert_eq!(left.space_bottom, 673.0);
 
         let middle = placement_for(
             1200, 1000, 236.0, 391.0, 220.0, 0.0, 0.0, 1920.0, 1080.0, 1.0,
@@ -914,12 +916,15 @@ mod tests {
         assert!(!middle.submenu_left);
         assert_eq!(middle.main_x, 964.0);
         assert!(middle.main_x + 236.0 + 220.0 <= 1912.0);
+        assert_eq!(middle.space_right, 712.0);
 
         let tray_right = placement_for(
             1535, 958, 236.0, 359.0, 220.0, 0.0, 0.0, 1920.0, 1080.0, 1.0,
         );
         assert!(!tray_right.submenu_left);
         assert_eq!(tray_right.main_x, 1299.0);
+        assert_eq!(tray_right.main_top, 599.0);
+        assert_eq!(tray_right.space_right, 377.0);
         assert!(tray_right.main_x + 236.0 + 220.0 <= 1912.0);
 
         let scaled = placement_for(
@@ -928,9 +933,9 @@ mod tests {
         assert!(scaled.submenu_left);
         assert!(scaled.main_x >= 8.0);
         assert!(scaled.main_x + 236.0 <= 1912.0);
-        assert_eq!(scaled.top, 609.0);
-        assert_eq!(scaled.top + 391.0, 1000.0);
-        assert!(scaled.top + 391.0 <= 1072.0);
+        assert_eq!(scaled.main_top, 609.0);
+        assert_eq!(scaled.main_top + 391.0, 1000.0);
+        assert!(scaled.main_top + 391.0 <= 1072.0);
     }
 
     #[test]

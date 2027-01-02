@@ -765,6 +765,7 @@ mod tests {
                 "inetcpl.cpl",
                 "mmsys.cpl",
                 "control mmsys.cpl,,0",
+                "control mmsys.cpl,,1",
                 "control mmsys.cpl,,2",
                 "sndvol",
                 "desk.cpl",

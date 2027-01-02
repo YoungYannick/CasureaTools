@@ -101,6 +101,10 @@ export component TrayMenuWindow inherits Window {
     in property <string> settings-label;
     in property <string> exit-label;
     in property <bool> submenu-left;
+    in property <length> space-left;
+    in property <length> space-right;
+    in property <length> space-top;
+    in property <length> space-bottom;
     callback action(string);
     callback dismiss();
     callback layout-changed();
@@ -130,18 +134,68 @@ export component TrayMenuWindow inherits Window {
         root.menu-padding * 2 + root.item-height * root.active-pages.length;
     private property <length> share-height:
         root.menu-padding * 2 + root.item-height * 3;
-    private property <length> computed-width:
-        root.main-width + (root.submenu-open ? root.sub-width - root.panel-overlap : 0px) + (root.share-open ? root.share-width - root.panel-overlap : 0px);
-    private property <length> computed-height:
-        max(root.main-height, max(root.submenu-open ? root.category-y + root.category-height : 0px, root.share-open ? root.share-y + root.share-height : 0px));
+    private property <length> category-raw-y:
+        (1 + (root.quick-stop-visible ? 1 : 0) + root.active-category) * root.item-height + root.separator-height;
+    pure function clamp-x(value: length, width: length) -> length {
+        let low = 0px - root.space-left;
+        let upper = max(root.main-width + root.space-right - width, low);
+        return value < low ? low : (value > upper ? upper : value);
+    }
+    pure function clamp-y(value: length, height: length) -> length {
+        let low = 0px - root.space-top;
+        let upper = max(root.main-height + root.space-bottom - height, low);
+        return value < low ? low : (value > upper ? upper : value);
+    }
+    pure function negative-extent(value: length) -> length {
+        return value < 0px ? 0px - value : 0px;
+    }
+    private property <length> category-offset-x:
+        root.clamp-x(root.submenu-left ? root.panel-overlap - root.sub-width : root.main-width - root.panel-overlap, root.sub-width);
+    private property <length> category-offset-y:
+        root.clamp-y(root.category-raw-y, root.category-height);
+    private property <length> share-offset-x:
+        root.clamp-x(
+            root.category-offset-x + (root.submenu-left ? root.panel-overlap - root.share-width : root.sub-width - root.panel-overlap),
+            root.share-width
+        );
+    private property <length> share-offset-y:
+        root.clamp-y(root.category-offset-y + root.share-page-index * root.item-height, root.share-height);
+    private property <length> left-extent:
+        max(
+            root.submenu-open ? root.negative-extent(root.category-offset-x) : 0px,
+            root.share-open ? root.negative-extent(root.share-offset-x) : 0px
+        );
+    private property <length> top-extent:
+        max(
+            root.submenu-open ? root.negative-extent(root.category-offset-y) : 0px,
+            root.share-open ? root.negative-extent(root.share-offset-y) : 0px
+        );
+    private property <length> right-extent:
+        max(
+            root.main-width,
+            max(
+                root.submenu-open ? root.category-offset-x + root.sub-width : root.main-width,
+                root.share-open ? root.share-offset-x + root.share-width : root.main-width
+            )
+        );
+    private property <length> bottom-extent:
+        max(
+            root.main-height,
+            max(
+                root.submenu-open ? root.category-offset-y + root.category-height : root.main-height,
+                root.share-open ? root.share-offset-y + root.share-height : root.main-height
+            )
+        );
+    private property <length> computed-width: root.left-extent + root.right-extent;
+    private property <length> computed-height: root.top-extent + root.bottom-extent;
     out property <length> menu-width: root.computed-width;
     out property <length> menu-height: root.computed-height;
-    private property <length> main-x: root.submenu-left ? root.computed-width - root.main-width : 0px;
-    private property <length> category-x: root.submenu-left ? root.main-x - root.sub-width + root.panel-overlap : root.main-x + root.main-width - root.panel-overlap;
-    private property <length> share-x: root.submenu-left ? root.category-x - root.share-width + root.panel-overlap : root.category-x + root.sub-width - root.panel-overlap;
-    private property <length> category-y:
-        (1 + (root.quick-stop-visible ? 1 : 0) + root.active-category) * root.item-height + root.separator-height;
-    private property <length> share-y: root.category-y + root.share-page-index * root.item-height;
+    out property <length> main-x: root.left-extent;
+    out property <length> main-y: root.top-extent;
+    private property <length> category-x: root.main-x + root.category-offset-x;
+    private property <length> category-y: root.main-y + root.category-offset-y;
+    private property <length> share-x: root.main-x + root.share-offset-x;
+    private property <length> share-y: root.main-y + root.share-offset-y;
 
     pure function quick-offset() -> int { return root.quick-stop-visible ? 1 : 0; }
     pure function category-start() -> int { return 1 + root.quick-offset(); }
@@ -162,34 +216,34 @@ export component TrayMenuWindow inherits Window {
         return root.share-toggle-enabled ? 0 : root.share-home-enabled ? 1 : 0;
     }
     pure function category-near-x() -> float {
-        return SafeTriangle.near-edge-x(root.category-x, root.sub-width, root.submenu-left);
+        return SafeTriangle.near-edge-x(root.category-offset-x, root.sub-width, root.submenu-left);
     }
     pure function share-near-x() -> float {
-        return SafeTriangle.near-edge-x(root.share-x, root.share-width, root.submenu-left);
+        return SafeTriangle.near-edge-x(root.share-offset-x, root.share-width, root.submenu-left);
     }
     pure function in-category-triangle(px: float, py: float) -> bool {
         return root.submenu-open && hover.in-panel-triangle(
             px, py,
             root.category-near-x(),
-            root.category-y, root.category-height
+            root.category-offset-y, root.category-height
         );
     }
     pure function in-share-triangle(px: float, py: float) -> bool {
         return root.share-open && hover.in-panel-triangle(
             px, py,
             root.share-near-x(),
-            root.share-y, root.share-height
+            root.share-offset-y, root.share-height
         );
     }
     pure function over-submenu-panel(px: float, py: float) -> bool {
         let over-category = root.submenu-open && SafeTriangle.inside-panel(
             px, py,
-            root.category-x, root.category-y,
+            root.category-offset-x, root.category-offset-y,
             root.sub-width, root.category-height
         );
         let over-share = root.share-open && SafeTriangle.inside-panel(
             px, py,
-            root.share-x, root.share-y,
+            root.share-offset-x, root.share-offset-y,
             root.share-width, root.share-height
         );
         return over-category || over-share;
@@ -255,15 +309,17 @@ export component TrayMenuWindow inherits Window {
         }
     }
     function update-pointer(column: int, index: int, x: float, y: float) {
-        root.pointer-x = x;
-        root.pointer-y = y;
+        let px = x - root.main-x / 1px;
+        let py = y - root.main-y / 1px;
+        root.pointer-x = px;
+        root.pointer-y = py;
         if (root.share-open) {
             if (column == 1 && index == root.share-page-index) {
-                hover.set-anchor(x, y);
+                hover.set-anchor(px, py);
                 root.focus-column = 1;
                 root.focus-index = index;
             } else if (column == 1) {
-                if (root.in-share-triangle(x, y)) {
+                if (root.in-share-triangle(px, py)) {
                     hover.arm(1, 1, index);
                 } else {
                     hover.clear();
@@ -277,15 +333,15 @@ export component TrayMenuWindow inherits Window {
                 hover.clear();
                 root.apply-hover(0, index);
             } else {
-                root.evaluate-empty(x, y);
+                root.evaluate-empty(px, py);
             }
         } else if (root.submenu-open) {
             if (column == 0 && index == root.category-start() + root.active-category) {
-                hover.set-anchor(x, y);
+                hover.set-anchor(px, py);
                 root.focus-column = 0;
                 root.focus-index = index;
             } else if (column == 0) {
-                if (root.in-category-triangle(x, y)) {
+                if (root.in-category-triangle(px, py)) {
                     hover.arm(1, 0, index);
                 } else {
                     hover.clear();
@@ -295,7 +351,7 @@ export component TrayMenuWindow inherits Window {
                 hover.clear();
                 root.apply-hover(1, index);
             } else {
-                root.evaluate-empty(x, y);
+                root.evaluate-empty(px, py);
             }
         } else {
             hover.clear();
@@ -530,13 +586,13 @@ export component TrayMenuWindow inherits Window {
 
         TrayMenuPanel {
             x: root.main-x;
-            y: 0px;
+            y: root.main-y;
             width: root.main-width;
             height: root.main-height;
-            border-top-left-radius: root.submenu-open && root.submenu-left ? 0px : 6px;
-            border-bottom-left-radius: root.submenu-open && root.submenu-left ? 0px : 6px;
-            border-top-right-radius: root.submenu-open && !root.submenu-left ? 0px : 6px;
-            border-bottom-right-radius: root.submenu-open && !root.submenu-left ? 0px : 6px;
+            border-top-left-radius: 6px;
+            border-bottom-left-radius: 6px;
+            border-top-right-radius: 6px;
+            border-bottom-right-radius: 6px;
             VerticalLayout {
                 x: 0px;
                 y: 0px;
@@ -598,10 +654,10 @@ export component TrayMenuWindow inherits Window {
             height: root.category-height;
             visible: root.submenu-open || self.opacity > 0;
             opacity: root.submenu-open ? 1 : 0;
-            border-top-left-radius: root.submenu-left ? (root.share-open ? 0px : 6px) : 0px;
-            border-bottom-left-radius: root.submenu-left ? (root.share-open ? 0px : 6px) : 0px;
-            border-top-right-radius: root.submenu-left ? 0px : (root.share-open ? 0px : 6px);
-            border-bottom-right-radius: root.submenu-left ? 0px : (root.share-open ? 0px : 6px);
+            border-top-left-radius: 6px;
+            border-bottom-left-radius: 6px;
+            border-top-right-radius: 6px;
+            border-bottom-right-radius: 6px;
             animate x, y { duration: Theme.motion-popup; easing: ease-out; }
             animate opacity { duration: Theme.motion-popup; easing: ease-out; }
             animate height { duration: Theme.motion-popup; easing: ease-out; }
@@ -646,10 +702,10 @@ export component TrayMenuWindow inherits Window {
             height: root.share-height;
             visible: root.share-open || self.opacity > 0;
             opacity: root.share-open ? 1 : 0;
-            border-top-left-radius: root.submenu-left ? 6px : 0px;
-            border-bottom-left-radius: root.submenu-left ? 6px : 0px;
-            border-top-right-radius: root.submenu-left ? 0px : 6px;
-            border-bottom-right-radius: root.submenu-left ? 0px : 6px;
+            border-top-left-radius: 6px;
+            border-bottom-left-radius: 6px;
+            border-top-right-radius: 6px;
+            border-bottom-right-radius: 6px;
             animate x, y { duration: Theme.motion-popup; easing: ease-out; }
             animate opacity { duration: Theme.motion-popup; easing: ease-out; }
             Rectangle {
