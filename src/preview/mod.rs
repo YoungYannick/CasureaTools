@@ -21,6 +21,7 @@ mod motion;
 mod network;
 mod promotion;
 mod qr_code;
+mod quick_launch;
 mod radix;
 mod regex;
 mod scroll;
@@ -460,6 +461,7 @@ fn render_initial_pages_and_responsive_states_inner() {
     markdown_preview_editing(&app, &jobs);
     color_picker::check(&app, &tools);
     subnet::check(&app);
+    quick_launch::check(&app, &log_paths.logs);
     qr_code::check(&app, &jobs);
     exif::check(&app, &jobs);
     units::check(&app);

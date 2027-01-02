@@ -135,6 +135,10 @@ icon = "\uE770"
 id = "window_info"
 icon = "\uE8B9"
 related = ["window_info.handle", "window_info.process", "window_info.module"]
+[[group.pages]]
+id = "system_shortcuts"
+icon = "\uE71D"
+related = ["system_shortcuts.keywords"]
 
 [[group]]
 id = "image"

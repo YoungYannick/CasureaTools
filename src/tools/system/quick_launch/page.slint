@@ -1,0 +1,197 @@
+import { ScrollView } from "../../../ui/scroll.slint";
+import { Button, Collapse, IconButton, Label, Surface } from "../../../ui/controls.slint";
+import { Icons, Icon } from "../../../ui/icons.slint";
+import { I18n, Theme } from "../../../ui/theme.slint";
+import { ToolHeader } from "../../../ui/toolkit.slint";
+
+export struct QuickEntry {
+    id: string,
+    name: string,
+    tip: string,
+}
+
+export struct QuickGroup {
+    id: string,
+    name: string,
+    count: string,
+    entries: [QuickEntry],
+}
+
+export global QuickLaunch {
+    in-out property <string> query;
+    in property <[QuickGroup]> groups;
+    in property <string> status;
+    in property <bool> failed;
+    callback changed();
+    callback relabel();
+    callback launch(string);
+}
+
+component SearchField inherits Surface {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <string> clear-label;
+    callback edited(string);
+    height: 32px;
+    border-color: input.has-focus ? Theme.ring : Theme.outline;
+    animate border-color { enabled: Theme.color-motion; duration: Theme.motion-fast; easing: ease-in-out; }
+    forward-focus: input;
+    public function focus-input() { input.focus(); }
+    Icon {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        text: Icons.search;
+        color: Theme.secondary;
+        accessible-role: none;
+    }
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 34px;
+        height: parent.height;
+        clicked => { input.focus(); }
+    }
+    if root.text == "": Label {
+        x: 34px;
+        width: max(0px, parent.width - 70px);
+        text: root.placeholder;
+        color: Theme.muted;
+        font-size: Theme.type-body;
+        accessible-role: none;
+    }
+    input := TextInput {
+        x: 34px;
+        y: 0px;
+        width: max(0px, parent.width - 70px);
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        color: Theme.ink;
+        font-size: Theme.type-body;
+        selection-background-color: Theme.ink;
+        selection-foreground-color: Theme.canvas;
+        accessible-label: root.placeholder;
+        edited => { root.edited(self.text); }
+    }
+    if root.text != "": IconButton {
+        x: parent.width - 32px;
+        y: 2px;
+        width: 28px;
+        height: 28px;
+        icon: Icons.close;
+        label: root.clear-label;
+        clicked => {
+            root.text = "";
+            root.edited("");
+            input.focus();
+        }
+    }
+}
+
+component QuickGroupView inherits Rectangle {
+    in property <QuickGroup> group;
+    in property <int> columns: 1;
+    in property <length> card-width;
+    private property <int> rows: max(1, ceil(root.group.entries.length / root.columns));
+    height: 28px + root.rows * 30px + (root.rows - 1) * 10px;
+    HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 20px;
+        spacing: 8px;
+        cross-axis-alignment: center;
+        Label {
+            text: root.group.name;
+            color: Theme.secondary;
+            font-size: Theme.type-caption;
+            font-weight: Theme.weight-strong;
+        }
+        Label {
+            text: root.group.count;
+            color: Theme.muted;
+            font-size: Theme.type-caption;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 1px;
+            background: Theme.divider;
+        }
+    }
+    for entry[index] in root.group.entries: Button {
+        x: mod(index, root.columns) * (root.card-width + 10px);
+        y: 28px + floor(index / root.columns) * 40px;
+        width: root.card-width;
+        height: 30px;
+        text: entry.name;
+        tip: entry.tip;
+        clicked => { QuickLaunch.launch(entry.id); }
+    }
+}
+
+export component QuickLaunchPage inherits Rectangle {
+    private property <int> columns: max(1, floor((root.width + 10px) / 200px));
+    private property <length> card-width: max(0px, (root.width - (root.columns - 1) * 10px) / root.columns);
+    private property <float> status-progress: QuickLaunch.status != "" ? 1 : 0;
+    private property <int> locale-revision: I18n.revision;
+    animate status-progress { duration: Theme.motion-fast; easing: ease-out; }
+    changed locale-revision => { QuickLaunch.relabel(); }
+    VerticalLayout {
+        spacing: 0px;
+        ToolHeader {
+            title: I18n.t("nav.system_shortcuts");
+        }
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            height: 32px;
+            search := SearchField {
+                horizontal-stretch: 1;
+                text <=> QuickLaunch.query;
+                placeholder: I18n.t("system_shortcuts.search_placeholder");
+                clear-label: I18n.t("system_shortcuts.clear_search");
+                edited(_) => { QuickLaunch.changed(); }
+            }
+        }
+        Rectangle { height: 8px; }
+        content := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            content-height: max(self.visible-height, list.preferred-height);
+            if QuickLaunch.groups.length == 0: Label {
+                width: content.visible-width;
+                height: content.visible-height;
+                text: I18n.t("system_shortcuts.empty");
+                color: Theme.secondary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            list := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: content.visible-width;
+                spacing: 12px;
+                alignment: start;
+                for group in QuickLaunch.groups: QuickGroupView {
+                    group: group;
+                    columns: root.columns;
+                    card-width: root.card-width;
+                }
+            }
+        }
+        Rectangle { height: 8px * root.status-progress; }
+        if QuickLaunch.status != "" || root.status-progress > 0 : Collapse {
+            progress: root.status-progress;
+            row-height: 24px;
+            Label {
+                width: parent.width;
+                height: 24px;
+                text: QuickLaunch.status;
+                color: QuickLaunch.failed ? Theme.danger : Theme.secondary;
+                font-size: Theme.type-body;
+            }
+        }
+    }
+}

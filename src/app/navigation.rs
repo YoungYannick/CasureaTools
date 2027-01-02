@@ -207,6 +207,13 @@ mod tests {
             ("JWT", "jwt"),
             ("单位", "units"),
             ("TOML", "structured_data"),
+            ("快捷入口", "system_shortcuts"),
+            ("控制面板", "system_shortcuts"),
+            ("设备管理器", "system_shortcuts"),
+            ("组策略", "system_shortcuts"),
+            ("防火墙", "system_shortcuts"),
+            ("任务管理器", "system_shortcuts"),
+            ("系统还原", "system_shortcuts"),
         ] {
             assert_eq!(index.search(query)[0].id, expected, "{query}");
         }
@@ -275,5 +282,14 @@ mod tests {
         assert_eq!(network.pages[2].label, locale.tr("nav.subnet"));
         assert_eq!(network.pages[5].label, locale.tr("nav.api"));
         assert_eq!(network.pages[6].label, locale.tr("nav.file_share"));
+        let system = &categories[5];
+        assert_eq!(
+            system
+                .pages
+                .iter()
+                .map(|page| page.id.as_str())
+                .collect::<Vec<_>>(),
+            ["window_info", "system_shortcuts"]
+        );
     }
 }

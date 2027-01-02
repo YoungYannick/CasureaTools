@@ -159,6 +159,8 @@ pub(crate) fn take_test_clipboard() -> Option<String> {
 
 #[cfg(test)]
 pub(crate) use editor::drop_file;
+#[cfg(test)]
+pub(crate) use system::quick_launch::{set_test_launch_result, take_test_launch};
 
 pub(crate) fn save_dialog(
     title: &str,

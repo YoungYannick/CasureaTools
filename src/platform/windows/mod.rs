@@ -6,6 +6,7 @@ mod firmware;
 pub(crate) mod fonts;
 mod graphics;
 pub(crate) mod hotkey;
+pub(crate) mod launch;
 pub(crate) mod network;
 pub(super) mod ports;
 pub(crate) mod window;

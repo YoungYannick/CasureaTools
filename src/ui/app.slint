@@ -30,6 +30,7 @@ import { ProxyCheck, ProxyPage } from "../tools/network/proxy_check/page.slint";
 import { AsnCidr, AsnPage } from "../tools/network/asn_cidr/page.slint";
 import { Subnet, SubnetField, SubnetPage } from "../tools/network/subnet/page.slint";
 import { WindowInspector, WindowInspectorPage, WindowInfoRow } from "../tools/system/window_info/page.slint";
+import { QuickLaunch, QuickEntry, QuickGroup, QuickLaunchPage } from "../tools/system/quick_launch/page.slint";
 import { ImageBatch, ImageSession, ImageOptions, PictureRow } from "../tools/image/page.slint";
 import { ImageCompressPage } from "../tools/image/compress/page.slint";
 import { ImageConvertPage } from "../tools/image/convert/page.slint";
@@ -57,6 +58,7 @@ export { Results, NetworkRow, OpenPort, Connections, ProxyCheck, AsnCidr, Subnet
 export { NavGroup, Tools, EditorBus, EditorLine, EditorMatch, EditorSnapshot, EditorWindow, Transform, TransformAction, TransformOptions, TransformResult }
 export { Timestamp, TimestampAction, Radix, Cron, CronOccurrence, Units, UnitRow, Jwt, Regex, RegexMatch, ImageCodec, HashTool, DigestRow, Password, UuidTool, Diff, DiffRow, DiffSide, DiffPiece }
 export { WindowInspector, WindowInfoRow }
+export { QuickLaunch, QuickEntry, QuickGroup }
 export { ImageBatch, ImageSession, ImageOptions, PictureRow }
 export { ColorPicker, ColorOverlay, ColorOverlayWindow, QrCode, ImageExif, ExifRow }
 export { AboutMarkdown }
@@ -321,6 +323,7 @@ export component AppWindow inherits Window {
             }
             ConnectionsPage { visible: root.page.id == "connections"; }
             WindowInspectorPage { visible: root.page.id == "window_info"; }
+            QuickLaunchPage { visible: root.page.id == "system_shortcuts"; }
             ImageCompressPage { visible: root.page.id == "image_compress"; }
             ImageConvertPage { visible: root.page.id == "image_convert"; }
             ColorPickerPage {

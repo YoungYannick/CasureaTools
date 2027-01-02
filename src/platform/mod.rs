@@ -1,6 +1,7 @@
 pub mod capture;
 pub(crate) mod file_access;
 pub mod hotkey;
+pub(crate) mod launch;
 pub(crate) mod network;
 pub mod pinyin;
 pub mod system_info;
@@ -91,8 +92,16 @@ pub(crate) enum PickResult {
 #[cfg(windows)]
 mod windows;
 
+pub(crate) use launch::LaunchError;
+
 #[cfg(windows)]
 pub(crate) use windows::ports::{connections, local_ports, terminate_owner};
+
+#[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn launch_target(program: &str, args: &[&str]) -> Result<(), LaunchError> {
+    windows::launch::launch_target(program, args)
+}
 #[cfg(windows)]
 pub(crate) use windows::window::show_maximized;
 #[cfg(windows)]
@@ -214,4 +223,10 @@ impl WindowPicker {
 #[cfg(not(windows))]
 pub(crate) fn inspect_window(_: usize, _: bool) -> Result<WindowInfo, &'static str> {
     Err("window_info.unsupported")
+}
+
+#[cfg(not(windows))]
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn launch_target(_: &str, _: &[&str]) -> Result<(), LaunchError> {
+    Err(LaunchError::Unsupported)
 }
