@@ -195,13 +195,15 @@ export component UnitsPage inherits Rectangle {
                     font-size: Theme.type-caption;
                 }
                 Label {
-                    horizontal-stretch: 1;
+                    width: 180px;
                     text: I18n.t("units.result_col");
                     color: Theme.secondary;
                     font-size: Theme.type-caption;
                 }
                 Label {
+                    preferred-width: 0px;
                     horizontal-stretch: 1;
+                    min-width: 0px;
                     text: I18n.t("units.relation_col");
                     color: Theme.secondary;
                     font-size: Theme.type-caption;
@@ -244,14 +246,14 @@ export component UnitsPage inherits Rectangle {
                             color: Theme.body;
                         }
                         Label {
-                            horizontal-stretch: 1;
-                            min-width: 0px;
+                            width: 180px;
                             text: row.item.result;
                             color: Theme.ink;
                             font-family: "Consolas";
                             font-size: Theme.type-value;
                         }
                         HoverText {
+                            preferred-width: 0px;
                             horizontal-stretch: 1;
                             min-width: 0px;
                             text: row.item.relation;
